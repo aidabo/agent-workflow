@@ -95,19 +95,61 @@ def task_dependency_done(task_id: str, by_id: dict[str, dict], seen: set[str] | 
     return isinstance(successor, str) and task_dependency_done(successor, by_id, seen | {task_id})
 
 
-def unassigned_reason(task: dict, by_id: dict[str, dict], plans: dict[str, dict]) -> str:
+def revision_review_reason(task: dict) -> str | None:
+    if not task.get("previous_task_id"):
+        return None
+    review = task.get("revision_review")
+    if not isinstance(review, dict):
+        return "revision-review=pending"
+    status = review.get("status", "missing")
+    if status != "approved":
+        return f"revision-review={status}"
+    for key in ("critic_findings", "verifier_findings"):
+        findings = review.get(key, [])
+        if not isinstance(findings, list):
+            return f"revision-review={key}-invalid"
+        if findings:
+            return f"revision-review={key}-unresolved"
+    return None
+
+
+def execution_context_reason(task: dict, records: list[dict]) -> str | None:
+    if task.get("repo_dir") and task.get("branch"):
+        return None
+    purpose_key = task.get("purpose_key") or task.get("plan_id")
+    contexts = set()
+    for other in records:
+        if other is task or other.get("state") == "done" or other.get("task_status") == "done" or other.get("superseded_by"):
+            continue
+        if (other.get("purpose_key") or other.get("plan_id")) != purpose_key:
+            continue
+        if task.get("repo") and other.get("repo") != task.get("repo"):
+            continue
+        if other.get("repo_dir") and other.get("branch"):
+            contexts.add((other.get("repo"), other.get("repo_dir"), other.get("branch")))
+    return "execution-context=ambiguous" if len(contexts) > 1 else None
+
+
+def unassigned_reason(task: dict, by_id: dict[str, dict], plans: dict[str, dict], records: list[dict]) -> str:
+    if task.get("state") not in {None, "idle"} or task.get("task_status") not in {None, "planned", "ready"}:
+        return f"状態={task.get('state', '?')}/{task.get('task_status', '?')}"
     plan_id = task.get("plan_id")
     plan = plans.get(plan_id) if isinstance(plan_id, str) else None
-    if isinstance(plan, dict) and plan.get("status") != "approved":
+    if not isinstance(plan, dict):
+        return "plan=missing"
+    if plan.get("status") != "approved":
         return f"plan={plan.get('status', 'unknown')}"
-    review = task.get("revision_review")
-    if task.get("previous_task_id") and (not isinstance(review, dict) or review.get("status") != "approved"):
-        return f"revision-review={review.get('status', 'pending') if isinstance(review, dict) else 'pending'}"
+    revision_reason = revision_review_reason(task)
+    if revision_reason:
+        return revision_reason
     dependencies = task.get("depends_on", [])
     if isinstance(dependencies, list):
         incomplete = [value for value in dependencies if isinstance(value, str) and not task_dependency_done(value, by_id)]
         if incomplete:
             return "依存待ち=" + ",".join(incomplete)
+    context_reason = execution_context_reason(task, records)
+    if context_reason:
+        return context_reason
     return "空きagent待ち"
 
 
@@ -130,7 +172,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)
         summary = task_summary(task, 38)
-        reason = short_text(unassigned_reason(task, by_id, plans), 42)
+        reason = short_text(unassigned_reason(task, by_id, plans, records), 42)
         line = f"  未割当 {task_id} [{short_text(task.get('task_status', '?'), 12)}]"
         if summary:
             line += f" 内容={summary}"
@@ -192,7 +234,10 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
     pending = [record for record in records if record.get("state") != "done" and is_assignment_pending(record)]
     active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
     if not include_unassigned:
-        active = [record for record in active if record.get("agent")]
+        active = [
+            record for record in active
+            if record.get("agent") or record.get("pipeline_managed") is not True or record.get("error")
+        ]
     completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
     visible = (active + completed)[:max_rows]
     lines = []
@@ -241,7 +286,10 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         line = truncate_display(line, max(1, width))
         lines.append(line)
     if not visible:
-        unassigned_count = len([record for record in records if record.get("state") != "done" and not record.get("agent")])
+        unassigned_count = len([
+            record for record in records
+            if record.get("state") != "done" and not record.get("agent") and record.get("pipeline_managed") is True
+        ])
         if unassigned_count and not include_unassigned:
             return [f"  割当済みtaskなし（未割当 {unassigned_count}件）"]
         return [f"  現在の作業task未登録（agentの割当待ち {len(pending)}件）" if pending else "  現在の作業task未登録"]

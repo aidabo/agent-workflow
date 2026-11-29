@@ -60,7 +60,9 @@ monitorはlocal workflow stateから次を別セクションで表示する。
 - taskの未割当、割当済み・実行中、完了件数
 - 未割当taskのsummaryと待機理由
 
-未割当理由は`plan=<status>`、`revision-review=<status>`、`依存待ち=<task-id>`、`空きagent待ち`の順に判定する。未割当taskはOrchestratorセクション、割当済み・実行中・完了taskはtaskセクションに表示し、同じtaskを重複表示しない。
+Orchestratorセクションの「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードとpipeline管理外のlegacy taskは従来のtaskセクションへ残す。
+
+未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。判定は同じlocal state snapshotに基づく。未割当taskはOrchestratorセクション、割当済み・実行中・完了taskはtaskセクションに表示し、同じpipeline taskを重複表示しない。
 
 ## 表示すべき状態
 

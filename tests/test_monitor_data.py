@@ -62,6 +62,51 @@ class MonitorDataTests(unittest.TestCase):
         }]
         self.assertIn("割当済みtaskなし（未割当 1件）", format_task_lines(records=records, include_unassigned=False)[0])
 
+    def test_assigned_section_keeps_corrupt_and_legacy_unassigned_rows(self):
+        records = [
+            {"task_id": "bad", "state": "unknown", "error": True},
+            {"task_id": "legacy", "state": "idle", "phase": "docs"},
+            {"task_id": "pipeline", "state": "idle", "phase": "docs", "pipeline_managed": True},
+        ]
+        lines = format_task_lines(records=records, include_unassigned=False)
+        self.assertTrue(any("bad" in line and "ERROR" in line for line in lines))
+        self.assertTrue(any("legacy" in line for line in lines))
+        self.assertFalse(any("pipeline" in line for line in lines))
+
+    def test_orchestrator_lines_show_missing_plan_and_unresolved_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/approved.json").write_text(json.dumps({"plan_id": "approved", "status": "approved"}))
+            (root / "tasks/missing-plan.json").write_text(json.dumps({
+                "task_id": "missing-plan", "plan_id": "missing", "state": "idle", "task_status": "ready",
+                "pipeline_managed": True,
+            }))
+            (root / "tasks/findings.json").write_text(json.dumps({
+                "task_id": "findings", "plan_id": "approved", "state": "idle", "task_status": "ready",
+                "pipeline_managed": True, "previous_task_id": "old",
+                "revision_review": {"status": "approved", "critic_findings": ["open"], "verifier_findings": []},
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("missing-plan" in line and "plan=missing" in line for line in lines))
+            self.assertTrue(any("findings" in line and "critic_findings-unresolved" in line for line in lines))
+
+    def test_orchestrator_lines_show_free_agent_wait_and_omission_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
+            for index in range(3):
+                (root / f"tasks/task-{index}.json").write_text(json.dumps({
+                    "task_id": f"task-{index}", "plan_id": "plan", "state": "idle", "task_status": "ready",
+                    "pipeline_managed": True,
+                }))
+            lines = format_orchestrator_lines(root, max_unassigned=1)
+            self.assertTrue(any("空きagent待ち" in line for line in lines))
+            self.assertIn("他 2 未割当task", lines[-1])
+
     def test_formats_multiple_tasks_without_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
