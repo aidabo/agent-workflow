@@ -34,6 +34,16 @@ monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`c
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定するため、MERGED検出後に次taskへ継続する。手動でmonitorだけ起動する場合も同じ環境変数を指定できる。無効化は`AGENT_WORKFLOW_AUTO_ADVANCE=0`とする。merge操作自体は行わない。
 割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。
 
+monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。
+
+cross-reviewは進行中agent paneを使用せず、review専用worktree上のsubagent/background processで実行する。review結果はinboxへ保存し、作業paneがbusyの間は通知も保留する。reviewのためにagentの`current_task_id`を切り替えない。
+
+`AGENT_WORKFLOW_AUTO_ADVANCE=0`はMERGED検出と次taskの自動assignだけを止め、既にqueueにあるassignment eventの配送は止めない。配送も止める場合は`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`を併用する。`AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY`はpaste後にEnterを送るまでの0以上の秒数で、既定は`0.3`である。
+
+paneのcurrent pathがtaskの`repo_dir`配下なら配送対象になる。汎用workerとしてworkspace rootにいるpaneも許可するが、workspace内の別repositoryにいるpaneへは配送しない。workspace rootとtask repositoryの両方に同じagentのidle paneがある場合は一意でないためqueueを保持する。
+
+`agent-status advance`の出力では、`assigned`はMERGED後に割当処理を試行したかを示す後方互換booleanである。実際に新しく割り当てられたtaskは`assignments: [{task_id, agent}]`で確認する。
+
 同じagentの複数taskはtaskごとに別行で表示する。cross-reviewのreview stateは対象PRのtaskだけに
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。
 
@@ -89,7 +99,7 @@ Orchestratorセクションの「未割当」は`pipeline_managed=true`かつage
 
 ## monitorがしないこと
 
-- monitorはagent paneへ自動入力しない。再起動時のresume prompt投入はlauncherが担当する。
+- monitorは一般的なpane操作を行わない。例外として、設定済みagentの一意なidle paneへ、検証済みassignment eventだけを自動配送する。再起動時のresume prompt投入はlauncherが担当する。
 - PRを自動mergeしない
 - taskを人の承認なしにcodingへ進めない
 - screenshotを外部APIへ自動uploadしない

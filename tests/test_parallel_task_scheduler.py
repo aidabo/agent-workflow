@@ -51,6 +51,61 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 self.assertEqual(main(["worker-poll", "--workspace", tmp, "--agent", "codex"]), 0)
             self.assertEqual(json.loads(poll_after_unassign.getvalue())["events"], [])
 
+    def test_worker_poll_acks_only_requested_assignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "tasks").mkdir(parents=True)
+            (root / "notifications/codex").mkdir(parents=True)
+            task = {
+                "task_id": "task-1", "agent": "codex", "state": "busy", "task_status": "in_progress",
+                "assignment_id": "current",
+            }
+            (root / "tasks/task-1.json").write_text(json.dumps(task))
+            for assignment_id in ("current", "other"):
+                (root / f"notifications/codex/{assignment_id}.json").write_text(json.dumps({
+                    "event": "task_assigned", "task_id": "task-1", "agent": "codex",
+                    "assignment_id": assignment_id,
+                }))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "worker-poll", "--workspace", tmp, "--agent", "codex",
+                    "--assignment-id", "current", "--ack",
+                ]), 0)
+            self.assertEqual([event["assignment_id"] for event in json.loads(output.getvalue())["events"]], ["current"])
+            self.assertFalse((root / "notifications/codex/current.json").exists())
+            self.assertTrue((root / "notifications/codex/other.json").exists())
+
+    def test_delivered_marker_suppresses_repeat_until_exact_ack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "tasks").mkdir(parents=True)
+            (root / "notifications/codex").mkdir(parents=True)
+            task = {
+                "task_id": "task-1", "agent": "codex", "state": "busy", "task_status": "in_progress",
+                "assignment_id": "current",
+            }
+            (root / "tasks/task-1.json").write_text(json.dumps(task))
+            event_path = root / "notifications/codex/current.json"
+            event_path.write_text(json.dumps({
+                "event": "task_assigned", "task_id": "task-1", "agent": "codex", "assignment_id": "current",
+            }))
+            self.assertEqual(main([
+                "worker-delivered", "--workspace", tmp, "--agent", "codex",
+                "--assignment-id", "current", "--pane-id", "%1",
+            ]), 0)
+            poll = io.StringIO()
+            with contextlib.redirect_stdout(poll):
+                self.assertEqual(main(["worker-poll", "--workspace", tmp, "--agent", "codex"]), 0)
+            self.assertEqual(json.loads(poll.getvalue())["events"], [])
+            self.assertTrue(event_path.exists())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "worker-poll", "--workspace", tmp, "--agent", "codex",
+                    "--assignment-id", "current", "--ack",
+                ]), 0)
+            self.assertFalse(event_path.exists())
+
     def test_advance_marks_merged_pr_done(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([
@@ -66,6 +121,56 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 self.assertEqual(main(["advance", "--workspace", tmp]), 0)
             task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
             self.assertEqual((task["phase"], task["state"], task["task_status"], task["merge_commit"]), ("done", "done", "done", "abc"))
+
+    def test_advance_preserves_assigned_attempt_flag_when_no_next_task_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                "--repo", "owner/repo", "--pr", "42", "--phase", "code_human_review",
+                "--state", "waiting_user", "--task-status", "ready_for_review",
+            ]), 0)
+            response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z", "mergeCommit": {"oid": "abc"},
+            }), stderr="")
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp, "--assign-agent", "codex"]), 0)
+            result = json.loads(output.getvalue())
+            self.assertTrue(result["assigned"])
+            self.assertEqual(result["assignments"], [])
+
+    def test_advance_assigns_next_task_and_creates_delivery_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "plan", "--title", "Plan", "--requirement", "R"]), 0)
+            self.assertEqual(main([
+                "task-create", "--workspace", tmp, "--plan-id", "plan", "--task-id", "task-a",
+                "--summary", "First", "--goal", "First done",
+            ]), 0)
+            self.assertEqual(main([
+                "task-create", "--workspace", tmp, "--plan-id", "plan", "--task-id", "task-b",
+                "--summary", "Next", "--goal", "Next done", "--depends-on", "task-a",
+            ]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-a", "--agent", "codex"]), 0)
+            self.assertEqual(main([
+                "update", "--workspace", tmp, "--task-id", "task-a", "--agent", "codex",
+                "--repo", "owner/repo", "--pr", "42", "--phase", "code_human_review",
+                "--state", "waiting_user", "--task-status", "ready_for_review",
+            ]), 0)
+            response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z", "mergeCommit": {"oid": "abc"},
+            }), stderr="")
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp, "--assign-agent", "codex"]), 0)
+            result = json.loads(output.getvalue())
+            self.assertTrue(result["assigned"])
+            self.assertEqual(result["assignments"], [{"task_id": "task-b", "agent": "codex"}])
+            task_b = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-b.json").read_text())
+            event_path = Path(tmp) / f".agent-workflow/state/notifications/codex/{task_b['assignment_id']}.json"
+            self.assertTrue(event_path.exists())
+            event = json.loads(event_path.read_text())
+            self.assertEqual((event["task_id"], event["goal"]), ("task-b", "Next done"))
 
     def test_advance_links_pr_from_branch_before_marking_merged_task_done(self):
         with tempfile.TemporaryDirectory() as tmp:

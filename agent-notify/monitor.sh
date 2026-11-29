@@ -23,9 +23,13 @@ workflow_workspace="${AGENT_WORKFLOW_WORKSPACE:-${AGENTS_PROJECT_ROOT:-$(pwd)}}"
 workflow_state_root="${AGENT_WORKFLOW_STATE_ROOT:-}"
 workflow_auto_advance="${AGENT_WORKFLOW_AUTO_ADVANCE:-1}"
 workflow_auto_assign_agents="${AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS:-}"
+workflow_auto_notify_assignments="${AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS:-1}"
+workflow_assignment_send_delay="${AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY:-0.3}"
 workflow_env="AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workflow_workspace")"
 workflow_env+=" AGENT_WORKFLOW_AUTO_ADVANCE=$(printf '%q' "$workflow_auto_advance")"
 workflow_env+=" AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=$(printf '%q' "$workflow_auto_assign_agents")"
+workflow_env+=" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=$(printf '%q' "$workflow_auto_notify_assignments")"
+workflow_env+=" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY=$(printf '%q' "$workflow_assignment_send_delay")"
 if [[ -n "$workflow_state_root" ]]; then
   workflow_env+=" AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$workflow_state_root")"
 fi

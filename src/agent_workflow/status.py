@@ -590,14 +590,20 @@ def command_advance(args: argparse.Namespace) -> int:
                     write_assignment_record(agent_path, record)
             advanced.append({"task_id": task_id, "pr": pr, "agent": agent})
     assigned = False
+    assignments = []
     if args.assign_agent and advanced:
+        assigned = True
         captured = io.StringIO()
         with contextlib.redirect_stdout(captured):
             command_assign_ready(argparse.Namespace(
                 workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
             ))
-        assigned = True
-    print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
+        try:
+            assignment_result = json.loads(captured.getvalue())
+        except (ValueError, TypeError, json.JSONDecodeError):
+            assignment_result = {}
+        assignments = assignment_result.get("assigned", []) if isinstance(assignment_result, dict) else []
+    print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned, "assignments": assignments, "warnings": warnings}, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -620,6 +626,12 @@ def command_worker_poll(args: argparse.Namespace) -> int:
             except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
                 warnings.append(f"{path.name}: {exc}")
                 continue
+            if args.assignment_id and event.get("assignment_id") != args.assignment_id:
+                continue
+            if event.get("delivered_at"):
+                if args.ack:
+                    ack_paths.append(path)
+                continue
             assignment_matches = (
                 event.get("assignment_id") == current_task.get("assignment_id")
                 if event.get("assignment_id") is not None
@@ -641,6 +653,23 @@ def command_worker_poll(args: argparse.Namespace) -> int:
         sys.stdout.flush()
         for path in ack_paths:
             path.unlink(missing_ok=True)
+    return 0
+
+
+def command_worker_delivered(args: argparse.Namespace) -> int:
+    agent = safe_id(args.agent, "agent")
+    assignment_id = safe_id(args.assignment_id, "assignment_id")
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    path = root / "notifications" / agent / f"{assignment_id}.json"
+    with assignment_lock(root):
+        event = read_object(path, "notification")
+        if event.get("agent") != agent or event.get("assignment_id") != assignment_id:
+            raise ValueError("notification assignment does not match")
+        event["delivered_at"] = now()
+        event["delivered_pane"] = args.pane_id
+        atomic_write(path, event)
+    print(json.dumps(event, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -1093,6 +1122,8 @@ def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) 
         "event": "task_assigned", "agent": agent, "task_id": task.get("task_id"), "assignment_id": event_id,
         "plan_id": task.get("plan_id"), "summary": task.get("summary"),
         "goal": task.get("goal"), "next_action": task.get("next_action"),
+        "repo": task.get("repo"), "repo_dir": task.get("repo_dir"), "branch": task.get("branch"),
+        "purpose_key": task.get("purpose_key"), "acceptance_criteria": task.get("acceptance_criteria", []),
         "phase": task.get("phase"), "assigned_at": task.get("assigned_at"), "created_at": now(),
     })
 
@@ -2099,6 +2130,13 @@ def main(argv: list[str] | None = None) -> int:
     worker_poll.add_argument("--state-root")
     worker_poll.add_argument("--agent", required=True)
     worker_poll.add_argument("--ack", action="store_true")
+    worker_poll.add_argument("--assignment-id")
+    worker_delivered = sub.add_parser("worker-delivered")
+    worker_delivered.add_argument("--workspace", default=".")
+    worker_delivered.add_argument("--state-root")
+    worker_delivered.add_argument("--agent", required=True)
+    worker_delivered.add_argument("--assignment-id", required=True)
+    worker_delivered.add_argument("--pane-id", required=True)
     plan_approve = sub.add_parser("plan-approve")
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")
@@ -2162,6 +2200,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_advance(args)
         if args.command == "worker-poll":
             return command_worker_poll(args)
+        if args.command == "worker-delivered":
+            return command_worker_delivered(args)
         if args.command == "plan-approve":
             return command_plan_approve(args)
         if args.command == "assign":

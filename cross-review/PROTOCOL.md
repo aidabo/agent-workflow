@@ -52,6 +52,11 @@
 
 - 他のエージェントの tmux pane に send-keys しない。連絡は inbox と PR コメントで行う
   （通知の 1 行は notify.sh が、相手が手すきのときだけ送る）。
+- **進行中taskをレビューで中断しない。** cross-reviewはreview専用worktree上のsubagentまたは
+  background processで実行し、通常のagent作業paneをreviewerへ切り替えたり、review promptを
+  `send-keys`したりしない。結果はinboxへ保存し、作業paneへの通知はidle時だけにする。
+- cross-reviewの開始・完了を理由に、agent indexの`current_task_id`や進行taskのphase/stateを
+  reviewer taskへ切り替えない。review状態は対象PR/taskのreview metadataとして記録する。
 - レビュー用 worktree（`REPOS` の 4 列目。作業ツリーの隣に作られる `*-review`）で作業しない。スクリプトが毎回上書きする。
 - 他のエージェントのブランチ・作業ツリーを切り替えない。そこに commit しない。
 - ユーザーの作業ツリー（`REPOS` の 3 列目。main のまま開発サーバーが動いている）で commit しない・ブランチを切り替えない。

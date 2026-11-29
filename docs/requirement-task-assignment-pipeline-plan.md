@@ -45,7 +45,7 @@ flowchart TB
   subgraph EXEC[実行主体]
     CLI[agent-status / assign / reconcile]
     PANE[Claude / Codex / DeepSeek pane]
-    MON[Monitor: read-only]
+  MON[Monitor: state read-only\nvalidated assignment delivery]
   end
   subgraph GITHUB[外部境界]
     PR[GitHub branch / PR]
@@ -56,6 +56,7 @@ flowchart TB
   PANE -->|active/current task index| INDEX
   PANE -->|checkpoint| CP
   MON -->|read only| STATE
+  MON -->|idle pane only| PANE
   PANE --> PR --> REVIEW
   REVIEW -->|result| MON
 ```
