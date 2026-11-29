@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """status.py classify() on fake state / report files.  python3 -m unittest cross-review/test_status.py"""
 import os
+import contextlib
+import io
 import re
 import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 os.environ["CR_NO_COLOR"] = "1"
@@ -184,6 +188,57 @@ class Classify(unittest.TestCase):
               "mergedAt": "", "labels": [{"name": "author:claude"}], "author": {"login": "me"}}
         item = S.classify(pr, self.cfg, set())
         self.assertEqual(item["reviews"], {})
+
+
+class StatusCacheTests(unittest.TestCase):
+    def test_round_trip_repository_pr_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prs = [{"number": 1, "state": "OPEN"}]
+            S.save_pr_cache(tmp, "owner/repo", prs)
+            loaded = S.load_pr_cache(tmp, "owner/repo")
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded[0], prs)
+            path = S.pr_cache_path(tmp, "owner/repo")
+            self.assertEqual(path.name, "owner_repo.json")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_invalid_cache_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = S.pr_cache_path(tmp, "repo")
+            path.parent.mkdir(parents=True)
+            path.write_text("not json")
+            self.assertIsNone(S.load_pr_cache(tmp, "repo"))
+
+    def test_main_uses_stale_cache_and_compacts_gateway_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            inbox = root / "inbox"
+            reports = root / "reports"
+            for path in (state, inbox, reports):
+                path.mkdir()
+            S.save_pr_cache(str(state), "repo", [{
+                "number": 1, "title": "Cached PR", "state": "OPEN", "headRefOid": "a" * 40,
+                "isDraft": False, "labels": [{"name": "author:codex"}], "isCrossRepository": False,
+                "author": {"login": "owner"}, "updatedAt": "2026-01-01T00:00:00Z",
+                "mergedAt": None, "closedAt": None,
+            }])
+            env = {
+                "CR_REPOS": f"repo|owner/repo|/tmp/wt|{reports}|",
+                "CR_STATE_DIR": str(state), "CR_INBOX_DIR": str(inbox), "CR_TRUSTED": "owner",
+                "CR_MAX_LINES": "20", "CR_CRON_LINE": "cron",
+            }
+            failure = SimpleNamespace(returncode=1, stdout="", stderr="HTTP 504: Gateway Timeout")
+            output = io.StringIO()
+            with patch.dict(os.environ, env, clear=False), \
+                 patch.object(S, "running_reviews", return_value=set()), \
+                 patch.object(S.subprocess, "run", return_value=failure), \
+                 contextlib.redirect_stdout(output):
+                self.assertEqual(S.main(), 0)
+            rendered = PLAIN.sub("", output.getvalue())
+            self.assertIn("GitHub stale cache: repo", rendered)
+            self.assertIn("Cached PR", rendered)
+            self.assertNotIn("PR を取得できません", rendered)
 
 
 if __name__ == "__main__":

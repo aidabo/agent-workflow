@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from datetime import datetime
@@ -133,6 +134,40 @@ def running_reviews() -> set[tuple[str, str]]:
 
 # cross-review.sh writes "- tests: - exit=0: <cmd> - exit=2: <cmd>" (one "- exit=$rc: $cmd" per command)
 TEST_EXIT = re.compile(r"(?:^|\s)-\s+exit=(\d+):")
+
+
+def pr_cache_path(state_dir: str, repo_name: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", repo_name)
+    return Path(state_dir) / "status-cache" / f"{safe}.json"
+
+
+def save_pr_cache(state_dir: str, repo_name: str, prs: list[dict]) -> None:
+    path = pr_cache_path(state_dir, repo_name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.chmod(0o700)
+    payload = json.dumps({"updated_at": time.time(), "prs": prs}, ensure_ascii=False)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def load_pr_cache(state_dir: str, repo_name: str) -> tuple[list[dict], float] | None:
+    try:
+        payload = json.loads(pr_cache_path(state_dir, repo_name).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("prs"), list):
+        return None
+    updated_at = payload.get("updated_at")
+    if not isinstance(updated_at, (int, float)):
+        return None
+    return payload["prs"], float(updated_at)
 
 
 def summarize_report(path: Path) -> dict:
@@ -452,19 +487,55 @@ def main() -> int:
     done_days = float(os.environ.get("CROSS_REVIEW_DONE_DAYS", "3"))
     running = running_reviews()
     items, errors = [], []
+    stale_repos: list[tuple[str, float]] = []
+    failed_repos: list[tuple[str, str]] = []
     for name, gh_repo, wt, report_dir, legacy_report_dir in repos:
         cfg = dict(base, name=name, wt=wt, report_dir=report_dir,
                    legacy_report_dir=legacy_report_dir or base["legacy_report_dir"],
                    trusted=base["trusted"] or gh_repo.split("/")[0])
-        res = subprocess.run(
-            ["gh", "pr", "list", "-R", gh_repo, "--state", "all", "-L", "40", "--json",
-             "number,title,state,headRefOid,isDraft,labels,isCrossRepository,author,updatedAt,mergedAt,closedAt"],
-            capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"  {RED}{name}: PR を取得できません: {(res.stderr or '').strip().splitlines()[:1]}{RESET}")
-            continue
-        for pr in json.loads(res.stdout or "[]"):
+        command = [
+            "gh", "pr", "list", "-R", gh_repo, "--state", "all", "-L", "40", "--json",
+            "number,title,state,headRefOid,isDraft,labels,isCrossRepository,author,updatedAt,mergedAt,closedAt",
+        ]
+        try:
+            res = subprocess.run(command, capture_output=True, text=True, timeout=12)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            res = None
+            reason = str(exc).splitlines()[0]
+        else:
+            reason = (res.stderr or "").strip().splitlines()[0] if res.returncode != 0 and (res.stderr or "").strip() else "unknown error"
+        prs = None
+        if res is not None and res.returncode == 0:
+            try:
+                parsed = json.loads(res.stdout or "[]")
+                prs = parsed if isinstance(parsed, list) else None
+            except (ValueError, TypeError, json.JSONDecodeError):
+                reason = "invalid JSON response"
+            if prs is not None:
+                try:
+                    save_pr_cache(base["state_dir"], name, prs)
+                except OSError:
+                    pass
+        if prs is None:
+            cached = load_pr_cache(base["state_dir"], name)
+            if cached is None:
+                failed_repos.append((name, reason))
+                continue
+            prs, cached_at = cached
+            stale_repos.append((name, max(0.0, time.time() - cached_at)))
+        for pr in prs:
+            if not isinstance(pr, dict):
+                continue
             items.append(classify(pr, cfg, running))
+
+    if stale_repos:
+        names = ", ".join(name for name, _age in stale_repos)
+        oldest = max(age for _name, age in stale_repos)
+        errors.append(f"  {YELLOW}GitHub stale cache: {names}（最古 {oldest / 60:.0f}分前）{RESET}")
+    if failed_repos:
+        names = ", ".join(name for name, _reason in failed_repos)
+        reason = failed_repos[0][1]
+        errors.append(f"  {RED}GitHub PR取得失敗: {names}（{reason}）{RESET}")
 
     open_items = sorted((i for i in items if i["key"] in OPEN_ORDER), key=lambda i: -i["when"])
     cutoff = time.time() - done_days * 86400
