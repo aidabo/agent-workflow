@@ -12,6 +12,7 @@
 | inbox | `10-agent-tools/cross-review/inbox/` | `11-agent-workflow/cross-review/inbox/` |
 | review worktree | `<project>-review` | `<project>-agent-workflow-review` |
 | agent tmux session | 旧設定 | `<workspace folder>-agent-workflow-agents` |
+| orchestrator tmux session | 旧設定 | `<workspace folder>-agent-workflow-orchestrator` |
 | monitor tmux session | `agents-monitor` | `agent-workflow-monitor` |
 
 GitHubのPR・コメント・label・branchは共有される。ローカルreport/state/inbox/worktree/cronだけを分ける。
