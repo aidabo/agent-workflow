@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import fcntl
 import json
 import os
@@ -445,9 +447,11 @@ def command_advance(args: argparse.Namespace) -> int:
             advanced.append({"task_id": task_id, "pr": pr, "agent": agent})
     assigned = False
     if args.assign_agent and advanced:
-        command_assign_ready(argparse.Namespace(
-            workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
-        ))
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            command_assign_ready(argparse.Namespace(
+                workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
+            ))
         assigned = True
     print(json.dumps({"advanced": advanced, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
     return 0

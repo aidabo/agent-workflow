@@ -272,21 +272,33 @@ def main() -> int:
     auto_advance = os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
     auto_agents = [value.strip() for value in os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
 
-    def advance_merged_tasks() -> None:
+    advance_lock = threading.Lock()
+
+    def advance_merged_tasks(wait: bool = False) -> None:
         if not auto_advance:
             return
-        command = [str(WORKFLOW_STATUS), "advance", "--workspace", workflow_workspace]
-        if workflow_state_root:
-            command.extend(("--state-root", workflow_state_root))
-        for agent in auto_agents:
-            command.extend(("--assign-agent", agent))
-        try:
-            subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+        if not advance_lock.acquire(blocking=False):
+            return
+        def worker() -> None:
+            try:
+                command = [str(WORKFLOW_STATUS), "advance", "--workspace", workflow_workspace]
+                if workflow_state_root:
+                    command.extend(("--state-root", workflow_state_root))
+                for agent in auto_agents:
+                    command.extend(("--assign-agent", agent))
+                try:
+                    subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            finally:
+                advance_lock.release()
+        thread = threading.Thread(target=worker, name="auto-advance", daemon=True)
+        thread.start()
+        if wait:
+            thread.join(16)
 
     if args.once:
-        advance_merged_tasks()
+        advance_merged_tasks(wait=True)
         reviews = ReviewStatus(interval=1e9)
         deadline = time.time() + 30
         while not reviews.updated and reviews.lines and time.time() < deadline:
