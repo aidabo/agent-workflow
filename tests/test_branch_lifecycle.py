@@ -63,6 +63,22 @@ class BranchLifecycleTests(unittest.TestCase):
             result = inspect_groups(state)[0]
             self.assertNotEqual(result.get("reason"), "active tasks remain")
 
+    def test_active_task_in_other_purpose_blocks_same_worktree_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            (state / "tasks").mkdir(parents=True)
+            context = {"repo_dir": str(root / "repo-purpose"), "branch": "feat/shared"}
+            (state / "tasks/done.json").write_text(json.dumps({
+                "task_id": "done", "purpose_key": "old-purpose", "state": "done", "task_status": "done", **context,
+            }))
+            (state / "tasks/active.json").write_text(json.dumps({
+                "task_id": "active", "purpose_key": "new-purpose", "state": "busy", "task_status": "in_progress", **context,
+            }))
+            old_group = next(item for item in inspect_groups(state) if item["purpose_key"] == "old-purpose")
+            self.assertEqual(old_group["reason"], "worktree is used by active tasks")
+            self.assertEqual(old_group["active_task_ids"], ["active"])
+
 
 if __name__ == "__main__":
     unittest.main()

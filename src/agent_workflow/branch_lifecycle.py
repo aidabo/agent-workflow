@@ -72,6 +72,12 @@ def inspect_groups(state_root: Path, workspace: Path | None = None) -> list[dict
         key = task.get("purpose_key") or task.get("plan_id") or task.get("task_id")
         if isinstance(key, str):
             groups.setdefault(key, []).append(task)
+    active_context_users: dict[tuple[str, str], list[str]] = {}
+    for task in all_tasks:
+        if effectively_done(task) or not task.get("repo_dir") or not task.get("branch"):
+            continue
+        context_key = (str(Path(str(task["repo_dir"])).expanduser().resolve()), str(task["branch"]))
+        active_context_users.setdefault(context_key, []).append(str(task.get("task_id") or "unknown"))
     results = []
     for purpose_key, tasks in sorted(groups.items()):
         active = [task.get("task_id") for task in tasks if not effectively_done(task)]
@@ -96,6 +102,11 @@ def inspect_groups(state_root: Path, workspace: Path | None = None) -> list[dict
         repo_dir_value, branch = next(iter(contexts))
         repo_dir = Path(str(repo_dir_value)).expanduser().resolve()
         item.update({"repo_dir": str(repo_dir), "branch": branch})
+        outside_users = [task_id for task_id in active_context_users.get((str(repo_dir), str(branch)), []) if task_id not in item["task_ids"]]
+        if outside_users:
+            item.update({"status": "blocked", "reason": "worktree is used by active tasks", "active_task_ids": outside_users})
+            results.append(item)
+            continue
         if workspace is not None and workspace not in repo_dir.parents and repo_dir != workspace:
             item.update({"status": "blocked", "reason": "repo_dir is outside workspace"})
             results.append(item)
@@ -118,6 +129,10 @@ def inspect_groups(state_root: Path, workspace: Path | None = None) -> list[dict
             item.update({"status": "blocked", "reason": "repo_dir is not a registered worktree"})
             results.append(item)
             continue
+        if target.get("branch") != f"refs/heads/{branch}":
+            item.update({"status": "blocked", "reason": "registered worktree branch differs from task branch"})
+            results.append(item)
+            continue
         branch_ref = f"refs/heads/{branch}"
         code, _ = run_git(repo_root, "show-ref", "--verify", "--quiet", branch_ref)
         if code != 0:
@@ -137,7 +152,10 @@ def inspect_groups(state_root: Path, workspace: Path | None = None) -> list[dict
     return results
 
 
-def apply_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def apply_candidates(candidates: list[dict[str, Any]], state_root: Path | None = None,
+                     workspace: Path | None = None) -> list[dict[str, Any]]:
+    if state_root is not None:
+        candidates = inspect_groups(state_root, workspace)
     applied = []
     for item in candidates:
         if item.get("status") != "candidate" or item.get("reason", "").startswith("main worktree"):
@@ -149,6 +167,13 @@ def apply_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
             item["reason"] = "cannot resolve git common directory"
             continue
         repo_root = Path(common).resolve().parent
+        code, dirty = run_git(repo_dir, "status", "--porcelain")
+        listed = worktrees(repo_root)
+        target = next((record for record in listed if record.get("worktree") == str(repo_dir)), None)
+        if code != 0 or dirty or target is None or target.get("branch") != f"refs/heads/{item['branch']}":
+            item["status"] = "blocked"
+            item["reason"] = "worktree changed after inspection"
+            continue
         code, message = run_git(repo_root, "worktree", "remove", str(repo_dir))
         if code != 0:
             item["status"] = "blocked"
@@ -173,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.state_root).expanduser().resolve(),
         Path(args.workspace).expanduser().resolve() if args.workspace else None,
     )
-    applied = apply_candidates(candidates) if args.apply else []
+    applied = apply_candidates(candidates, Path(args.state_root).expanduser().resolve(), Path(args.workspace).expanduser().resolve() if args.workspace else None) if args.apply else []
     print(json.dumps({"dry_run": not args.apply, "candidates": candidates, "applied": applied}, ensure_ascii=False, indent=2))
     return 0
 

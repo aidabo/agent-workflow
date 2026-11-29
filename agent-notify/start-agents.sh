@@ -5,6 +5,7 @@ set -euo pipefail
 # ── Config & args ─────────────────────────────────────────────
 force_new=false
 auto_resume=true
+auto_assign=true
 # The hook-log monitor pane is opt-in (--monitor). By default every pane is a
 # plain agent pane, one per entry in agents.yaml.
 with_monitor=false
@@ -16,6 +17,7 @@ for arg in "$@"; do
     --force)   force_new=true ;;
     --no-resume) auto_resume=false ;;
     --resume) auto_resume=true ;;
+    --no-assign) auto_assign=false ;;
     --monitor) with_monitor=true ;;
     -*)      echo "Unknown flag: $arg" >&2; exit 1 ;;
     *)       session="$arg" ;;
@@ -243,11 +245,23 @@ fi
 expected_panes="$N"
 [[ "$with_monitor" == "true" ]] && expected_panes="$((N + 1))"
 echo "[start-agents] Found $N agent(s), expecting $expected_panes pane(s)."
+configured_auto_assign_agents="$(python3 - "$parsed_file" <<'PY'
+import sys
+seen = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    fields = line.rstrip("\n").split("\x1e")
+    if len(fields) >= 5 and fields[0] == "A" and fields[4] and fields[4] != "none" and fields[4] not in seen:
+        seen.append(fields[4])
+print(",".join(seen))
+PY
+)"
+[[ "$auto_assign" == "true" ]] || configured_auto_assign_agents=""
 
 # Approved pipeline tasks are assigned automatically when the agent runtime is
 # started. This does not approve plans or create tasks; it only performs the
 # existing fail-closed assign-ready operation for named CLI workers.
 assign_ready_tasks() {
+  [[ "$auto_assign" == "true" ]] || return 0
   local -a command_args=("$status_script" assign-ready --workspace "$repo_root" --state-root "$workflow_state_root")
   local -a worker_names=()
   while IFS=$'\x1e' read -r tag _name _role _brief cli _command; do
@@ -273,7 +287,9 @@ if [[ "$force_new" != "true" ]] && tmux has-session -t "$session" 2>/dev/null; t
   pane_count="$(tmux list-panes -t "$session" -F '#{pane_id}' 2>/dev/null | wc -l | tr -d ' ')"
   if [[ "$pane_count" == "$expected_panes" ]]; then
     echo "[start-agents] Session '$session' exists with $pane_count pane(s). Attaching."
-    bash "$script_dir/monitor.sh" --detach || true
+    AGENT_WORKFLOW_WORKSPACE="$repo_root" \
+    AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS="$configured_auto_assign_agents" \
+      bash "$script_dir/monitor.sh" --detach || true
     tmux attach -t "$session"
     exit 0
   fi
@@ -395,7 +411,6 @@ send_resume_prompt() {
   [[ -n "$selection" ]] || return 0
   IFS=$'\t' read -r task_id encoded <<<"$selection"
   [[ -n "$task_id" && -n "$encoded" ]] || return 0
-  resumed_task_ids="${resumed_task_ids:+$resumed_task_ids,}$task_id"
   resume_prompt_file="$(mktemp)"
   if ! printf '%s' "$encoded" | base64 --decode >"$resume_prompt_file"; then
     echo "[start-agents] WARNING: could not decode resume prompt for '$name'." >&2
@@ -404,14 +419,21 @@ send_resume_prompt() {
   # Give the interactive CLI time to finish booting, then paste the complete
   # prompt as one literal buffer so Japanese text/newlines are not interpreted
   # as tmux key names or shell syntax.
-  local current_command=""
+  local current_command="" agent_ready=false
   for _ in {1..50}; do
     current_command="$(tmux display-message -p -t "$pane_id" '#{pane_current_command}' 2>/dev/null || true)"
     case "$current_command" in
       bash|sh|zsh|fish|dash|ksh) sleep 0.1 ;;
-      *) break ;;
+      *) agent_ready=true; break ;;
     esac
   done
+  if [[ "$agent_ready" != true ]]; then
+    echo "[start-agents] WARNING: agent CLI did not become ready in '$name'; resume prompt was not sent." >&2
+    rm -f "$resume_prompt_file"
+    resume_prompt_file=""
+    return 0
+  fi
+  resumed_task_ids="${resumed_task_ids:+$resumed_task_ids,}$task_id"
   sleep 0.2
   tmux load-buffer "$resume_prompt_file"
   tmux paste-buffer -t "$pane_id" -d
@@ -586,17 +608,8 @@ else
 fi
 
 # ── Status board in its own session (monitor.sh; switch to it when you want to look) ─
-auto_assign_agents=""
-for cli in "${AGENT_CLIS[@]}"; do
-  [[ -z "$cli" || "$cli" == "none" ]] && continue
-  if [[ -z "$auto_assign_agents" ]]; then
-    auto_assign_agents="$cli"
-  elif [[ ",${auto_assign_agents}," != *",${cli},"* ]]; then
-    auto_assign_agents+=",$cli"
-  fi
-done
 AGENT_WORKFLOW_WORKSPACE="$repo_root" \
-AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS="$auto_assign_agents" \
+AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS="$configured_auto_assign_agents" \
   bash "$script_dir/monitor.sh" --detach || true
 
 # ── Attach ────────────────────────────────────────────────────

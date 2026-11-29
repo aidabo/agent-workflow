@@ -668,6 +668,37 @@ class StatusTests(unittest.TestCase):
             self.assertFalse(candidate["auto_resume"])
             self.assertTrue(any("no recorded branch" in item for item in candidate["warning"]))
 
+    def test_new_assignment_uses_start_prompt_without_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "tasks").mkdir(parents=True)
+            atomic_write(root / "tasks/task-1.json", {
+                "task_id": "task-1", "agent": "codex", "phase": "assigned",
+                "state": "busy", "task_status": "in_progress", "goal": "start work",
+            })
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["resume", "--workspace", tmp]), 0)
+            candidate = json.loads(output.getvalue())["resume_candidates"][0]
+            self.assertTrue(candidate["auto_resume"])
+            self.assertEqual(candidate["resume_kind"], "start")
+            self.assertIn("新しく割り当てられたtask", candidate["prompt"])
+
+    def test_superseded_task_is_never_auto_resumed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["--workspace", tmp, "--agent", "codex", "--task-id", "task-1"]
+            self.assertEqual(main(["begin", *args, "--phase", "coding", "--branch", "feat/old"]), 0)
+            path = Path(tmp) / ".agent-workflow/state/tasks/task-1.json"
+            task = json.loads(path.read_text())
+            task["superseded_by"] = "task-1-r1"
+            atomic_write(path, task)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["resume", "--workspace", tmp]), 0)
+            candidate = json.loads(output.getvalue())["resume_candidates"][0]
+            self.assertFalse(candidate["auto_resume"])
+            self.assertTrue(any("superseded" in item for item in candidate["warning"]))
+
     def test_begin_and_test_events_create_checkpoint_but_heartbeat_does_not_change_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = ["--workspace", tmp, "--agent", "codex", "--task-id", "task-1"]

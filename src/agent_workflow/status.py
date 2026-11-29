@@ -331,6 +331,8 @@ def revision_review_block(task: dict[str, Any]) -> str | None:
 
 def inherit_execution_context(root: Path, task: dict[str, Any]) -> None:
     """Reuse one unambiguous active worktree for a same-purpose task."""
+    if task.get("repo_dir") and task.get("branch"):
+        return
     purpose_key = task.get("purpose_key") or task.get("plan_id")
     if not isinstance(purpose_key, str) or not purpose_key:
         return
@@ -347,6 +349,8 @@ def inherit_execution_context(root: Path, task: dict[str, Any]) -> None:
         if other.get("superseded_by"):
             continue
         if (other.get("purpose_key") or other.get("plan_id")) != purpose_key:
+            continue
+        if task.get("repo") and other.get("repo") != task.get("repo"):
             continue
         context = (other.get("repo"), other.get("repo_dir"), other.get("branch"))
         if context[1] and context[2]:
@@ -1363,8 +1367,12 @@ def latest_review(checkpoint: Any, task: Any) -> dict[str, Any] | None:
 
 def resume_prompt(candidate: dict[str, Any]) -> str:
     """Build the complete handoff that is sent to an agent after a restart."""
+    if candidate.get("resume_kind") == "start":
+        opening = "これは新しく割り当てられたtaskです。task状態を確認して作業を開始してください。"
+    else:
+        opening = "これは再起動後のtask再開です。checkpointから前回の状態を復元してください。"
     lines = [
-        "これは再起動後のtask再開です。checkpointから前回の状態を復元してください。",
+        opening,
         f"task_id: {candidate.get('task_id') or '(unknown)' }",
         f"phase/status: {candidate.get('phase') or '(unknown)'}/{candidate.get('task_status') or '(unknown)' }",
         f"branch: {candidate.get('branch') or '(not recorded)' }",
@@ -1559,6 +1567,9 @@ def command_resume(args: argparse.Namespace) -> int:
             checkpoint = {}
             errors.append({"task_id": task_id, "warning": f"invalid checkpoint: {exc}"})
         warning = []
+        resume_kind = "resume" if checkpoint else "start"
+        if task.get("superseded_by"):
+            warning.append(f"task was superseded by {task.get('superseded_by')}; do not resume")
         if task.get("state") in {"stale", "needs_human", "blocked"}:
             warning.append(f"task state is {task.get('state')}; human confirmation required")
         if task.get("phase") in {"docs_human_review", "code_human_review"} or task.get("task_status") == "needs_human":
@@ -1567,7 +1578,11 @@ def command_resume(args: argparse.Namespace) -> int:
             warning.append("task assignment is pending; there is no agent work to resume")
         if task.get("phase") in {"coding", "test", "code_review", "code_human_review"} and not (checkpoint.get("branch") or task.get("branch")):
             warning.append("active task has no recorded branch; human confirmation required")
-        if task.get("pr") and not checkpoint:
+        if not checkpoint and not (
+            task.get("phase") == "assigned"
+            and task.get("task_status") == "in_progress"
+            and task.get("state") == "busy"
+        ):
             warning.append("no checkpoint for current task")
         if checkpoint.get("workspace") and checkpoint.get("workspace") != str(workspace):
             warning.append("checkpoint workspace differs from current workspace")
@@ -1600,6 +1615,7 @@ def command_resume(args: argparse.Namespace) -> int:
             "next_action": checkpoint.get("next_action") or task.get("next_action") or task.get("goal"),
             "checkpoint_at": checkpoint.get("checkpoint_at"),
             "warning": warning,
+            "resume_kind": resume_kind,
         }
         candidate["auto_resume"] = not warning and candidate.get("agent") not in {None, ""}
         candidate["prompt"] = resume_prompt(candidate)

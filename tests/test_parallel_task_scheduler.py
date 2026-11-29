@@ -98,3 +98,23 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             self.assertEqual(result["assigned"], [{"task_id": "z-independent", "agent": "deepseek"}])
             target_wait = next(item for item in result["waiting"] if item["task_id"] == "target")
             self.assertEqual(target_wait["reason"], "ambiguous_execution_context")
+
+    def test_task_with_explicit_context_ignores_other_same_purpose_worktrees(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "p", "--title", "P", "--requirement", "R"]), 0)
+            for task_id, repo_dir, branch in (("source-a", "repo-a", "feat/a"), ("source-b", "repo-b", "feat/b"), ("target", "repo-target", "feat/target")):
+                self.assertEqual(main([
+                    "task-create", "--workspace", tmp, "--task-id", task_id, "--plan-id", "p",
+                    "--summary", task_id, "--goal", "goal", "--purpose-key", "shared",
+                    "--repo-dir", repo_dir, "--branch", branch,
+                ]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "p"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "source-a", "--agent", "codex"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "source-b", "--agent", "claude"]), 0)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "assign-ready", "--workspace", tmp, "--plan-id", "p",
+                    "--agent", "codex", "--agent", "claude", "--agent", "deepseek",
+                ]), 0)
+            self.assertEqual(json.loads(output.getvalue())["assigned"], [{"task_id": "target", "agent": "deepseek"}])
