@@ -50,6 +50,8 @@ NOTIFY=1
 
 # レビュー結果を PR コメントにも出すか（1=出す）
 POST_COMMENT=1
+# PRへworkflow review状態labelを同期するか（1=同期）。同期失敗はreview結果を失敗させない。
+SYNC_GITHUB_LABELS="${SYNC_GITHUB_LABELS:-1}"
 # レビューとテストの優先度（nice。大きいほど低い）。pane で動いているエージェントの作業を先にする
 REVIEW_NICE=10
 # 同時に走らせるPRレビュー数。PR内のcodex/deepseek並列とは別の上限。

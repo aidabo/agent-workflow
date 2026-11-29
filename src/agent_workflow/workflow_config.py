@@ -1,0 +1,66 @@
+"""Dependency-free loader for the flat workflow.yaml runtime contract."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+
+DEFAULTS: dict[str, Any] = {
+    "version": 1,
+    "workspace": ".",
+    "state_root": ".agent-workflow/state",
+    "worker_session": None,
+    "monitor_session": "agent-workflow-monitor",
+    "orchestrator_session": None,
+    "auto_advance": True,
+    "auto_assign": True,
+    "auto_resume": True,
+    "auto_notify_assignments": True,
+    "assignment_send_delay": 0.3,
+    "review_followup_mode": "none",
+    "continue_after_review": False,
+    "continue_base": "reviewed_head",
+    "delete_remote_branch": False,
+}
+
+
+def parse_scalar(value: str) -> Any:
+    value = value.strip()
+    if not value:
+        return ""
+    lowered = value.lower()
+    if lowered in {"true", "false"}:
+        return lowered == "true"
+    if lowered in {"null", "none"}:
+        return None
+    if (value.startswith('"') and value.endswith('"')) or (value.startswith("'") and value.endswith("'")):
+        return value[1:-1]
+    try:
+        return float(value) if "." in value else int(value)
+    except ValueError:
+        return value
+
+
+def load_workflow_config(path: Path) -> dict[str, Any]:
+    values = dict(DEFAULTS)
+    if not path.is_file():
+        return values
+    for line_number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if raw[:1].isspace() or ":" not in stripped:
+            raise ValueError(f"workflow config supports flat key/value entries only: line {line_number}")
+        key, raw_value = stripped.split(":", 1)
+        key = key.strip()
+        if key not in DEFAULTS:
+            raise ValueError(f"unknown workflow config key: {key}")
+        values[key] = parse_scalar(raw_value.split(" #", 1)[0])
+    if values["review_followup_mode"] not in {"none", "blocking", "all"}:
+        raise ValueError("review_followup_mode must be none, blocking, or all")
+    if values["continue_base"] != "reviewed_head":
+        raise ValueError("continue_base must be reviewed_head")
+    if not isinstance(values["assignment_send_delay"], (int, float)) or values["assignment_send_delay"] < 0:
+        raise ValueError("assignment_send_delay must be zero or greater")
+    return values
