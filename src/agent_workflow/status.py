@@ -8,6 +8,8 @@ import json
 import os
 import re
 import subprocess
+import sys
+import uuid
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -377,11 +379,13 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             task["state"] = "busy"
             task["task_status"] = "in_progress"
             task["assigned_at"] = now()
+            task["assignment_id"] = uuid.uuid4().hex
             task["updated_at"] = now()
             ids = sorted(set(active_ids(record) + [task["task_id"]]))
             record.update({"agent": agent, "active_task_ids": ids, "current_task_id": task["task_id"], "heartbeat_at": now(), "updated_at": now()})
             write_assignment_record(path_for(root, "tasks", task["task_id"]), task)
             write_assignment_record(path_for(root, "agents", agent), record)
+            write_assignment_notification(root, agent, task)
             assigned.append({"task_id": task["task_id"], "agent": agent})
     print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
     return 0
@@ -454,6 +458,49 @@ def command_advance(args: argparse.Namespace) -> int:
             ))
         assigned = True
     print(json.dumps({"advanced": advanced, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def command_worker_poll(args: argparse.Namespace) -> int:
+    agent = safe_id(args.agent, "agent")
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    directory = root / "notifications" / agent
+    events = []
+    warnings = []
+    ack_paths = []
+    with assignment_lock(root):
+        for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
+            try:
+                event = read_object(path, "notification")
+                task_id = event.get("task_id")
+                if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+                    raise ValueError("notification has invalid task_id")
+                current_task = read_object(path_for(root, "tasks", task_id), "task")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                warnings.append(f"{path.name}: {exc}")
+                continue
+            assignment_matches = (
+                event.get("assignment_id") == current_task.get("assignment_id")
+                if event.get("assignment_id") is not None
+                else current_task.get("assigned_at") == event.get("assigned_at")
+            )
+            if (
+                current_task.get("agent") != agent
+                or not assignment_matches
+                or current_task.get("task_status") == "done"
+            ):
+                if args.ack:
+                    ack_paths.append(path)
+                continue
+            events.append(event)
+            if args.ack:
+                ack_paths.append(path)
+        output = json.dumps({"agent": agent, "events": events, "warnings": warnings}, ensure_ascii=False, indent=2)
+        print(output)
+        sys.stdout.flush()
+        for path in ack_paths:
+            path.unlink(missing_ok=True)
     return 0
 
 
@@ -849,6 +896,17 @@ def write_assignment_record(path: Path, record: dict[str, Any]) -> None:
             fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
 
+def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) -> None:
+    event_id = task.get("assignment_id") or uuid.uuid4().hex
+    path = root / "notifications" / safe_id(agent, "agent") / f"{safe_id(event_id, 'event_id')}.json"
+    atomic_write(path, {
+        "event": "task_assigned", "agent": agent, "task_id": task.get("task_id"), "assignment_id": event_id,
+        "plan_id": task.get("plan_id"), "summary": task.get("summary"),
+        "goal": task.get("goal"), "next_action": task.get("next_action"),
+        "phase": task.get("phase"), "assigned_at": task.get("assigned_at"), "created_at": now(),
+    })
+
+
 def read_object(path: Path, label: str) -> dict[str, Any]:
     record = read_json(path)
     if not record:
@@ -974,6 +1032,7 @@ def command_assign(args: argparse.Namespace) -> int:
         task["state"] = "busy"
         task["task_status"] = "in_progress"
         task["assigned_at"] = now()
+        task["assignment_id"] = uuid.uuid4().hex
         task["updated_at"] = now()
         ids = sorted(set(active_ids(agent_record)) | {task_id})
         agent_record.update({
@@ -985,6 +1044,7 @@ def command_assign(args: argparse.Namespace) -> int:
         })
         write_assignment_record(task_path, task)
         write_assignment_record(agent_path, agent_record)
+        write_assignment_notification(root, agent, task)
     print(json.dumps({"task": task, "agent": agent_record}, ensure_ascii=False, indent=2))
     return 0
 
@@ -1749,6 +1809,11 @@ def main(argv: list[str] | None = None) -> int:
     advance.add_argument("--workspace", default=".")
     advance.add_argument("--state-root")
     advance.add_argument("--assign-agent", action="append", default=[])
+    worker_poll = sub.add_parser("worker-poll")
+    worker_poll.add_argument("--workspace", default=".")
+    worker_poll.add_argument("--state-root")
+    worker_poll.add_argument("--agent", required=True)
+    worker_poll.add_argument("--ack", action="store_true")
     plan_approve = sub.add_parser("plan-approve")
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")
@@ -1808,6 +1873,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_assign_ready(args)
         if args.command == "advance":
             return command_advance(args)
+        if args.command == "worker-poll":
+            return command_worker_poll(args)
         if args.command == "plan-approve":
             return command_plan_approve(args)
         if args.command == "assign":

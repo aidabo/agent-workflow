@@ -151,6 +151,8 @@ bin/agent-workflow status reconcile --workspace "$PWD"
 # 承認済みplanの依存関係なしtaskを空きworkerへ並列assign
 bin/agent-workflow status assign-ready --workspace "$PWD" --plan-id plan-001 \
   --agent codex --agent claude --agent deepseek
+# worker paneは割当eventをpollして内容を受け取る（--ackで既読化）
+bin/agent-workflow status worker-poll --workspace "$PWD" --agent codex --ack
 ```
 
 AI orchestratorのfixture運用例：

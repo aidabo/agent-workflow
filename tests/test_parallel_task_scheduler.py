@@ -1,4 +1,6 @@
 import json
+import contextlib
+import io
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -37,6 +39,17 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             self.assertEqual({task_a["agent"], task_b["agent"]}, {"codex", "claude"})
             self.assertIsNone(task_c["agent"])
             self.assertEqual(task_c["task_status"], "ready")
+            poll = io.StringIO()
+            with contextlib.redirect_stdout(poll):
+                self.assertEqual(main(["worker-poll", "--workspace", tmp, "--agent", "codex"]), 0)
+            events = json.loads(poll.getvalue())["events"]
+            self.assertEqual(events[0]["event"], "task_assigned")
+            self.assertEqual(events[0]["task_id"], "task-a")
+            self.assertEqual(main(["unassign", "--workspace", tmp, "--task-id", "task-a"]), 0)
+            poll_after_unassign = io.StringIO()
+            with contextlib.redirect_stdout(poll_after_unassign):
+                self.assertEqual(main(["worker-poll", "--workspace", tmp, "--agent", "codex"]), 0)
+            self.assertEqual(json.loads(poll_after_unassign.getvalue())["events"], [])
 
     def test_advance_marks_merged_pr_done(self):
         with tempfile.TemporaryDirectory() as tmp:
