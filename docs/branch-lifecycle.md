@@ -54,6 +54,8 @@ bin/agent-workflow branch-cleanup
 
 内容を確認した候補だけlocal worktreeとlocal branchを整理する場合は`--apply`を付ける。remote branchはこのcommandでは削除しない。
 
+`branch-cleanup`はlocal Gitのancestor関係（`git branch --merged`）で判定する。GitHubでsquash mergeされたbranchはancestorにならないため自動候補にはせず、PRのMERGED状態・未commit/未push変更・他task利用を人が確認して手動整理する。
+
 ```bash
 bin/agent-workflow branch-cleanup --apply
 ```

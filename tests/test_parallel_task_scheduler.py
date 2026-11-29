@@ -66,3 +66,35 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 self.assertEqual(main(["advance", "--workspace", tmp]), 0)
             task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
             self.assertEqual((task["phase"], task["state"], task["task_status"], task["merge_commit"]), ("done", "done", "done", "abc"))
+
+    def test_ambiguous_context_waits_without_blocking_other_purpose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "plan-create", "--workspace", tmp, "--plan-id", "plan-1", "--title", "Plan", "--requirement", "R",
+            ]), 0)
+            for task_id, purpose in (("source-a", "shared"), ("source-b", "shared"), ("target", "shared"), ("z-independent", "other")):
+                self.assertEqual(main([
+                    "task-create", "--workspace", tmp, "--task-id", task_id, "--plan-id", "plan-1",
+                    "--summary", task_id, "--goal", "goal", "--purpose-key", purpose,
+                ]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "source-a", "--agent", "codex"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "source-b", "--agent", "claude"]), 0)
+            self.assertEqual(main([
+                "update", "--workspace", tmp, "--task-id", "source-a", "--agent", "codex",
+                "--repo-dir", "repo-a", "--branch", "feat/a",
+            ]), 0)
+            self.assertEqual(main([
+                "update", "--workspace", tmp, "--task-id", "source-b", "--agent", "claude",
+                "--repo-dir", "repo-b", "--branch", "feat/b",
+            ]), 0)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "assign-ready", "--workspace", tmp, "--plan-id", "plan-1",
+                    "--agent", "codex", "--agent", "claude", "--agent", "deepseek",
+                ]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["assigned"], [{"task_id": "z-independent", "agent": "deepseek"}])
+            target_wait = next(item for item in result["waiting"] if item["task_id"] == "target")
+            self.assertEqual(target_wait["reason"], "ambiguous_execution_context")

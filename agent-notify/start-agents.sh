@@ -57,6 +57,7 @@ status_script="$script_dir/../bin/agent-status"
 workflow_state_root="${AGENT_WORKFLOW_STATE_ROOT:-$repo_root/.agent-workflow/state}"
 resume_json=""
 resume_prompt_file=""
+resumed_task_ids=""
 
 # ── Prerequisites ─────────────────────────────────────────────
 if ! command -v tmux >/dev/null 2>&1; then
@@ -382,47 +383,19 @@ done < <(tail -n +2 "$parsed_file")
 # conservative: task agent names normally use the CLI name (codex/claude), but
 # explicit pane name or role is also accepted for custom configurations.
 resume_prompt_for() {
-  local name="$1" role="$2" cli="$3" state_dir="$4"
+  local name="$1" role="$2" cli="$3" state_dir="$4" excluded_ids="$5"
   [[ "$auto_resume" == "true" && -n "$resume_json" ]] || return 1
-  python3 - "$resume_json" "$name" "$role" "$cli" "$state_dir" <<'PY'
-import base64
-import json
-import sys
-
-try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
-except (OSError, ValueError, TypeError):
-    raise SystemExit(1)
-aliases = {value for value in sys.argv[2:5] if value and value != "none"}
-state_root = sys.argv[5]
-current_ids = set()
-if state_root:
-    for alias in aliases:
-        try:
-            agent = json.load(open(f"{state_root}/agents/{alias}.json", encoding="utf-8"))
-        except (OSError, ValueError, TypeError):
-            continue
-        current = agent.get("current_task_id")
-        if isinstance(current, str):
-            current_ids.add(current)
-candidates = data.get("resume_candidates", [])
-candidates = sorted(candidates, key=lambda item: (item.get("task_id") not in current_ids, str(item.get("checkpoint_at") or "")), reverse=False)
-for candidate in candidates:
-    if not candidate.get("auto_resume") or candidate.get("agent") not in aliases:
-        continue
-    prompt = candidate.get("prompt")
-    if isinstance(prompt, str) and prompt.strip():
-        print(base64.b64encode(prompt.encode("utf-8")).decode("ascii"))
-        break
-else:
-    raise SystemExit(1)
-PY
+  python3 "$agent_tools_home/src/agent_workflow/resume_select.py" \
+    "$resume_json" "$state_dir" "$excluded_ids" "$name" "$role" "$cli"
 }
 
 send_resume_prompt() {
-  local pane_id="$1" name="$2" role="$3" cli="$4" encoded
-  encoded="$(resume_prompt_for "$name" "$role" "$cli" "$workflow_state_root" 2>/dev/null || true)"
-  [[ -n "$encoded" ]] || return 0
+  local pane_id="$1" name="$2" role="$3" cli="$4" selection task_id encoded
+  selection="$(resume_prompt_for "$name" "$role" "$cli" "$workflow_state_root" "$resumed_task_ids" 2>/dev/null || true)"
+  [[ -n "$selection" ]] || return 0
+  IFS=$'\t' read -r task_id encoded <<<"$selection"
+  [[ -n "$task_id" && -n "$encoded" ]] || return 0
+  resumed_task_ids="${resumed_task_ids:+$resumed_task_ids,}$task_id"
   resume_prompt_file="$(mktemp)"
   if ! printf '%s' "$encoded" | base64 --decode >"$resume_prompt_file"; then
     echo "[start-agents] WARNING: could not decode resume prompt for '$name'." >&2
@@ -435,12 +408,8 @@ send_resume_prompt() {
   for _ in {1..50}; do
     current_command="$(tmux display-message -p -t "$pane_id" '#{pane_current_command}' 2>/dev/null || true)"
     case "$current_command" in
-      bash|sh|zsh|fish|dash|ksh|*)
-        if [[ "$current_command" != "bash" && "$current_command" != "sh" && "$current_command" != "zsh" && "$current_command" != "fish" && "$current_command" != "dash" && "$current_command" != "ksh" ]]; then
-          break
-        fi
-        sleep 0.1
-        ;;
+      bash|sh|zsh|fish|dash|ksh) sleep 0.1 ;;
+      *) break ;;
     esac
   done
   sleep 0.2

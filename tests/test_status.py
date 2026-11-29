@@ -426,6 +426,31 @@ class StatusTests(unittest.TestCase):
                 "--summary", "Fix2", "--goal", "Fixed2", "--failure-reason", "again",
             ]), 2)
 
+    def test_revision_review_rejects_conflicting_or_unresolved_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "p", "--title", "P", "--requirement", "R"]), 0)
+            self.assertEqual(main(["task-create", "--workspace", tmp, "--task-id", "t", "--plan-id", "p", "--summary", "S", "--goal", "G"]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "p"]), 0)
+            source_path = Path(tmp) / ".agent-workflow/state/tasks/t.json"
+            source = json.loads(source_path.read_text())
+            source.update({"phase": "code_review", "state": "waiting_user", "task_status": "ready_for_review"})
+            atomic_write(source_path, source)
+            self.assertEqual(main([
+                "revision-create", "--workspace", tmp, "--source-task-id", "t", "--task-id", "t-r1",
+                "--summary", "Fix", "--goal", "Fixed", "--failure-reason", "verification failed",
+            ]), 0)
+            self.assertEqual(main([
+                "revision-review", "--workspace", tmp, "--task-id", "t-r1", "--review-status", "changes_requested",
+                "--critic-finding", "fix scope",
+            ]), 0)
+            self.assertEqual(main([
+                "revision-review", "--workspace", tmp, "--task-id", "t-r1", "--review-status", "approved",
+            ]), 2)
+            self.assertEqual(main([
+                "revision-review", "--workspace", tmp, "--task-id", "t-r1", "--review-status", "approved",
+                "--clear-findings", "--critic-finding", "new",
+            ]), 2)
+
     def test_force_preserves_plan_task_ids_and_rejects_heartbeat_active_task(self):
         with tempfile.TemporaryDirectory() as tmp:
             create_plan = [

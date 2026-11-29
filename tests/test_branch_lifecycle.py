@@ -46,6 +46,23 @@ class BranchLifecycleTests(unittest.TestCase):
             self.assertFalse(worktree.exists())
             self.assertNotIn("feat/purpose", git(repo, "branch", "--format=%(refname:short)"))
 
+    def test_superseded_task_follows_completed_revision_for_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            (state / "tasks").mkdir(parents=True)
+            context = {"purpose_key": "purpose", "repo_dir": str(root / "missing"), "branch": "feat/purpose"}
+            (state / "tasks/task-1.json").write_text(json.dumps({
+                "task_id": "task-1", "state": "waiting_user", "task_status": "ready_for_review",
+                "superseded_by": "task-1-r1", **context,
+            }))
+            (state / "tasks/task-1-r1.json").write_text(json.dumps({
+                "task_id": "task-1-r1", "state": "done", "task_status": "done",
+                "previous_task_id": "task-1", **context,
+            }))
+            result = inspect_groups(state)[0]
+            self.assertNotEqual(result.get("reason"), "active tasks remain")
+
 
 if __name__ == "__main__":
     unittest.main()

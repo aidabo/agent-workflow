@@ -344,6 +344,8 @@ def inherit_execution_context(root: Path, task: dict[str, Any]) -> None:
             continue
         if other.get("state") == "done" or other.get("task_status") == "done":
             continue
+        if other.get("superseded_by"):
+            continue
         if (other.get("purpose_key") or other.get("plan_id")) != purpose_key:
             continue
         context = (other.get("repo"), other.get("repo_dir"), other.get("branch"))
@@ -418,13 +420,17 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             if revision_block:
                 waiting.append({"task_id": task_id, "reason": "revision_review", "detail": revision_block})
                 continue
-            inherit_execution_context(root, task)
             dependencies = task.get("depends_on", [])
             if not isinstance(dependencies, list) or not all(isinstance(dep, str) for dep in dependencies):
                 raise ValueError(f"task {task_id} has malformed depends_on")
             incomplete = [dep for dep in dependencies if not dependency_is_done(dep, task_records, set())]
             if incomplete:
                 waiting.append({"task_id": task_id, "reason": "dependencies", "depends_on": incomplete})
+                continue
+            try:
+                inherit_execution_context(root, task)
+            except ValueError as exc:
+                waiting.append({"task_id": task_id, "reason": "ambiguous_execution_context", "detail": str(exc)})
                 continue
             candidates.append(task)
         assigned = []

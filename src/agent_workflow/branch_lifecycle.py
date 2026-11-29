@@ -53,13 +53,28 @@ def worktrees(repo_dir: Path) -> list[dict[str, str]]:
 def inspect_groups(state_root: Path, workspace: Path | None = None) -> list[dict[str, Any]]:
     workspace = workspace.expanduser().resolve() if workspace else None
     groups: dict[str, list[dict[str, Any]]] = {}
-    for task in read_tasks(state_root):
+    all_tasks = read_tasks(state_root)
+    tasks_by_id = {task.get("task_id"): task for task in all_tasks if isinstance(task.get("task_id"), str)}
+
+    def effectively_done(task: dict[str, Any], seen: set[str] | None = None) -> bool:
+        if task.get("state") == "done" or task.get("task_status") == "done":
+            return True
+        successor_id = task.get("superseded_by")
+        if not isinstance(successor_id, str):
+            return False
+        seen = seen or set()
+        if successor_id in seen:
+            return False
+        successor = tasks_by_id.get(successor_id)
+        return isinstance(successor, dict) and effectively_done(successor, seen | {successor_id})
+
+    for task in all_tasks:
         key = task.get("purpose_key") or task.get("plan_id") or task.get("task_id")
         if isinstance(key, str):
             groups.setdefault(key, []).append(task)
     results = []
     for purpose_key, tasks in sorted(groups.items()):
-        active = [task.get("task_id") for task in tasks if task.get("state") != "done" and task.get("task_status") != "done"]
+        active = [task.get("task_id") for task in tasks if not effectively_done(task)]
         contexts = {
             (task.get("repo_dir"), task.get("branch"))
             for task in tasks
