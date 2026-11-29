@@ -42,6 +42,19 @@ def parse_scalar(value: str) -> Any:
         return value
 
 
+def strip_inline_comment(value: str) -> str:
+    quote = ""
+    for index, char in enumerate(value):
+        if char in {"'", '"'}:
+            if not quote:
+                quote = char
+            elif quote == char:
+                quote = ""
+        elif char == "#" and not quote and index > 0 and value[index - 1].isspace():
+            return value[:index].rstrip()
+    return value.rstrip()
+
+
 def load_workflow_config(path: Path) -> dict[str, Any]:
     values = dict(DEFAULTS)
     if not path.is_file():
@@ -56,7 +69,7 @@ def load_workflow_config(path: Path) -> dict[str, Any]:
         key = key.strip()
         if key not in DEFAULTS:
             raise ValueError(f"unknown workflow config key: {key}")
-        values[key] = parse_scalar(raw_value.split(" #", 1)[0])
+        values[key] = parse_scalar(strip_inline_comment(raw_value))
     if values["review_followup_mode"] not in {"none", "blocking", "all"}:
         raise ValueError("review_followup_mode must be none, blocking, or all")
     if values["continue_base"] != "reviewed_head":

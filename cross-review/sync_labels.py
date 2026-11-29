@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 from pathlib import Path
+
+from status import summarize_report
 
 
 LABELS = {
@@ -22,14 +23,8 @@ REVIEW_STATES = {"review-pending", "changes-requested", "reviewed", "approved", 
 
 
 def report_verdict(path: Path) -> tuple[str, bool]:
-    text = path.read_text(encoding="utf-8", errors="replace")
-    match = re.search(r"^## 判定\s*$\n\s*(APPROVE|CHANGES_REQUESTED|COMMENT)\b", text, re.MULTILINE)
-    verdict = match.group(1) if match else ""
-    tests_line = next((line for line in text.splitlines() if line.startswith("- tests:")), "")
-    secrets_line = next((line for line in text.splitlines() if line.startswith("- secrets:")), "")
-    failed = any(token in tests_line.lower() for token in ("fail", "✗", "error"))
-    failed = failed or bool(secrets_line and not secrets_line.rstrip().endswith("none"))
-    return verdict, failed
+    summary = summarize_report(path)
+    return summary["verdict"], bool(summary["tests_failed"] or summary.get("secrets"))
 
 
 def classify_review_label(report_dir: Path, state_dir: Path, repo_name: str, pr: int,
@@ -89,7 +84,14 @@ def main() -> int:
     state = args.state or classify_review_label(
         Path(args.report_dir), Path(args.state_dir), args.repo_name, args.pr, args.head, args.reviewer,
     )
+    cache_kind = "followup" if state == "followup-active" else "review"
+    cache = Path(args.state_dir) / f"{args.repo_name}-{args.pr}.workflow-{cache_kind}-label"
+    if cache.is_file() and cache.read_text(encoding="utf-8").strip() == state:
+        print(state)
+        return 0
     sync_labels(args.repo, args.pr, state)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(state + "\n", encoding="utf-8")
     print(state)
     return 0
 

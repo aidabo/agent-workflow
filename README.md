@@ -86,6 +86,17 @@ bin/agent-workflow monitor
 
 monitorはrequirement/planの状態、未割当taskと待機理由、割当済み・実行中・完了taskを分けて表示する。
 
+### workflow.yaml
+
+`workflow.yaml.example`をworkspace直下の`workflow.yaml`へコピーし、session名・state root・自動進行方針を一か所で管理できる。解決結果は次で確認する。
+
+```bash
+bin/agent-workflow config --workspace "$PWD"
+AGENT_WORKFLOW_CONFIG=/path/to/workflow.yaml bin/agent-workflow config --workspace "$PWD"
+```
+
+現在の`continue_after_review`と`review_followup_mode`はagent/cross-reviewが従う運用契約である。review report本文からfollow-up taskを自動生成するruntime接続は後続実装であり、未実装の間は既定の`false` / `none`を使用する。
+
 application repositoryのpackage.jsonから呼ぶ場合は、次のようにします。
 
 ```json

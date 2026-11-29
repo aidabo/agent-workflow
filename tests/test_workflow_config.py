@@ -32,6 +32,15 @@ class WorkflowConfigTests(unittest.TestCase):
             path.write_text("unknown: true\n")
             with self.assertRaises(ValueError):
                 load_workflow_config(path)
+
+    def test_preserves_hash_inside_quotes_and_rejects_negative_delay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "workflow.yaml"
+            path.write_text('worker_session: "my #box" # comment\n')
+            self.assertEqual(load_workflow_config(path)["worker_session"], "my #box")
+            path.write_text("assignment_send_delay: -1\n")
+            with self.assertRaises(ValueError):
+                load_workflow_config(path)
             path.write_text("sessions:\n  monitor: value\n")
             with self.assertRaises(ValueError):
                 load_workflow_config(path)

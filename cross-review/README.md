@@ -48,6 +48,18 @@ review状態はGitHub PRにも色付きlabelとして同期する。`workflow:re
 `workflow:changes-requested`（赤）、`workflow:reviewed`（緑）、`workflow:approved`（青）、
 `workflow:needs-you`（黄）を相互排他的に付ける。follow-up継続中は`workflow:followup-active`（紫）を使用する。
 同期を止める場合は`config.local.sh`で`SYNC_GITHUB_LABELS=0`を設定する。
+
+```text
+review-pending → changes-requested → review-pending → approved
+                         └────────────→ needs-you（review上限）
+```
+
+GitHubだけで状態を探す例:
+
+```bash
+gh pr list --label workflow:approved
+gh pr list --label workflow:needs-you
+```
 レビュアーの後ろの `tests✓` は、試験を走らせて全部が exit=0 だったこと、`tests✗` はどれかが 0 以外だったこと（試験の設定が無い・走らせていないときは何も出ない）。
 テストが失敗した PR は CHANGES REQUESTED。そのときでもレビュアー全員が APPROVE なら、行の後ろに `→ APPROVED`（最後の判定）が付く。
 tests✗ が今回の変更のせいか（main で前から落ちているだけか）は、レポートを見て決める。NEEDS YOU の行の `→ APPROVED @<sha> (head … not reviewed)` は、

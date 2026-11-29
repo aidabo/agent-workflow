@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT / "cross-review"))
 from sync_labels import LABELS, REVIEW_STATES, classify_review_label
 
 
-def report(verdict: str, tests: str = "passed", secrets: str = "none") -> str:
+def report(verdict: str, tests: str = "- exit=0: make test", secrets: str = "none") -> str:
     return f"# review\n\n- tests: {tests}\n- secrets: {secrets}\n\n## 判定\n{verdict} — result\n"
 
 
@@ -42,8 +42,16 @@ class ReviewLabelTests(unittest.TestCase):
             root = Path(tmp)
             (root / "reports").mkdir()
             (root / "state").mkdir()
-            (root / "reports/repo-pr1-abcd-claude.md").write_text(report("APPROVE", tests="FAIL"))
+            (root / "reports/repo-pr1-abcd-claude.md").write_text(report("APPROVE", tests="- exit=1: make test"))
             self.assertEqual(classify_review_label(root / "reports", root / "state", "repo", 1, "abcd", ["claude"]), "changes-requested")
+
+    def test_successful_command_name_containing_error_is_not_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "reports").mkdir()
+            (root / "state").mkdir()
+            (root / "reports/repo-pr1-abcd-claude.md").write_text(report("APPROVE", tests="- exit=0: test_errors.py"))
+            self.assertEqual(classify_review_label(root / "reports", root / "state", "repo", 1, "abcd", ["claude"]), "approved")
 
 
 if __name__ == "__main__":
