@@ -106,7 +106,7 @@ def revision_review_reason(task: dict) -> str | None:
         return f"revision-review={status}"
     for key in ("critic_findings", "verifier_findings"):
         findings = review.get(key, [])
-        if not isinstance(findings, list):
+        if not isinstance(findings, list) or not all(isinstance(item, str) for item in findings):
             return f"revision-review={key}-invalid"
         if findings:
             return f"revision-review={key}-unresolved"
@@ -153,6 +153,15 @@ def unassigned_reason(task: dict, by_id: dict[str, dict], plans: dict[str, dict]
     return "空きagent待ち"
 
 
+def is_pipeline_unassigned(record: dict) -> bool:
+    return (
+        record.get("pipeline_managed") is True
+        and not record.get("agent")
+        and record.get("state") != "done"
+        and record.get("task_status") != "done"
+    )
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4) -> list[str]:
     base = root or state_root()
@@ -162,7 +171,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     plans = {record.get("plan_id"): record for record in plan_records if isinstance(record.get("plan_id"), str)}
     by_id = {record.get("task_id"): record for record in records if isinstance(record.get("task_id"), str)}
     unfinished = [record for record in records if record.get("state") != "done" and record.get("task_status") != "done"]
-    unassigned = [record for record in unfinished if not record.get("agent") and record.get("pipeline_managed") is True]
+    unassigned = [record for record in unfinished if is_pipeline_unassigned(record)]
     assigned = [record for record in unfinished if record.get("agent") and not is_assignment_pending(record)]
     completed = [record for record in records if record.get("state") == "done" or record.get("task_status") == "done"]
     width = shutil.get_terminal_size((120, 24)).columns
@@ -238,7 +247,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
     if not include_unassigned:
         active = [
             record for record in active
-            if record.get("agent") or record.get("pipeline_managed") is not True or record.get("error")
+            if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")
         ]
     completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
     visible = (active + completed)[:max_rows]
@@ -290,7 +299,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
     if not visible:
         unassigned_count = len([
             record for record in records
-            if record.get("state") != "done" and not record.get("agent") and record.get("pipeline_managed") is True
+            if is_pipeline_unassigned(record)
         ])
         if unassigned_count and not include_unassigned:
             return [f"  割当済みtaskなし（未割当 {unassigned_count}件）"]

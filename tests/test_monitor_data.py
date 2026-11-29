@@ -92,6 +92,32 @@ class MonitorDataTests(unittest.TestCase):
             self.assertTrue(any("missing-plan" in line and "plan=missing" in line for line in lines))
             self.assertTrue(any("findings" in line and "critic_findings-unresolved" in line for line in lines))
 
+    def test_orchestrator_lines_show_invalid_findings_state_and_ambiguous_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
+            tasks = [
+                {"task_id": "invalid-findings", "previous_task_id": "old", "revision_review": {
+                    "status": "approved", "critic_findings": [1], "verifier_findings": []}},
+                {"task_id": "bad-state", "state": "busy", "task_status": "ready"},
+                {"task_id": "context-target", "purpose_key": "shared"},
+                {"task_id": "context-a", "purpose_key": "shared", "agent": "codex", "repo_dir": "repo-a", "branch": "feat/a", "state": "busy", "task_status": "in_progress"},
+                {"task_id": "context-b", "purpose_key": "shared", "agent": "claude", "repo_dir": "repo-b", "branch": "feat/b", "state": "busy", "task_status": "in_progress"},
+            ]
+            for task in tasks:
+                task.setdefault("plan_id", "plan")
+                task.setdefault("agent", None)
+                task.setdefault("state", "idle")
+                task.setdefault("task_status", "ready")
+                task.setdefault("pipeline_managed", True)
+                (root / f"tasks/{task['task_id']}.json").write_text(json.dumps(task))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("invalid-findings" in line and "critic_findings-invalid" in line for line in lines))
+            self.assertTrue(any("bad-state" in line and "状態=busy/ready" in line for line in lines))
+            self.assertTrue(any("context-target" in line and "execution-context=ambiguous" in line for line in lines))
+
     def test_orchestrator_lines_show_free_agent_wait_and_omission_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

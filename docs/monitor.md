@@ -64,6 +64,16 @@ Orchestratorセクションの「未割当」は`pipeline_managed=true`かつage
 
 未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。判定は同じlocal state snapshotに基づく。未割当taskはOrchestratorセクション、割当済み・実行中・完了taskはtaskセクションに表示し、同じpipeline taskを重複表示しない。
 
+| 表示 | 対応 |
+|---|---|
+| `状態=<state>/<task_status>` | task状態を修復または人判断へ戻す |
+| `plan=missing` / `plan=<status>` | plan作成・review・approveを完了する |
+| `revision-review=...-invalid` | revision review JSONを修復する |
+| `revision-review=...-unresolved` | findingを解消して再reviewする |
+| `依存待ち=<task-id>` | 依存taskの完了を待つ |
+| `execution-context=ambiguous` | 使用するrepo/worktreeをtaskへ明示する |
+| `空きagent待ち` | agentが空けば自動assignされる |
+
 ## 表示すべき状態
 
 | 表示 | 意味 |
