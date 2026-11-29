@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+workspace="$(pwd)"
+session=""
+force=false
+command=(bash)
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --workspace) workspace="$(cd "$2" && pwd)"; shift 2 ;;
+    --session) session="$2"; shift 2 ;;
+    --force) force=true; shift ;;
+    --) shift; command=("$@"); break ;;
+    -*) echo "usage: agent-orchestrator-session [--workspace DIR] [--session NAME] [--force] [-- COMMAND...]" >&2; exit 64 ;;
+    *) command=("$@"); break ;;
+  esac
+done
+
+command -v tmux >/dev/null || { echo "agent-orchestrator-session: tmux is required" >&2; exit 2; }
+[[ -d "$workspace" ]] || { echo "agent-orchestrator-session: workspace does not exist: $workspace" >&2; exit 2; }
+
+if [[ -z "$session" ]]; then
+  session="$(basename "$workspace" | tr '.:' '__')-agent-workflow-orchestrator"
+fi
+if tmux has-session -t "$session" 2>/dev/null; then
+  if [[ "$force" != true ]]; then
+    exec tmux attach -t "$session"
+  fi
+  session="${session}-$(date +%Y%m%d%H%M%S)"
+fi
+
+printf -v command_line '%q ' "${command[@]}"
+tmux new-session -d -s "$session" -c "$workspace"
+tmux select-pane -t "$session:0.0" -T orchestrator
+tmux send-keys -t "$session:0.0" "$command_line" C-m
+exec tmux attach -t "$session"
