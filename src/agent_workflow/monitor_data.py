@@ -77,7 +77,7 @@ def status_summary(records: list[dict], field: str = "status") -> str:
     counts: dict[str, int] = {}
     for record in records:
         value = record.get(field)
-        key = value if isinstance(value, str) and value else "unknown"
+        key = short_text(value, 24) if isinstance(value, str) and value else "unknown"
         counts[key] = counts.get(key, 0) + 1
     return " ".join(f"{key}={counts[key]}" for key in sorted(counts)) or "0"
 
@@ -165,10 +165,12 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     unassigned = [record for record in unfinished if not record.get("agent") and record.get("pipeline_managed") is True]
     assigned = [record for record in unfinished if record.get("agent") and not is_assignment_pending(record)]
     completed = [record for record in records if record.get("state") == "done" or record.get("task_status") == "done"]
+    width = shutil.get_terminal_size((120, 24)).columns
     lines = [
         f"  要件 {status_summary(requirements)} | 計画 {status_summary(plan_records)}",
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
     ]
+    lines = [truncate_display(line, width) for line in lines]
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)
         summary = task_summary(task, 38)
@@ -177,7 +179,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         if summary:
             line += f" 内容={summary}"
         line += f" 待ち={reason}"
-        lines.append(truncate_display(line, shutil.get_terminal_size((120, 24)).columns))
+        lines.append(truncate_display(line, width))
     if len(unassigned) > max_unassigned:
         lines.append(f"  … 他 {len(unassigned) - max_unassigned} 未割当task")
     return lines

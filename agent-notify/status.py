@@ -231,22 +231,26 @@ class ReviewStatus:
 AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
+FRAME_FIXED_ROWS = 7
+MIN_REVIEW_ROWS = 3
 
 
 def review_lines_free() -> int:
     """Lines the cross-review part may use: the pane height minus the clock line, the blank line,
     the agent header and the agent rows."""
     rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
-    return max(10, rows - 6 - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0] - 1)
+    return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
 
 def frame(reviews: ReviewStatus) -> str:
     records = task_records()
     agents = agent_lines(records)
-    orchestrator = format_orchestrator_lines(records=records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
-    # Reserve clock/review/section headers, the review minimum, and one task omission row.
-    task_rows = max(1, min(8, terminal_rows - 18 - len(agents) - len(orchestrator)))
+    max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
+    max_unassigned = max(0, min(4, max_orchestrator_rows - 3))
+    orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned)
+    task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - MIN_REVIEW_ROWS
+    task_rows = max(1, min(8, task_budget))
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=False)
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)

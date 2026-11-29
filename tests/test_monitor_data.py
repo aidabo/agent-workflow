@@ -107,6 +107,18 @@ class MonitorDataTests(unittest.TestCase):
             self.assertTrue(any("空きagent待ち" in line for line in lines))
             self.assertIn("他 2 未割当task", lines[-1])
 
+    def test_orchestrator_summary_sanitizes_status_and_terminal_width(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "requirements").mkdir(parents=True)
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements/req.json").write_text(json.dumps({"status": "clarified\u001b[2J-long-status"}))
+            (root / "plans/plan.json").write_text(json.dumps({"status": "draft"}))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((32, 24))):
+                lines = format_orchestrator_lines(root)
+            self.assertNotIn("\x1b", lines[0])
+            self.assertLessEqual(display_width(lines[0]), 32)
+
     def test_formats_multiple_tasks_without_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
