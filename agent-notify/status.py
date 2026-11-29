@@ -162,7 +162,10 @@ def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
 def idle_delivery_target(rows: list[tuple[str, str, str]], workspace: str, repo_dir: object) -> str | None:
     """Choose one idle pane in the task repo or the generic workspace root."""
     workspace_path = Path(workspace).expanduser().resolve()
-    repo_path = Path(str(repo_dir)).expanduser().resolve() if isinstance(repo_dir, str) and repo_dir else None
+    repo_path = None
+    if isinstance(repo_dir, str) and repo_dir:
+        candidate = Path(repo_dir).expanduser()
+        repo_path = (candidate if candidate.is_absolute() else workspace_path / candidate).resolve()
     matches = []
     for pane_id, state, current_path in rows:
         if state != "idle" or not current_path:
@@ -204,6 +207,13 @@ def workflow_status_command(workspace: str, state_root: str, *args: str) -> list
     command = [str(WORKFLOW_STATUS), *args, "--workspace", workspace]
     if state_root:
         command.extend(("--state-root", state_root))
+    return command
+
+
+def advance_status_command(workspace: str, state_root: str, agents: list[str]) -> list[str]:
+    command = workflow_status_command(workspace, state_root, "advance")
+    for agent in agents:
+        command.extend(("--assign-agent", agent))
     return command
 
 
@@ -453,14 +463,10 @@ def main() -> int:
             return
         def worker() -> None:
             try:
-                panes = agent_pane_states()
+                panes = agent_pane_states() if auto_notify_assignments else {}
                 assignment_agents = auto_agents
                 if auto_advance:
-                    command = [str(WORKFLOW_STATUS), "advance", "--workspace", workflow_workspace]
-                    if workflow_state_root:
-                        command.extend(("--state-root", workflow_state_root))
-                    for agent in assignment_agents:
-                        command.extend(("--assign-agent", agent))
+                    command = advance_status_command(workflow_workspace, workflow_state_root, assignment_agents)
                     try:
                         subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
                     except (OSError, subprocess.TimeoutExpired):

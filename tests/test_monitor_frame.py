@@ -36,6 +36,14 @@ class MonitorFrameTests(unittest.TestCase):
             [("%2", "idle", "/other"), ("%3", "busy", "/workspace")], "/workspace", "/workspace/repo",
         ))
         self.assertEqual(
+            STATUS.idle_delivery_target([("%7", "idle", "/workspace/repo")], "/workspace", "repo"),
+            "%7",
+        )
+
+    def test_advance_command_has_no_assignment_agents_when_not_configured(self):
+        command = STATUS.advance_status_command("/workspace", "/state", [])
+        self.assertNotIn("--assign-agent", command)
+        self.assertEqual(
             STATUS.idle_delivery_target([("%4", "idle", "/workspace/tools")], "/workspace", None),
             "%4",
         )
