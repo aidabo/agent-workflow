@@ -9,10 +9,59 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_task_lines, task_records
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records
 
 
 class MonitorDataTests(unittest.TestCase):
+    def test_orchestrator_lines_show_requirement_plan_and_unassigned_dependency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            for kind in ("requirements", "plans", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req.json").write_text(json.dumps({"requirement_id": "req", "status": "clarified"}))
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
+            (root / "tasks/task-a.json").write_text(json.dumps({
+                "task_id": "task-a", "plan_id": "plan", "agent": "codex", "state": "busy",
+                "task_status": "in_progress", "summary": "first",
+            }))
+            (root / "tasks/task-b.json").write_text(json.dumps({
+                "task_id": "task-b", "plan_id": "plan", "agent": None, "state": "idle",
+                "task_status": "ready", "pipeline_managed": True, "depends_on": ["task-a"],
+                "summary": "second",
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertIn("要件 clarified=1", lines[0])
+            self.assertIn("計画 approved=1", lines[0])
+            self.assertIn("未割当=1", lines[1])
+            self.assertTrue(any("task-b" in line and "依存待ち=task-a" in line for line in lines))
+
+    def test_orchestrator_lines_show_plan_and_revision_wait_reasons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/draft.json").write_text(json.dumps({"plan_id": "draft", "status": "draft"}))
+            (root / "plans/approved.json").write_text(json.dumps({"plan_id": "approved", "status": "approved"}))
+            (root / "tasks/plan-wait.json").write_text(json.dumps({
+                "task_id": "plan-wait", "plan_id": "draft", "agent": None, "state": "idle",
+                "task_status": "ready", "pipeline_managed": True,
+            }))
+            (root / "tasks/revision-wait.json").write_text(json.dumps({
+                "task_id": "revision-wait", "plan_id": "approved", "agent": None, "state": "idle",
+                "task_status": "ready", "pipeline_managed": True, "previous_task_id": "old",
+                "revision_review": {"status": "pending"},
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("plan-wait" in line and "plan=draft" in line for line in lines))
+            self.assertTrue(any("revision-wait" in line and "revision-review=pending" in line for line in lines))
+
+    def test_assigned_task_section_can_exclude_unassigned_rows(self):
+        records = [{
+            "task_id": "task", "agent": None, "phase": "docs", "state": "idle",
+            "task_status": "ready", "pipeline_managed": True,
+        }]
+        self.assertIn("割当済みtaskなし（未割当 1件）", format_task_lines(records=records, include_unassigned=False)[0])
+
     def test_formats_multiple_tasks_without_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

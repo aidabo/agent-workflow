@@ -33,14 +33,14 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_task_lines, is_assignment_pending, short_text, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, short_text, task_records, task_summary, truncate_display
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
 WORKFLOW_STATUS = HERE.parent / "bin" / "agent-status"
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
-RED, GREEN, YELLOW, CYAN = "\033[31m", "\033[32m", "\033[33m", "\033[36m"
+RED, GREEN, YELLOW, MAGENTA, CYAN = "\033[31m", "\033[32m", "\033[33m", "\033[35m", "\033[36m"
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 DIM_SPAN = re.compile(r"\x1b\[2m.*?(\x1b\[0m|\x1b\[22m|$)")
@@ -229,6 +229,7 @@ class ReviewStatus:
 
 
 AGENT_ROWS = [1]
+ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
 
 
@@ -236,26 +237,31 @@ def review_lines_free() -> int:
     """Lines the cross-review part may use: the pane height minus the clock line, the blank line,
     the agent header and the agent rows."""
     rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
-    return max(10, rows - 4 - AGENT_ROWS[0] - TASK_ROWS[0] - 1)
+    return max(10, rows - 6 - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0] - 1)
 
 
 def frame(reviews: ReviewStatus) -> str:
     records = task_records()
     agents = agent_lines(records)
+    orchestrator = format_orchestrator_lines(records=records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     # Reserve clock/review/section headers, the review minimum, and one task omission row.
-    task_rows = max(1, min(8, terminal_rows - 16 - len(agents)))
-    tasks = format_task_lines(max_rows=task_rows, records=records)
+    task_rows = max(1, min(8, terminal_rows - 18 - len(agents) - len(orchestrator)))
+    tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=False)
     AGENT_ROWS[0] = len(agents)
+    ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)
     return "\n".join([
         f"{DIM}{datetime.now():%H:%M:%S}   r: 更新  q: 終了  前のセッションへ: prefix + L{RESET}",
         *reviews.render(),
         "",
+        f"{BOLD}{MAGENTA}オーケストレーター{RESET}",
+        *orchestrator,
+        "",
         f"{BOLD}{CYAN}エージェント{RESET}",
         *agents,
         "",
-        f"{BOLD}{YELLOW}タスク{RESET}",
+        f"{BOLD}{YELLOW}割当済み・実行中・完了task{RESET}",
         *tasks,
     ])
 

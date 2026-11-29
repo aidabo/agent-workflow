@@ -51,6 +51,17 @@ agent行には、同じagentのpaneが1つで、`state/agents/<agent>.json`の`c
 取得失敗は`unknown`と表示し、推測で`done`にしない。GitHub APIが遅くてもpane stateの更新を
 止めない。
 
+## Orchestrator状態表示
+
+monitorはlocal workflow stateから次を別セクションで表示する。
+
+- requirementの`needs_clarification` / `clarified`件数
+- planの`draft` / `approved`等の件数
+- taskの未割当、割当済み・実行中、完了件数
+- 未割当taskのsummaryと待機理由
+
+未割当理由は`plan=<status>`、`revision-review=<status>`、`依存待ち=<task-id>`、`空きagent待ち`の順に判定する。未割当taskはOrchestratorセクション、割当済み・実行中・完了taskはtaskセクションに表示し、同じtaskを重複表示しない。
+
 ## 表示すべき状態
 
 | 表示 | 意味 |
