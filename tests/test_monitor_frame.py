@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +27,50 @@ class _Reviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_idle_delivery_targets_require_one_idle_pane(self):
+        panes = {
+            "codex": [("%1", "idle")],
+            "claude": [("%2", "busy")],
+            "deepseek": [("%3", "idle"), ("%4", "idle")],
+        }
+        self.assertEqual(STATUS.idle_delivery_targets(panes), {"codex": "%1"})
+
+    def test_assignment_prompt_contains_work_context(self):
+        prompt = STATUS.assignment_prompt({
+            "task_id": "task-1", "plan_id": "plan-1", "summary": "Implement", "goal": "Done",
+            "next_action": "Run tests", "repo": "owner/repo", "repo_dir": "/work/repo",
+            "branch": "feat/task", "acceptance_criteria": ["tests pass"],
+        })
+        self.assertIn("task_id: task-1", prompt)
+        self.assertIn("branch: feat/task", prompt)
+        self.assertIn("- tests pass", prompt)
+
+    def test_delivery_pastes_then_acks_exact_assignment(self):
+        event = {
+            "task_id": "task-1", "assignment_id": "abc123", "created_at": "2026-01-01",
+            "summary": "Implement", "goal": "Done",
+        }
+        responses = [
+            SimpleNamespace(returncode=0, stdout=json.dumps({"events": [event], "warnings": []}), stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout=json.dumps({"events": [event]}), stderr=""),
+        ]
+        with patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%1", "idle")]}), \
+             patch.object(STATUS.subprocess, "run", side_effect=responses) as run, \
+             patch.object(STATUS.time, "sleep"):
+            STATUS.deliver_assignment_events("/workspace", "/state", ["codex"])
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn(["tmux", "paste-buffer", "-b", "agent-workflow-abc123", "-t", "%1", "-d"], commands)
+        self.assertTrue(any("--assignment-id" in command and "abc123" in command and "--ack" in command for command in commands))
+
+    def test_delivery_keeps_queue_when_pane_is_busy(self):
+        with patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%1", "busy")]}), \
+             patch.object(STATUS.subprocess, "run") as run:
+            STATUS.deliver_assignment_events("/workspace", "/state", ["codex"])
+        run.assert_not_called()
+
     def test_frame_fits_24_line_terminal_with_unassigned_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

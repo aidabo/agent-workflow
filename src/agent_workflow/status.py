@@ -590,14 +590,20 @@ def command_advance(args: argparse.Namespace) -> int:
                     write_assignment_record(agent_path, record)
             advanced.append({"task_id": task_id, "pr": pr, "agent": agent})
     assigned = False
+    assignments = []
     if args.assign_agent and advanced:
         captured = io.StringIO()
         with contextlib.redirect_stdout(captured):
             command_assign_ready(argparse.Namespace(
                 workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
             ))
-        assigned = True
-    print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
+        try:
+            assignment_result = json.loads(captured.getvalue())
+        except (ValueError, TypeError, json.JSONDecodeError):
+            assignment_result = {}
+        assignments = assignment_result.get("assigned", []) if isinstance(assignment_result, dict) else []
+        assigned = bool(assignments)
+    print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned, "assignments": assignments, "warnings": warnings}, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -619,6 +625,8 @@ def command_worker_poll(args: argparse.Namespace) -> int:
                 current_task = read_object(path_for(root, "tasks", task_id), "task")
             except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
                 warnings.append(f"{path.name}: {exc}")
+                continue
+            if args.assignment_id and event.get("assignment_id") != args.assignment_id:
                 continue
             assignment_matches = (
                 event.get("assignment_id") == current_task.get("assignment_id")
@@ -1093,6 +1101,8 @@ def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) 
         "event": "task_assigned", "agent": agent, "task_id": task.get("task_id"), "assignment_id": event_id,
         "plan_id": task.get("plan_id"), "summary": task.get("summary"),
         "goal": task.get("goal"), "next_action": task.get("next_action"),
+        "repo": task.get("repo"), "repo_dir": task.get("repo_dir"), "branch": task.get("branch"),
+        "purpose_key": task.get("purpose_key"), "acceptance_criteria": task.get("acceptance_criteria", []),
         "phase": task.get("phase"), "assigned_at": task.get("assigned_at"), "created_at": now(),
     })
 
@@ -2099,6 +2109,7 @@ def main(argv: list[str] | None = None) -> int:
     worker_poll.add_argument("--state-root")
     worker_poll.add_argument("--agent", required=True)
     worker_poll.add_argument("--ack", action="store_true")
+    worker_poll.add_argument("--assignment-id")
     plan_approve = sub.add_parser("plan-approve")
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")

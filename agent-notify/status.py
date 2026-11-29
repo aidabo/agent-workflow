@@ -17,6 +17,7 @@ Keys: r = refresh now, q = quit.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import select
@@ -138,6 +139,122 @@ def classify(pane_id: str, title: str) -> str:
 def current_session() -> str:
     pane = os.environ.get("TMUX_PANE")
     return run("tmux", "display-message", "-p", "-t", pane, "#S").strip() if pane else ""
+
+
+def agent_pane_states() -> dict[str, list[tuple[str, str]]]:
+    """Return agent -> [(pane_id, state)] for AI panes outside this monitor session."""
+    me = current_session()
+    children = process_children()
+    panes: dict[str, list[tuple[str, str]]] = {}
+    fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}"
+    for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
+        parts = line.split("\t", 3)
+        if len(parts) != 4 or parts[0] == me or not parts[2].isdigit():
+            continue
+        _session, pane_id, pid, title = parts
+        agent = agent_of(int(pid), children)
+        if agent:
+            panes.setdefault(agent, []).append((pane_id, classify(pane_id, title)))
+    return panes
+
+
+def idle_delivery_targets(panes: dict[str, list[tuple[str, str]]]) -> dict[str, str]:
+    """Only one idle pane is safe for automatic task delivery."""
+    return {
+        agent: rows[0][0]
+        for agent, rows in panes.items()
+        if len(rows) == 1 and rows[0][1] == "idle"
+    }
+
+
+def assignment_prompt(event: dict) -> str:
+    lines = [
+        "これはagent-workflowから自動割当されたtaskです。内容を確認して作業を開始してください。",
+        f"task_id: {event.get('task_id') or '(unknown)'}",
+        f"plan_id: {event.get('plan_id') or '(none)'}",
+        f"summary: {event.get('summary') or '(none)'}",
+        f"goal: {event.get('goal') or '(none)'}",
+        f"next_action: {event.get('next_action') or '(none)'}",
+        f"repo: {event.get('repo') or '(none)'}",
+        f"worktree: {event.get('repo_dir') or '(none)'}",
+        f"branch: {event.get('branch') or '(not created)'}",
+    ]
+    criteria = event.get("acceptance_criteria")
+    if isinstance(criteria, list) and criteria:
+        lines.append("acceptance_criteria:")
+        lines.extend(f"- {value}" for value in criteria if isinstance(value, str))
+    lines.extend([
+        "同じtask_idでstatus begin/heartbeat/test/checkpoint/endを更新してください。",
+        "同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。",
+    ])
+    return "\n".join(lines)
+
+
+def workflow_status_command(workspace: str, state_root: str, *args: str) -> list[str]:
+    command = [str(WORKFLOW_STATUS), *args, "--workspace", workspace]
+    if state_root:
+        command.extend(("--state-root", state_root))
+    return command
+
+
+def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]) -> None:
+    targets = idle_delivery_targets(agent_pane_states())
+    try:
+        delay = float(os.environ.get("AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY", "0.3"))
+    except ValueError:
+        delay = 0.3
+    for agent in agents:
+        pane_id = targets.get(agent)
+        if not pane_id:
+            continue
+        poll = subprocess.run(
+            workflow_status_command(workspace, state_root, "worker-poll", "--agent", agent),
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if poll.returncode != 0:
+            continue
+        try:
+            payload = json.loads(poll.stdout)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            continue
+        events = payload.get("events", []) if isinstance(payload, dict) else []
+        if not isinstance(events, list) or not events:
+            continue
+        event = sorted(
+            (value for value in events if isinstance(value, dict)),
+            key=lambda value: str(value.get("created_at") or ""),
+        )[0]
+        assignment_id = event.get("assignment_id")
+        if not isinstance(assignment_id, str) or not assignment_id:
+            continue
+        buffer_name = f"agent-workflow-{assignment_id}"
+        prompt = assignment_prompt(event)
+        loaded = subprocess.run(
+            ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if loaded.returncode != 0:
+            continue
+        pasted = subprocess.run(
+            ["tmux", "paste-buffer", "-b", buffer_name, "-t", pane_id, "-d"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if pasted.returncode != 0:
+            continue
+        time.sleep(delay)
+        sent = subprocess.run(
+            ["tmux", "send-keys", "-t", pane_id, "C-m"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if sent.returncode != 0:
+            continue
+        subprocess.run(
+            workflow_status_command(
+                workspace, state_root, "worker-poll", "--agent", agent,
+                "--assignment-id", assignment_id, "--ack",
+            ),
+            capture_output=True, text=True, timeout=5, check=False,
+        )
 
 
 def agent_lines(records: list[dict] | None = None) -> list[str]:
@@ -282,6 +399,7 @@ def main() -> int:
     workflow_state_root = os.environ.get("AGENT_WORKFLOW_STATE_ROOT", "")
     auto_advance = os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
     auto_agents = [value.strip() for value in os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
+    auto_notify_assignments = os.environ.get("AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS", "1") != "0"
 
     advance_lock = threading.Lock()
 
@@ -292,15 +410,22 @@ def main() -> int:
             return
         def worker() -> None:
             try:
+                detected_agents = sorted(agent_pane_states())
+                assignment_agents = auto_agents or detected_agents
                 command = [str(WORKFLOW_STATUS), "advance", "--workspace", workflow_workspace]
                 if workflow_state_root:
                     command.extend(("--state-root", workflow_state_root))
-                for agent in auto_agents:
+                for agent in assignment_agents:
                     command.extend(("--assign-agent", agent))
                 try:
                     subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
+                if auto_notify_assignments:
+                    try:
+                        deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
             finally:
                 advance_lock.release()
         thread = threading.Thread(target=worker, name="auto-advance", daemon=True)
