@@ -40,6 +40,10 @@ cross-reviewは進行中agent paneを使用せず、review専用worktree上のsu
 
 `AGENT_WORKFLOW_AUTO_ADVANCE=0`はMERGED検出と次taskの自動assignだけを止め、既にqueueにあるassignment eventの配送は止めない。配送も止める場合は`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`を併用する。`AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY`はpaste後にEnterを送るまでの0以上の秒数で、既定は`0.3`である。
 
+paneのcurrent pathがtaskの`repo_dir`配下なら配送対象になる。汎用workerとしてworkspace rootにいるpaneも許可するが、workspace内の別repositoryにいるpaneへは配送しない。workspace rootとtask repositoryの両方に同じagentのidle paneがある場合は一意でないためqueueを保持する。
+
+`agent-status advance`の出力では、`assigned`はMERGED後に割当処理を試行したかを示す後方互換booleanである。実際に新しく割り当てられたtaskは`assignments: [{task_id, agent}]`で確認する。
+
 同じagentの複数taskはtaskごとに別行で表示する。cross-reviewのreview stateは対象PRのtaskだけに
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。
 

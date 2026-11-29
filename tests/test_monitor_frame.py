@@ -35,6 +35,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIsNone(STATUS.idle_delivery_target(
             [("%2", "idle", "/other"), ("%3", "busy", "/workspace")], "/workspace", "/workspace/repo",
         ))
+        self.assertEqual(
+            STATUS.idle_delivery_target([("%4", "idle", "/workspace/tools")], "/workspace", None),
+            "%4",
+        )
+        self.assertIsNone(STATUS.idle_delivery_target(
+            [("%5", "idle", "/workspace"), ("%6", "idle", "/workspace/repo")],
+            "/workspace", "/workspace/repo",
+        ))
 
     def test_assignment_prompt_contains_work_context(self):
         prompt = STATUS.assignment_prompt({
@@ -111,6 +119,26 @@ class MonitorFrameTests(unittest.TestCase):
         commands = [call.args[0] for call in run.call_args_list]
         self.assertIn(["tmux", "send-keys", "-t", "%1", "C-c"], commands)
         self.assertFalse(any("worker-delivered" in command or "--ack" in command for command in commands))
+
+    def test_delivery_marker_failure_suppresses_repeat_in_same_process(self):
+        event = {"task_id": "task-1", "assignment_id": "marker-failed", "created_at": "2026-01-01", "repo_dir": "/workspace/repo"}
+        responses = [
+            SimpleNamespace(returncode=0, stdout=json.dumps({"events": [event]}), stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=1, stdout="", stderr="marker failed"),
+            SimpleNamespace(returncode=0, stdout=json.dumps({"events": [event]}), stderr=""),
+        ]
+        STATUS.DELIVERED_ASSIGNMENT_IDS.clear()
+        panes = {"codex": [("%1", "idle", "/workspace")]}
+        with patch.object(STATUS, "agent_pane_states", return_value=panes), \
+             patch.object(STATUS.subprocess, "run", side_effect=responses) as run, \
+             patch.object(STATUS.time, "sleep"):
+            STATUS.deliver_assignment_events("/workspace", "/state", ["codex"])
+            STATUS.deliver_assignment_events("/workspace", "/state", ["codex"])
+        paste_calls = [call for call in run.call_args_list if "paste-buffer" in call.args[0]]
+        self.assertEqual(len(paste_calls), 1)
 
     def test_delivery_rejects_other_project_pane(self):
         events = [

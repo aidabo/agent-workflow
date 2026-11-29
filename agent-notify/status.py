@@ -289,13 +289,15 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         )
         if marked.returncode != 0:
             continue
-        subprocess.run(
+        acked = subprocess.run(
             workflow_status_command(
                 workspace, state_root, "worker-poll", "--agent", agent,
                 "--assignment-id", assignment_id, "--ack",
             ),
             capture_output=True, text=True, timeout=5, check=False,
         )
+        if acked.returncode == 0:
+            DELIVERED_ASSIGNMENT_IDS.discard(assignment_id)
 
 
 def agent_lines(records: list[dict] | None = None) -> list[str]:
