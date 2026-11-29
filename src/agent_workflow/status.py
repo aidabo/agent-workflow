@@ -312,6 +312,7 @@ def command_plan_review(args: argparse.Namespace) -> int:
         if args.review_status == "approved" and [*critic_findings, *verifier_findings]:
             raise ValueError("clear findings with --clear-findings before approving the plan")
         plan["ai_review"] = {
+            **previous,
             "status": args.review_status,
             "critic_findings": critic_findings,
             "verifier_findings": verifier_findings,
@@ -335,6 +336,10 @@ def command_plan_review_import(args: argparse.Namespace) -> int:
     findings = aggregate.get("findings")
     if not isinstance(findings, list) or not findings:
         raise ValueError("fanout aggregate requires non-empty findings")
+    if aggregate.get("status") not in {"pending", "needs_human"}:
+        raise ValueError("fanout aggregate status must be pending or needs_human")
+    if aggregate.get("provider_count") != len(findings):
+        raise ValueError("fanout aggregate provider_count does not match findings")
     reject_secret_values(aggregate, "fanout aggregate")
     review_key = "critic_findings" if aggregate["operation"] == "critic" else "verifier_findings"
     rendered: list[str] = []
@@ -359,16 +364,23 @@ def command_plan_review_import(args: argparse.Namespace) -> int:
         plan = read_object(path, "plan")
         if plan.get("status") != "draft":
             raise ValueError("plan-review-import can update draft plans only")
-        prior = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        raw_prior = plan.get("ai_review")
+        if raw_prior is not None and not isinstance(raw_prior, dict):
+            raise ValueError("plan has malformed ai_review")
+        prior = raw_prior if isinstance(raw_prior, dict) else {}
         current = prior.get(review_key, [])
+        other_key = "verifier_findings" if review_key == "critic_findings" else "critic_findings"
+        other = prior.get(other_key, [])
         if not isinstance(current, list) or not all(isinstance(item, str) for item in current):
             raise ValueError(f"plan has malformed ai_review.{review_key}")
+        if not isinstance(other, list) or not all(isinstance(item, str) for item in other):
+            raise ValueError(f"plan has malformed ai_review.{other_key}")
         review_status = "changes_requested" if aggregate.get("status") == "needs_human" else "pending"
         plan["ai_review"] = {
             **prior,
             "status": review_status,
-            "critic_findings": current if review_key == "verifier_findings" else rendered,
-            "verifier_findings": current if review_key == "critic_findings" else rendered,
+            "critic_findings": rendered if review_key == "critic_findings" else other,
+            "verifier_findings": rendered if review_key == "verifier_findings" else other,
             "fanout": {
                 "operation": aggregate["operation"],
                 "status": aggregate.get("status"),

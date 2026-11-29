@@ -59,6 +59,27 @@ class ProviderFanoutTests(unittest.TestCase):
             self.assertEqual(plan["ai_review"]["status"], "changes_requested")
             self.assertEqual(plan["ai_review"]["fanout"]["provider_count"], 1)
 
+    def test_fanout_import_preserves_critic_when_verifier_is_imported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / "docs").mkdir()
+            self.assertEqual(status_main([
+                "plan-create", "--workspace", tmp, "--plan-id", "plan-1", "--title", "Plan", "--requirement", "R",
+            ]), 0)
+            for operation, provider in (("critic", "claude"), ("verifier", "codex")):
+                (workspace / f"{operation}.json").write_text(json.dumps({
+                    "schema_version": 1, "operation": operation, "status": "pending",
+                    "provider_count": 1, "head_changed": False,
+                    "findings": [{"provider": provider, "operation": operation, "request_head": "abc", "result": {"finding": operation}}],
+                }))
+                self.assertEqual(status_main([
+                    "plan-review-import", "--workspace", tmp, "--plan-id", "plan-1",
+                    "--input", f"{operation}.json",
+                ]), 0)
+            plan = json.loads((workspace / ".agent-workflow/state/plans/plan-1.json").read_text())
+            self.assertEqual(len(plan["ai_review"]["critic_findings"]), 1)
+            self.assertEqual(len(plan["ai_review"]["verifier_findings"]), 1)
+
     def test_fanout_marks_provider_failure_and_rejects_output_collision(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
