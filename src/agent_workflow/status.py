@@ -288,6 +288,20 @@ def command_task_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def dependency_is_done(task_id: str, records: dict[str, dict[str, Any]], visiting: set[str]) -> bool:
+    if task_id in visiting:
+        return False
+    task = records.get(task_id)
+    if not isinstance(task, dict) or task.get("_load_error"):
+        return False
+    if task.get("task_status") == "done" or task.get("state") == "done":
+        return True
+    superseded_by = task.get("superseded_by")
+    if isinstance(superseded_by, str):
+        return dependency_is_done(superseded_by, records, visiting | {task_id})
+    return False
+
+
 def command_assign_ready(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
@@ -297,9 +311,17 @@ def command_assign_ready(args: argparse.Namespace) -> int:
     with assignment_lock(root):
         task_records: dict[str, dict[str, Any]] = {}
         for path in sorted((root / "tasks").glob("*.json")):
-            record = read_json(path)
-            if isinstance(record, dict):
-                task_records[record.get("task_id", path.stem)] = record
+            try:
+                record = read_object(path, "task")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                waiting_id = path.stem
+                task_records[waiting_id] = {"task_id": waiting_id, "_load_error": str(exc)}
+                continue
+            task_id = record.get("task_id", path.stem)
+            if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+                task_records[path.stem] = {"task_id": path.stem, "_load_error": "invalid task_id"}
+                continue
+            task_records[task_id] = record
         agent_records: dict[str, dict[str, Any]] = {}
         free_agents: list[str] = []
         for agent in agents:
@@ -317,6 +339,9 @@ def command_assign_ready(args: argparse.Namespace) -> int:
                 continue
             if args.plan_id and task.get("plan_id") != args.plan_id:
                 continue
+            if task.get("_load_error"):
+                waiting.append({"task_id": task_id, "reason": "malformed_task", "error": task["_load_error"]})
+                continue
             if task.get("pipeline_managed") is not True or task.get("agent"):
                 continue
             indexed_owners = active_task_owners(root, task_id)
@@ -333,7 +358,7 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             dependencies = task.get("depends_on", [])
             if not isinstance(dependencies, list) or not all(isinstance(dep, str) for dep in dependencies):
                 raise ValueError(f"task {task_id} has malformed depends_on")
-            incomplete = [dep for dep in dependencies if task_records.get(dep, {}).get("task_status") != "done"]
+            incomplete = [dep for dep in dependencies if not dependency_is_done(dep, task_records, set())]
             if incomplete:
                 waiting.append({"task_id": task_id, "reason": "dependencies", "depends_on": incomplete})
                 continue
@@ -522,6 +547,8 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
             depends_on = [safe_id(value, "depends_on") for value in depends_on]
             if task_id in depends_on:
                 raise ValueError(f"task {task_id} cannot depend on itself")
+            if len(set(depends_on)) != len(depends_on):
+                raise ValueError(f"task {task_id} depends_on must be unique")
             task_path = path_for(root, "tasks", task_id)
             if task_path.exists():
                 raise ValueError(f"task already exists: {task_id}")
@@ -628,6 +655,7 @@ def command_revision_create(args: argparse.Namespace) -> int:
             "task_id": task_id, "plan_id": plan_id, "agent": None,
             "summary": args.summary, "goal": args.goal, "next_action": args.next_action,
             "acceptance_criteria": source.get("acceptance_criteria", []), "phase": "docs",
+            "depends_on": source.get("depends_on", []),
             "state": "idle", "task_status": "ready", "pipeline_managed": True,
             "revision": revision + 1, "previous_task_id": source_id,
             "failure_reason": args.failure_reason, "previous_evidence": args.previous_evidence,
@@ -769,11 +797,12 @@ def current_task_for(agent_record: dict[str, Any], task_ids: list[str]) -> str |
 
 
 def validate_plan_dependencies(root: Path, plan_id: str, task_ids: list[Any]) -> None:
-    task_set = set(task_ids)
-    graph: dict[str, list[str]] = {}
     for task_id in task_ids:
         if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
             raise ValueError(f"plan {plan_id} has invalid task_id")
+    task_set = set(task_ids)
+    graph: dict[str, list[str]] = {}
+    for task_id in task_ids:
         task = read_object(path_for(root, "tasks", task_id), "task")
         if task.get("plan_id") != plan_id:
             raise ValueError(f"task {task_id} does not belong to plan {plan_id}")
