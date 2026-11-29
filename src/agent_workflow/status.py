@@ -474,12 +474,12 @@ def link_pr_by_branch(task: dict[str, Any]) -> tuple[int | None, str | None]:
         result = subprocess.run(
             ["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
              "--json", "number,headRefName,headRepositoryOwner,isCrossRepository,createdAt,state", "--limit", "10"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, check=False, timeout=10,
         )
         if result.returncode != 0:
             return None, "GitHub PR lookup failed"
         response = json.loads(result.stdout)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
         return None, "invalid GitHub PR lookup response"
     if not isinstance(response, list):
         return None, "invalid GitHub PR lookup response"
@@ -520,6 +520,7 @@ def command_advance(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     advanced = []
+    linked = []
     warnings = []
     for path in sorted((root / "tasks").glob("*.json")):
         try:
@@ -546,6 +547,7 @@ def command_advance(args: argparse.Namespace) -> int:
                     current["pr_synced_at"] = now()
                     current["updated_at"] = now()
                     write_assignment_record(path, current)
+                    linked.append({"task_id": task.get("task_id", path.stem), "pr": pr})
         try:
             result = subprocess.run(
                 ["gh", "pr", "view", str(pr), "-R", repo, "--json", "state,mergedAt,mergeCommit"],
@@ -595,7 +597,7 @@ def command_advance(args: argparse.Namespace) -> int:
                 workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
             ))
         assigned = True
-    print(json.dumps({"advanced": advanced, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
+    print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
     return 0
 
 

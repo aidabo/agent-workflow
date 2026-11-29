@@ -87,6 +87,37 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
             self.assertEqual((task["pr"], task["phase"], task["merge_commit"]), (42, "done", "abc"))
 
+    def test_advance_does_not_link_fork_or_ambiguous_pr_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                "--repo", "owner/repo", "--branch", "feat/task-1", "--phase", "code_human_review",
+                "--state", "waiting_user", "--task-status", "ready_for_review",
+            ]), 0)
+            response = SimpleNamespace(returncode=0, stdout=json.dumps([
+                {"number": 42, "headRefName": "feat/task-1", "headRepositoryOwner": {"login": "fork-owner"},
+                 "isCrossRepository": True, "createdAt": "9999-01-01T00:00:00Z", "state": "OPEN"},
+                {"number": 43, "headRefName": "feat/task-1", "headRepositoryOwner": {"login": "owner"},
+                 "isCrossRepository": False, "createdAt": "9999-01-01T00:00:00Z", "state": "CLOSED"},
+            ]), stderr="")
+            with patch("agent_workflow.status.subprocess.run", return_value=response):
+                self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
+            self.assertIsNone(task.get("pr"))
+
+    def test_advance_warns_when_pr_lookup_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                "--repo", "owner/repo", "--branch", "feat/task-1", "--phase", "code_human_review",
+                "--state", "waiting_user", "--task-status", "ready_for_review",
+            ]), 0)
+            response = SimpleNamespace(returncode=1, stdout="", stderr="offline")
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+            self.assertIn("GitHub PR lookup failed", json.loads(output.getvalue())["warnings"][0])
+
     def test_advance_does_not_link_old_or_ambiguous_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([
