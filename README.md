@@ -167,6 +167,9 @@ bin/agent-workflow orchestrator run interview --workspace "$PWD" \
 bin/agent-workflow orchestrator fanout critic --workspace "$PWD" \
   --provider claude --provider codex --provider deepseek \
   --config providers.json --input plan.json
+# fanout findingsをplan-reviewへ取り込む（自動approveはしない）
+bin/agent-workflow status plan-review-import --workspace "$PWD" \
+  --plan-id plan-001 --input orchestrator-findings/critic-findings.json
 # orchestrator sessionから回答fixtureをartifactへ変換する場合
 # answers.jsonはbackground/problem/desired_outcome、acceptance_criteria、risk_level等を含む
 bin/agent-workflow status requirement-interview --workspace "$PWD" \
