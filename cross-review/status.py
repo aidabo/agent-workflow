@@ -510,8 +510,15 @@ def main() -> int:
             "number,title,state,headRefOid,isDraft,labels,isCrossRepository,author,updatedAt,mergedAt,closedAt",
         ]
         try:
-            res = subprocess.run(command, capture_output=True, text=True, timeout=12)
-        except (OSError, subprocess.TimeoutExpired) as exc:
+            gh_timeout = float(os.environ.get("CR_GH_TIMEOUT", "12"))
+        except ValueError:
+            gh_timeout = 12
+        try:
+            res = subprocess.run(command, capture_output=True, text=True, timeout=gh_timeout)
+        except subprocess.TimeoutExpired:
+            res = None
+            reason = f"timeout {gh_timeout:g}s"
+        except OSError as exc:
             res = None
             reason = str(exc).splitlines()[0]
         else:
@@ -567,7 +574,8 @@ def main() -> int:
     print(truncate_ansi(summary_line, max_width) if max_width and width(summary_line) > max_width else summary_line)
     if not repos:
         print(f"  {YELLOW}対象リポジトリがありません（config.local.sh の REPOS）{RESET}")
-    print(*errors, sep="\n") if errors else None
+    display_errors = [truncate_ansi(line, max_width) if max_width and width(line) > max_width else line for line in errors]
+    print(*display_errors, sep="\n") if display_errors else None
     print(f" {BOLD}Open{RESET}")
     print("\n".join(render_line(i, repo_w, max_width) for i in open_items) or f"  {DIM}none{RESET}")
     print(f" {BOLD}Done{RESET} {DIM}(last {done_days:g} days · {len(done_items)}){RESET}")
