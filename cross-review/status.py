@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from datetime import datetime
@@ -133,6 +134,52 @@ def running_reviews() -> set[tuple[str, str]]:
 
 # cross-review.sh writes "- tests: - exit=0: <cmd> - exit=2: <cmd>" (one "- exit=$rc: $cmd" per command)
 TEST_EXIT = re.compile(r"(?:^|\s)-\s+exit=(\d+):")
+
+
+def pr_cache_path(state_dir: str, repo_name: str, gh_repo: str = "") -> Path:
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", repo_name)
+    safe_repo = re.sub(r"[^A-Za-z0-9._-]", "_", gh_repo) if gh_repo else "unknown"
+    return Path(state_dir) / "status-cache" / f"{safe_name}--{safe_repo}.json"
+
+
+def save_pr_cache(state_dir: str, repo_name: str, gh_repo: str, prs: list[dict]) -> None:
+    path = pr_cache_path(state_dir, repo_name, gh_repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.chmod(0o700)
+    payload = json.dumps({"updated_at": time.time(), "gh_repo": gh_repo, "prs": prs}, ensure_ascii=False)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def load_pr_cache(state_dir: str, repo_name: str, gh_repo: str,
+                  max_age: float = 86400) -> tuple[list[dict], float] | None:
+    try:
+        payload = json.loads(pr_cache_path(state_dir, repo_name, gh_repo).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict) or payload.get("gh_repo") != gh_repo or not isinstance(payload.get("prs"), list):
+        return None
+    updated_at = payload.get("updated_at")
+    if not isinstance(updated_at, (int, float)):
+        return None
+    if max_age >= 0 and time.time() - float(updated_at) > max_age:
+        return None
+    return payload["prs"], float(updated_at)
+
+
+def age_text(seconds: float) -> str:
+    if seconds < 3600:
+        return f"{seconds / 60:.0f}分前"
+    if seconds < 86400:
+        return f"{seconds / 3600:.0f}時間前"
+    return f"{seconds / 86400:.0f}日前"
 
 
 def summarize_report(path: Path) -> dict:
@@ -452,19 +499,66 @@ def main() -> int:
     done_days = float(os.environ.get("CROSS_REVIEW_DONE_DAYS", "3"))
     running = running_reviews()
     items, errors = [], []
+    stale_repos: list[tuple[str, float]] = []
+    failed_repos: list[tuple[str, str]] = []
     for name, gh_repo, wt, report_dir, legacy_report_dir in repos:
         cfg = dict(base, name=name, wt=wt, report_dir=report_dir,
                    legacy_report_dir=legacy_report_dir or base["legacy_report_dir"],
                    trusted=base["trusted"] or gh_repo.split("/")[0])
-        res = subprocess.run(
-            ["gh", "pr", "list", "-R", gh_repo, "--state", "all", "-L", "40", "--json",
-             "number,title,state,headRefOid,isDraft,labels,isCrossRepository,author,updatedAt,mergedAt,closedAt"],
-            capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"  {RED}{name}: PR を取得できません: {(res.stderr or '').strip().splitlines()[:1]}{RESET}")
-            continue
-        for pr in json.loads(res.stdout or "[]"):
+        command = [
+            "gh", "pr", "list", "-R", gh_repo, "--state", "all", "-L", "40", "--json",
+            "number,title,state,headRefOid,isDraft,labels,isCrossRepository,author,updatedAt,mergedAt,closedAt",
+        ]
+        try:
+            gh_timeout = float(os.environ.get("CR_GH_TIMEOUT", "12"))
+        except ValueError:
+            gh_timeout = 12
+        try:
+            res = subprocess.run(command, capture_output=True, text=True, timeout=gh_timeout)
+        except subprocess.TimeoutExpired:
+            res = None
+            reason = f"timeout {gh_timeout:g}s"
+        except OSError as exc:
+            res = None
+            reason = str(exc).splitlines()[0]
+        else:
+            reason = (res.stderr or "").strip().splitlines()[0] if res.returncode != 0 and (res.stderr or "").strip() else "unknown error"
+        prs = None
+        if res is not None and res.returncode == 0:
+            try:
+                parsed = json.loads(res.stdout or "[]")
+                prs = parsed if isinstance(parsed, list) else None
+            except (ValueError, TypeError, json.JSONDecodeError):
+                reason = "invalid JSON response"
+            if prs is not None:
+                try:
+                    save_pr_cache(base["state_dir"], name, gh_repo, prs)
+                except OSError:
+                    pass
+        if prs is None:
+            try:
+                cache_max_age = float(os.environ.get("CROSS_REVIEW_CACHE_MAX_AGE_SECONDS", "86400"))
+            except ValueError:
+                cache_max_age = 86400
+            cached = load_pr_cache(base["state_dir"], name, gh_repo, cache_max_age)
+            if cached is None:
+                failed_repos.append((name, reason))
+                continue
+            prs, cached_at = cached
+            stale_repos.append((name, max(0.0, time.time() - cached_at)))
+        for pr in prs:
+            if not isinstance(pr, dict):
+                continue
             items.append(classify(pr, cfg, running))
+
+    if stale_repos:
+        names = ", ".join(name for name, _age in stale_repos)
+        oldest = max(age for _name, age in stale_repos)
+        errors.append(f"  {YELLOW}GitHub stale cache: {names}（最古 {age_text(oldest)}）{RESET}")
+    if failed_repos:
+        names = ", ".join(name for name, _reason in failed_repos)
+        reason = failed_repos[0][1]
+        errors.append(f"  {RED}GitHub PR取得失敗: {names}（{reason}）{RESET}")
 
     open_items = sorted((i for i in items if i["key"] in OPEN_ORDER), key=lambda i: -i["when"])
     cutoff = time.time() - done_days * 86400
@@ -480,7 +574,8 @@ def main() -> int:
     print(truncate_ansi(summary_line, max_width) if max_width and width(summary_line) > max_width else summary_line)
     if not repos:
         print(f"  {YELLOW}対象リポジトリがありません（config.local.sh の REPOS）{RESET}")
-    print(*errors, sep="\n") if errors else None
+    display_errors = [truncate_ansi(line, max_width) if max_width and width(line) > max_width else line for line in errors]
+    print(*display_errors, sep="\n") if display_errors else None
     print(f" {BOLD}Open{RESET}")
     print("\n".join(render_line(i, repo_w, max_width) for i in open_items) or f"  {DIM}none{RESET}")
     print(f" {BOLD}Done{RESET} {DIM}(last {done_days:g} days · {len(done_items)}){RESET}")

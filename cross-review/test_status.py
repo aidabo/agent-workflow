@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """status.py classify() on fake state / report files.  python3 -m unittest cross-review/test_status.py"""
 import os
+import contextlib
+import io
 import re
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 os.environ["CR_NO_COLOR"] = "1"
@@ -184,6 +189,89 @@ class Classify(unittest.TestCase):
               "mergedAt": "", "labels": [{"name": "author:claude"}], "author": {"login": "me"}}
         item = S.classify(pr, self.cfg, set())
         self.assertEqual(item["reviews"], {})
+
+
+class StatusCacheTests(unittest.TestCase):
+    def test_round_trip_repository_pr_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prs = [{"number": 1, "state": "OPEN"}]
+            S.save_pr_cache(tmp, "display", "owner/repo", prs)
+            loaded = S.load_pr_cache(tmp, "display", "owner/repo")
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded[0], prs)
+            path = S.pr_cache_path(tmp, "display", "owner/repo")
+            self.assertEqual(path.name, "display--owner_repo.json")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_invalid_cache_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = S.pr_cache_path(tmp, "repo", "owner/repo")
+            path.parent.mkdir(parents=True)
+            path.write_text("not json")
+            self.assertIsNone(S.load_pr_cache(tmp, "repo", "owner/repo"))
+
+    def test_cache_rejects_other_repository_and_expired_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            S.save_pr_cache(tmp, "repo", "owner/one", [{"number": 1}])
+            self.assertIsNone(S.load_pr_cache(tmp, "repo", "owner/two"))
+            self.assertIsNone(S.load_pr_cache(tmp, "repo", "owner/one", max_age=0))
+            self.assertEqual(S.age_text(7200), "2時間前")
+            self.assertEqual(S.age_text(172800), "2日前")
+
+    def test_main_uses_stale_cache_and_compacts_gateway_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            inbox = root / "inbox"
+            reports = root / "reports"
+            for path in (state, inbox, reports):
+                path.mkdir()
+            S.save_pr_cache(str(state), "repo", "owner/repo", [{
+                "number": 1, "title": "Cached PR", "state": "OPEN", "headRefOid": "a" * 40,
+                "isDraft": False, "labels": [{"name": "author:codex"}], "isCrossRepository": False,
+                "author": {"login": "owner"}, "updatedAt": "2026-01-01T00:00:00Z",
+                "mergedAt": None, "closedAt": None,
+            }])
+            env = {
+                "CR_REPOS": f"repo|owner/repo|/tmp/wt|{reports}|",
+                "CR_STATE_DIR": str(state), "CR_INBOX_DIR": str(inbox), "CR_TRUSTED": "owner",
+                "CR_MAX_LINES": "20", "CR_CRON_LINE": "cron",
+            }
+            failure = SimpleNamespace(returncode=1, stdout="", stderr="HTTP 504: Gateway Timeout")
+            output = io.StringIO()
+            with patch.dict(os.environ, env, clear=True), \
+                 patch.object(S, "running_reviews", return_value=set()), \
+                 patch.object(S.subprocess, "run", return_value=failure), \
+                 contextlib.redirect_stdout(output):
+                self.assertEqual(S.main(), 0)
+            rendered = PLAIN.sub("", output.getvalue())
+            self.assertIn("GitHub stale cache: repo", rendered)
+            self.assertIn("Cached PR", rendered)
+            self.assertNotIn("PR を取得できません", rendered)
+
+    def test_main_handles_timeout_without_cache_as_compact_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            inbox = root / "inbox"
+            reports = root / "reports"
+            for path in (state, inbox, reports):
+                path.mkdir()
+            env = {
+                "CR_NO_COLOR": "1", "CR_REPOS": f"repo|owner/repo|/tmp/wt|{reports}|",
+                "CR_STATE_DIR": str(state), "CR_INBOX_DIR": str(inbox), "CR_TRUSTED": "owner",
+                "CR_MAX_LINES": "20", "CR_MAX_WIDTH": "80", "CR_CRON_LINE": "cron", "CR_GH_TIMEOUT": "3",
+            }
+            output = io.StringIO()
+            with patch.dict(os.environ, env, clear=True), \
+                 patch.object(S, "running_reviews", return_value=set()), \
+                 patch.object(S.subprocess, "run", side_effect=subprocess.TimeoutExpired(["gh"], 3)), \
+                 contextlib.redirect_stdout(output):
+                self.assertEqual(S.main(), 0)
+            rendered = PLAIN.sub("", output.getvalue())
+            self.assertIn("GitHub PR取得失敗: repo（timeout 3s）", rendered)
+            self.assertLessEqual(max(map(len, rendered.splitlines())), 80)
 
 
 if __name__ == "__main__":
