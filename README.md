@@ -76,6 +76,7 @@ bin/agent-workflow monitor
 |---|---|
 | `agent` | 設定を確認してtmuxのagent paneを起動 |
 | `monitor` | agent、task、PR、review状態を表示 |
+| `start-orchestrator` | 専用のorchestrator tmux sessionを起動 |
 | `checkpoint` | taskの再開情報を保存 |
 | `checkpoint prune` | 古い完了taskのcheckpointをdry-run確認・整理 |
 | `resume` | 未完了taskとresume promptを表示 |
@@ -235,6 +236,7 @@ bin/agent-workflow cron uninstall
 | inbox | `10-agent-tools/cross-review/inbox/` | `11-agent-workflow/cross-review/inbox/` |
 | review worktree | `<project>-review` | `<project>-agent-workflow-review` |
 | agent session | 旧設定 | `<workspace>-agent-workflow-agents` |
+| orchestrator session | 旧設定 | `<workspace>-agent-workflow-orchestrator` |
 | monitor session | `agents-monitor` | `agent-workflow-monitor` |
 
 切り替えは、canary repositoryで新領域を確認してから全repositoryへ広げます。両runtimeで同じPRを同時にreviewしないでください。
