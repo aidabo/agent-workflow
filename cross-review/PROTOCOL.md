@@ -45,7 +45,8 @@
 - merge待ちせず次へ進む設定の場合も、APPROVE済みPRへ追加pushしない。`workflow.yaml`の
   `continue_after_review: true`により継続するときは、レビュー済みHEADをbaseに**別branch・別task**を作る。
   `review_followup_mode`は`none`（作らない）、`blocking`（未解決指摘だけ）、`all`（非blocking提案も含む）
-  から選び、元PRのmerge追跡はそのまま維持する。
+  から選び、元PRのmerge追跡はそのまま維持する。現在はagentが従う運用契約であり、review report本文から
+  follow-up taskを自動生成するruntime接続は後続実装である。
 - **再レビューは前回の続き。** レビュアーは前回の指摘が直ったかと、前回からの差分で壊れたところだけを見る。
 - **回数の上限。** 1 つの PR の自動レビューは `MAX_ROUNDS`（既定 4 = 初回 + 再レビュー 3 回）まで。超えると
   `*-limit.txt` が届く。届いたらその PR への修正・push をやめ、ユーザーの判断を待つ（ポインタは消す）。

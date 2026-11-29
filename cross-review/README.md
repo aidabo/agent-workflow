@@ -46,7 +46,7 @@ REVIEWED（コメントだけ）/ APPROVED（GitHub でマージしてよい）�
 
 review状態はGitHub PRにも色付きlabelとして同期する。`workflow:review-pending`（薄紫）、
 `workflow:changes-requested`（赤）、`workflow:reviewed`（緑）、`workflow:approved`（青）、
-`workflow:needs-you`（黄）を相互排他的に付ける。follow-up継続中は`workflow:followup-active`（紫）を使用する。
+`workflow:needs-you`（黄）を相互排他的に付ける。agent/人が別branchのfollow-upを開始した場合は`workflow:followup-active`（紫）を使用する。review reportからfollow-up taskを自動生成するruntime接続は後続実装である。
 同期を止める場合は`config.local.sh`で`SYNC_GITHUB_LABELS=0`を設定する。
 
 ```text

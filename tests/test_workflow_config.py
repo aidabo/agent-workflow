@@ -38,6 +38,8 @@ class WorkflowConfigTests(unittest.TestCase):
             path = Path(tmp) / "workflow.yaml"
             path.write_text('worker_session: "my #box" # comment\n')
             self.assertEqual(load_workflow_config(path)["worker_session"], "my #box")
+            path.write_text("worker_session: bob's box # comment\n")
+            self.assertEqual(load_workflow_config(path)["worker_session"], "bob's box")
             path.write_text("assignment_send_delay: -1\n")
             with self.assertRaises(ValueError):
                 load_workflow_config(path)

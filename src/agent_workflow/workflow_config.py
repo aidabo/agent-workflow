@@ -43,16 +43,16 @@ def parse_scalar(value: str) -> Any:
 
 
 def strip_inline_comment(value: str) -> str:
-    quote = ""
-    for index, char in enumerate(value):
-        if char in {"'", '"'}:
-            if not quote:
-                quote = char
-            elif quote == char:
-                quote = ""
-        elif char == "#" and not quote and index > 0 and value[index - 1].isspace():
-            return value[:index].rstrip()
-    return value.rstrip()
+    text = value.lstrip()
+    if text.startswith(("'", '"')):
+        quote = text[0]
+        closing = text.find(quote, 1)
+        if closing >= 0:
+            trailing = text[closing + 1:].lstrip()
+            if not trailing or trailing.startswith("#"):
+                return text[:closing + 1]
+        return value.rstrip()
+    return value.split(" #", 1)[0].rstrip()
 
 
 def load_workflow_config(path: Path) -> dict[str, Any]:
