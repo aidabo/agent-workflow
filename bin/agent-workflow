@@ -11,8 +11,8 @@ usage: bin/agent-workflow <command> [args...]
 
 commands:
   check       validate local tools and cross-review configuration
-  agent       validate configuration and start configured tmux agents
-  start       start configured tmux agents
+  agent       validate configuration and start configured tmux agents (auto-resume eligible checkpoints)
+  start       start configured tmux agents (auto-resume eligible checkpoints)
   monitor     open the agent monitor
   start-orchestrator
               start the dedicated orchestrator tmux session
@@ -23,6 +23,7 @@ commands:
               run multiple critic/verifier providers and aggregate findings
   checkpoint  save a durable checkpoint for a task
   checkpoint prune  list/delete old completed-task checkpoints (--older-than 30d [--apply])
+  branch-cleanup  list safe completed branch/worktree cleanup candidates (--apply for local deletion)
   resume      list unfinished tasks and resume prompts
   review      review one PR: <repo-name> <pr-number>
   gate        dry-run one PR: --repo=<name> --pr=<number>
@@ -85,6 +86,11 @@ case "$command_name" in
       exec "$root/bin/agent-status" checkpoint-prune "$@"
     fi
     exec "$root/bin/agent-status" checkpoint "$@"
+    ;;
+  branch-cleanup)
+    state_root="${AGENT_WORKFLOW_STATE_ROOT:-${AGENT_WORKFLOW_WORKSPACE:-$PWD}/.agent-workflow/state}"
+    workspace="${AGENT_WORKFLOW_WORKSPACE:-$PWD}"
+    exec "$root/bin/agent-branch-cleanup" --workspace "$workspace" --state-root "$state_root" "$@"
     ;;
   resume) exec "$root/bin/agent-status" resume "$@" ;;
   review) exec "$root/bin/cross-review" "$@" ;;

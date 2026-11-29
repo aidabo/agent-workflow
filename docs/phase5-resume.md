@@ -1,6 +1,6 @@
 # Phase 5: checkpoint / resume
 
-初期実装ではcheckpoint保存、resume候補表示、完了taskのcheckpoint pruneを提供する。paneの自動再起動とcheckpoint履歴の自動pruneは将来拡張とする。
+checkpoint保存、resume候補表示、再起動時の安全なpane再開、完了taskのcheckpoint pruneを提供する。checkpoint履歴の自動pruneは行わない。
 
 ## 目的
 
@@ -81,7 +81,7 @@ taskのcommitを記録する`status begin/update/test/end --commit`には、`git
 
 review headの不一致warningが出た場合は、現在のheadでcross-reviewを再実行してから作業を再開する。
 
-初期版の`resume`は表示・prompt生成までとし、agent paneを自動再起動しない。重複実装や同じPRへの二重pushを防ぐためである。
+`resume`単体は表示・prompt生成のみである。`bin/agent-workflow agent` / `start` は新しいtmux sessionを作るときに`resume`を実行し、警告のない候補に限って、agent名（通常は`cli`名）に一致するpaneへpromptを自動投入する。既存sessionへの再接続時は二重投入しない。`--no-resume`で自動投入を無効化できる。
 
 resumeのJSON出力例：
 
@@ -133,17 +133,19 @@ bin/agent-workflow checkpoint prune --workspace "$WORKSPACE" --older-than 30d --
 cd "${WORKSPACE}/11-agent-workflow"
 export AGENT_WORKFLOW_WORKSPACE="${WORKSPACE}"
 
-bin/agent-workflow resume --workspace "$AGENT_WORKFLOW_WORKSPACE"
 bin/agent-workflow agent
 bin/agent-workflow monitor
 ```
 
-resume promptを確認してから、該当するagent paneへ次のように指示する。
+`agent`起動時に各agentへ次の情報が自動投入される。
 
 ```text
-このtaskは再開です。resume outputを確認し、同じbranchの未完了作業から続けてください。
-新しいPRや重複したpushは作らないでください。
+task_id / phase / status / branch / PR / head
+last test / last review / checkpoint_at
+next action
 ```
+
+branch、PR、head、review、human確認状態に警告があるtaskは自動投入せず、`resume`出力とmonitorで確認する。自動投入後もagentは通常のheartbeat、test、checkpoint、end更新を行う。
 
 ## 状態別の扱い
 

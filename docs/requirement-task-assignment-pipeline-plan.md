@@ -2,8 +2,8 @@
 
 ## 1. 目的
 
-現在の`11-agent-workflow`は、task JSON、agent index、heartbeat、monitor、cross-reviewを持つが、
-次の流れが未実装である。
+この企画書作成時点の`11-agent-workflow`は、task JSON、agent index、heartbeat、monitor、cross-reviewを持つが、
+次の流れが未実装だった。本mainではPhase 1〜4のCLI実装とorchestrator接続まで完了しており、この文書は契約・設計の基準として保持する。
 
 ```text
 要件 → plan → task list → agent割り当て → agent実行 → test/review → 完了

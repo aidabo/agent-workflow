@@ -41,7 +41,7 @@ flowchart LR
 - verifier: acceptance criteria、test/evidence、revision条件を検証する
 - いずれもtaskを実行せず、paneへ入力せず、assignしない
 
-### 次Phase（項目10・未実装）のprovider数と役割
+### Provider role routingとprovider数
 
 `orchestrator run`の基本単位は1 providerである。providerを増やす場合は、operationごとに役割を分ける。
 
@@ -141,12 +141,12 @@ provider command自体、認証情報、会話全文はstateへ保存しない�
 
 - **既存**: `open_questions`が残る場合、orchestratorは勝手に仮定を確定しない
 - **既存**: `plan-approve`は`ai_review.status=approved`でないplan-review済みplanを拒否する。`ai_review`がないlegacy planは後方互換で許可する。
-- **Phase実装予定**: `plan-approve`はplanの`requirement_id`を辿り、open_questionsと未解決のCritic/Verifier findingsが残る場合に拒否する
+- **実装済み**: `plan-approve`はplanの`requirement_id`を辿り、未解決の`open_questions`とCritic/Verifier findingsが残る場合に拒否する
 - **既存**: plan-approveは人の明示操作
 - **既存**: pipeline管理taskのassignはapproved planの未着手taskだけに限定される。legacy taskは既存互換のためplan承認なしでもassignできる
 - **既存**: paneへの強制入力、自動merge、自動deployは対象外
 - **既存**: verification failedは元taskを上書きせず`revision-create`へ渡す
-- **Phase実装予定**: revision-create後にCritic/Verifierを再実行するゲートを追加する。現行CLIはrevision taskをapproved planへ追加し、既存assignへ渡す。approved planを再承認する流れにはせず、revision task単位で再検証する。
+- **実装済み**: `revision-create`はrevision taskを`revision_review=pending`で作成し、`revision-review`でCritic/Verifier findingsを解消してapprovedにするまでassign/assign-readyを拒否する。approved planを再承認する流れにはせず、revision task単位で再検証する。
 
 ## 実装段階
 
@@ -162,5 +162,7 @@ provider command自体、認証情報、会話全文はstateへ保存しない�
 10. provider role routingと複数critic/verifierのfindings集約（実装済み: `orchestrator fanout`。interview/planのprimaryは1つ、review operationだけ複数化）
 11. fanout findingsのplan-review接続（実装済み: `plan-review-import`。自動approve/assignはしない）
 12. 依存関係付きtaskの並列assign（実装済み: `assign-ready`。空きworker数まで割り当て、依存未完了taskは待機）
+13. 同一目的のexecution context再利用と完了branch/worktree cleanup（実装済み: taskの`purpose_key`継承、assign時の一意context継承、`branch-cleanup` dry-run/明示apply）
+14. agent launcherから承認済みready taskを自動assign（実装済み: `agent`起動時に`assign-ready`を実行。plan approve/task create/monitor起動は自動化しない）
 
-完了条件は、fixture入力から同じplan/task draftが再現でき、secretが保存されず、open questionがある場合にpipeline taskのapprove/assignまで進まないことである。Critic/plannerの反復は上限を持ち、上限到達や未解決findingは`needs_human`で停止する。
+完了条件は、fixture入力から同じplan/task draftが再現でき、secretが保存されず、open questionや未解決findingがある場合にpipeline taskのapprove/assignまで進まず、同一目的の後続taskが既存execution contextを再利用でき、目的系列完了後に安全なcleanup候補をdry-run確認できることである。Critic/plannerの反復は上限を持ち、上限到達や未解決findingは`needs_human`で停止する。

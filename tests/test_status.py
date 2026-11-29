@@ -147,6 +147,40 @@ class StatusTests(unittest.TestCase):
             ]), 0)
             self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
 
+    def test_plan_approve_rejects_unresolved_requirement_questions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "requirement-create", "--workspace", tmp, "--requirement-id", "req-1",
+                "--background", "B", "--problem", "P", "--desired-outcome", "O",
+                "--acceptance-criteria", "C",
+            ]), 0)
+            self.assertEqual(main([
+                "plan-create", "--workspace", tmp, "--plan-id", "plan-1",
+                "--title", "Plan", "--requirement-id", "req-1",
+            ]), 0)
+            requirement_path = Path(tmp) / ".agent-workflow/state/requirements/req-1.json"
+            requirement = json.loads(requirement_path.read_text())
+            requirement["open_questions"] = ["Q"]
+            requirement["status"] = "needs_clarification"
+            atomic_write(requirement_path, requirement)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 2)
+
+    def test_plan_approve_rejects_malformed_or_unresolved_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "plan-create", "--workspace", tmp, "--plan-id", "plan-1",
+                "--title", "Plan", "--requirement", "R",
+            ]), 0)
+            self.assertEqual(main([
+                "task-create", "--workspace", tmp, "--task-id", "task-1", "--plan-id", "plan-1",
+                "--summary", "Work", "--goal", "Done",
+            ]), 0)
+            path = Path(tmp) / ".agent-workflow/state/plans/plan-1.json"
+            plan = json.loads(path.read_text())
+            plan["ai_review"] = {"status": "approved", "critic_findings": ["still open"], "verifier_findings": []}
+            atomic_write(path, plan)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 2)
+
     def test_planner_fixture_creates_reproducible_draft_plan_and_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([
@@ -309,6 +343,28 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(task["task_status"], "ready")
             self.assertTrue(task["pipeline_managed"])
 
+    def test_assign_reuses_unambiguous_execution_context_for_same_purpose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "plan-create", "--workspace", tmp, "--plan-id", "plan-1",
+                "--title", "Plan", "--requirement", "Same purpose",
+            ]), 0)
+            for task_id in ("task-a", "task-b"):
+                self.assertEqual(main([
+                    "task-create", "--workspace", tmp, "--task-id", task_id, "--plan-id", "plan-1",
+                    "--summary", task_id, "--goal", "goal",
+                ]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-a", "--agent", "codex"]), 0)
+            self.assertEqual(main([
+                "update", "--workspace", tmp, "--agent", "codex", "--task-id", "task-a",
+                "--repo", "owner/repo", "--repo-dir", "repo-worktree", "--branch", "feat/same-purpose",
+            ]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-b", "--agent", "claude"]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-b.json").read_text())
+            self.assertEqual((task["repo_dir"], task["branch"], task["execution_context_reused_from"]),
+                             ("repo-worktree", "feat/same-purpose", "task-a"))
+
     def test_plan_and_task_drafts_reject_secret_list_and_force_active_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([
@@ -352,8 +408,19 @@ class StatusTests(unittest.TestCase):
             revision = json.loads((root / "t-r1.json").read_text())
             self.assertEqual((revision["previous_task_id"], revision["revision"]), ("t", 1))
             self.assertEqual(revision["previous_evidence"], ["test log"])
+            self.assertEqual(revision["revision_review"]["status"], "pending")
             self.assertIsNone(source["agent"])
             self.assertEqual(source["superseded_by"], "t-r1")
+            self.assertEqual(main([
+                "assign", "--workspace", tmp, "--task-id", "t-r1", "--agent", "codex",
+            ]), 2)
+            self.assertEqual(main([
+                "revision-review", "--workspace", tmp, "--task-id", "t-r1",
+                "--review-status", "approved",
+            ]), 0)
+            self.assertEqual(main([
+                "assign", "--workspace", tmp, "--task-id", "t-r1", "--agent", "codex",
+            ]), 0)
             self.assertEqual(main([
                 "revision-create", "--workspace", tmp, "--source-task-id", "t", "--task-id", "t-r2",
                 "--summary", "Fix2", "--goal", "Fixed2", "--failure-reason", "again",
@@ -512,7 +579,7 @@ class StatusTests(unittest.TestCase):
             ]), 0)
             self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 2)
 
-    def test_checkpoint_and_resume_preserve_task_without_changing_status(self):
+    def test_checkpoint_and_resume_builds_complete_restart_handoff_without_changing_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = ["--workspace", tmp, "--agent", "codex", "--task-id", "task-1"]
             self.assertEqual(main(["begin", *args, "--phase", "coding", "--branch", "feature/x", "--pr", "12"]), 0)
@@ -523,10 +590,58 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(data["next_action"], "run tests")
             self.assertEqual(data["branch"], "feature/x")
             self.assertEqual(data["pr"], 12)
-            self.assertEqual(main(["resume", "--workspace", tmp]), 0)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["resume", "--workspace", tmp]), 0)
+            candidate = json.loads(output.getvalue())["resume_candidates"][0]
+            self.assertTrue(candidate["auto_resume"])
+            self.assertIn("task_id: task-1", candidate["prompt"])
+            self.assertIn("branch: feature/x", candidate["prompt"])
+            self.assertIn("next action: run tests", candidate["prompt"])
             task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
             self.assertEqual(task["phase"], "coding")
             self.assertEqual(task["task_status"], "in_progress")
+
+    def test_resume_uses_isolated_state_root_from_environment(self):
+        with tempfile.TemporaryDirectory() as workspace, tempfile.TemporaryDirectory() as isolated:
+            previous = os.environ.get("AGENT_WORKFLOW_STATE_ROOT")
+            os.environ["AGENT_WORKFLOW_STATE_ROOT"] = isolated
+            try:
+                args = ["--workspace", workspace, "--agent", "codex", "--task-id", "task-1"]
+                self.assertEqual(main(["begin", *args, "--phase", "coding", "--goal", "resume me"]), 0)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(main(["resume", "--workspace", workspace]), 0)
+                data = json.loads(output.getvalue())
+                self.assertEqual(data["resume_candidates"][0]["task_id"], "task-1")
+                self.assertFalse((Path(workspace) / ".agent-workflow").exists())
+            finally:
+                if previous is None:
+                    os.environ.pop("AGENT_WORKFLOW_STATE_ROOT", None)
+                else:
+                    os.environ["AGENT_WORKFLOW_STATE_ROOT"] = previous
+
+    def test_resume_does_not_auto_resume_assignment_placeholder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["--workspace", tmp, "--agent", "codex", "--task-id", "task-1"]
+            self.assertEqual(main(["begin", *args, "--phase", "assigned", "--task-status", "ready", "--state", "idle"]), 0)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["resume", "--workspace", tmp]), 0)
+            candidate = json.loads(output.getvalue())["resume_candidates"][0]
+            self.assertFalse(candidate["auto_resume"])
+            self.assertIn("assignment is pending", candidate["warning"][0])
+
+    def test_resume_requires_branch_for_active_code_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["--workspace", tmp, "--agent", "codex", "--task-id", "task-1"]
+            self.assertEqual(main(["begin", *args, "--phase", "coding"]), 0)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["resume", "--workspace", tmp]), 0)
+            candidate = json.loads(output.getvalue())["resume_candidates"][0]
+            self.assertFalse(candidate["auto_resume"])
+            self.assertTrue(any("no recorded branch" in item for item in candidate["warning"]))
 
     def test_begin_and_test_events_create_checkpoint_but_heartbeat_does_not_change_it(self):
         with tempfile.TemporaryDirectory() as tmp:

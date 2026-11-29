@@ -4,6 +4,7 @@ set -euo pipefail
 
 # ── Config & args ─────────────────────────────────────────────
 force_new=false
+auto_resume=true
 # The hook-log monitor pane is opt-in (--monitor). By default every pane is a
 # plain agent pane, one per entry in agents.yaml.
 with_monitor=false
@@ -13,6 +14,8 @@ session="${AGENTS_SESSION:-}"
 for arg in "$@"; do
   case "$arg" in
     --force)   force_new=true ;;
+    --no-resume) auto_resume=false ;;
+    --resume) auto_resume=true ;;
     --monitor) with_monitor=true ;;
     -*)      echo "Unknown flag: $arg" >&2; exit 1 ;;
     *)       session="$arg" ;;
@@ -50,6 +53,10 @@ monitor_script="$script_dir/monitor-hook-log.py"
 notify_config_script="$script_dir/configure-stop-notify.sh"
 notify_state_root="$repo_root/.omx/notify-state"
 hook_log="$notify_state_root/hook-invocations.log"
+status_script="$script_dir/../bin/agent-status"
+workflow_state_root="${AGENT_WORKFLOW_STATE_ROOT:-$repo_root/.agent-workflow/state}"
+resume_json=""
+resume_prompt_file=""
 
 # ── Prerequisites ─────────────────────────────────────────────
 if ! command -v tmux >/dev/null 2>&1; then
@@ -236,6 +243,30 @@ expected_panes="$N"
 [[ "$with_monitor" == "true" ]] && expected_panes="$((N + 1))"
 echo "[start-agents] Found $N agent(s), expecting $expected_panes pane(s)."
 
+# Approved pipeline tasks are assigned automatically when the agent runtime is
+# started. This does not approve plans or create tasks; it only performs the
+# existing fail-closed assign-ready operation for named CLI workers.
+assign_ready_tasks() {
+  local -a command_args=("$status_script" assign-ready --workspace "$repo_root" --state-root "$workflow_state_root")
+  local -a worker_names=()
+  while IFS=$'\x1e' read -r tag _name _role _brief cli _command; do
+    [[ "$tag" == "A" && -n "$cli" && "$cli" != "none" ]] || continue
+    if [[ ! " ${worker_names[*]} " == *" $cli "* ]]; then
+      worker_names+=("$cli")
+      command_args+=(--agent "$cli")
+    fi
+  done < <(tail -n +2 "$parsed_file")
+  ((${#worker_names[@]} > 0)) || return 0
+  if ! assign_output="$("${command_args[@]}" 2>&1)"; then
+    echo "[start-agents] WARNING: automatic ready-task assignment failed: $assign_output" >&2
+  else
+    assigned_count="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1]).get("assigned", [])))' "$assign_output" 2>/dev/null || echo 0)"
+    [[ "$assigned_count" == "0" ]] || echo "[start-agents] Automatically assigned $assigned_count approved task(s)."
+  fi
+}
+
+assign_ready_tasks
+
 # ── Re-attach check ───────────────────────────────────────────
 if [[ "$force_new" != "true" ]] && tmux has-session -t "$session" 2>/dev/null; then
   pane_count="$(tmux list-panes -t "$session" -F '#{pane_id}' 2>/dev/null | wc -l | tr -d ' ')"
@@ -246,6 +277,25 @@ if [[ "$force_new" != "true" ]] && tmux has-session -t "$session" 2>/dev/null; t
     exit 0
   fi
   echo "[start-agents] Session '$session' has $pane_count pane(s) (expected $expected_panes). Creating new session."
+fi
+
+if [[ "$auto_resume" == "true" ]]; then
+  resume_json="$(mktemp)"
+  trap 'rm -f "$parsed_file" "$resume_json" "$resume_prompt_file"' EXIT
+  if ! "$status_script" resume --workspace "$repo_root" >"$resume_json" 2>/dev/null; then
+    echo "[start-agents] WARNING: could not inspect checkpoints; starting without auto-resume." >&2
+    auto_resume=false
+  elif [[ "$(python3 - "$resume_json" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+    print(sum(1 for item in data.get("resume_candidates", []) if item.get("auto_resume")))
+except (OSError, ValueError, TypeError):
+    print(0)
+PY
+)" -gt 0 ]]; then
+    echo "[start-agents] Checkpoint candidates found; eligible tasks will be resumed in matching panes."
+  fi
 fi
 
 launch_session="$session"
@@ -327,6 +377,80 @@ while IFS=$'\x1e' read -r tag name role brief_encoded cli command; do
   AGENT_CLIS+=("$cli")
   AGENT_COMMANDS+=("$command")
 done < <(tail -n +2 "$parsed_file")
+
+# Return one eligible checkpoint prompt for this pane. Matching is deliberately
+# conservative: task agent names normally use the CLI name (codex/claude), but
+# explicit pane name or role is also accepted for custom configurations.
+resume_prompt_for() {
+  local name="$1" role="$2" cli="$3" state_dir="$4"
+  [[ "$auto_resume" == "true" && -n "$resume_json" ]] || return 1
+  python3 - "$resume_json" "$name" "$role" "$cli" "$state_dir" <<'PY'
+import base64
+import json
+import sys
+
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError, TypeError):
+    raise SystemExit(1)
+aliases = {value for value in sys.argv[2:5] if value and value != "none"}
+state_root = sys.argv[5]
+current_ids = set()
+if state_root:
+    for alias in aliases:
+        try:
+            agent = json.load(open(f"{state_root}/agents/{alias}.json", encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        current = agent.get("current_task_id")
+        if isinstance(current, str):
+            current_ids.add(current)
+candidates = data.get("resume_candidates", [])
+candidates = sorted(candidates, key=lambda item: (item.get("task_id") not in current_ids, str(item.get("checkpoint_at") or "")), reverse=False)
+for candidate in candidates:
+    if not candidate.get("auto_resume") or candidate.get("agent") not in aliases:
+        continue
+    prompt = candidate.get("prompt")
+    if isinstance(prompt, str) and prompt.strip():
+        print(base64.b64encode(prompt.encode("utf-8")).decode("ascii"))
+        break
+else:
+    raise SystemExit(1)
+PY
+}
+
+send_resume_prompt() {
+  local pane_id="$1" name="$2" role="$3" cli="$4" encoded
+  encoded="$(resume_prompt_for "$name" "$role" "$cli" "$workflow_state_root" 2>/dev/null || true)"
+  [[ -n "$encoded" ]] || return 0
+  resume_prompt_file="$(mktemp)"
+  if ! printf '%s' "$encoded" | base64 --decode >"$resume_prompt_file"; then
+    echo "[start-agents] WARNING: could not decode resume prompt for '$name'." >&2
+    return 0
+  fi
+  # Give the interactive CLI time to finish booting, then paste the complete
+  # prompt as one literal buffer so Japanese text/newlines are not interpreted
+  # as tmux key names or shell syntax.
+  local current_command=""
+  for _ in {1..50}; do
+    current_command="$(tmux display-message -p -t "$pane_id" '#{pane_current_command}' 2>/dev/null || true)"
+    case "$current_command" in
+      bash|sh|zsh|fish|dash|ksh|*)
+        if [[ "$current_command" != "bash" && "$current_command" != "sh" && "$current_command" != "zsh" && "$current_command" != "fish" && "$current_command" != "dash" && "$current_command" != "ksh" ]]; then
+          break
+        fi
+        sleep 0.1
+        ;;
+    esac
+  done
+  sleep 0.2
+  tmux load-buffer "$resume_prompt_file"
+  tmux paste-buffer -t "$pane_id" -d
+  tmux send-keys -t "$pane_id" C-m
+  echo "[start-agents] Resumed checkpoint task in '$name' pane."
+  rm -f "$resume_prompt_file"
+  resume_prompt_file=""
+}
 
 # ── Create tmux session ───────────────────────────────────────
 echo "[start-agents] Creating session: $launch_session"
@@ -452,6 +576,7 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
   if [[ -n "$command" ]]; then
     tmux send-keys -t "$pane_id" "$command" C-m
     echo "[start-agents] Started '$command' in '$name'"
+    send_resume_prompt "$pane_id" "$name" "$role" "$cli"
   fi
 
   echo "[start-agents] Configured pane $pane_id as '$name' (target: $target)"
@@ -492,7 +617,18 @@ else
 fi
 
 # ── Status board in its own session (monitor.sh; switch to it when you want to look) ─
-AGENT_WORKFLOW_WORKSPACE="$repo_root" bash "$script_dir/monitor.sh" --detach || true
+auto_assign_agents=""
+for cli in "${AGENT_CLIS[@]}"; do
+  [[ -z "$cli" || "$cli" == "none" ]] && continue
+  if [[ -z "$auto_assign_agents" ]]; then
+    auto_assign_agents="$cli"
+  elif [[ ",${auto_assign_agents}," != *",${cli},"* ]]; then
+    auto_assign_agents+=",$cli"
+  fi
+done
+AGENT_WORKFLOW_WORKSPACE="$repo_root" \
+AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS="$auto_assign_agents" \
+  bash "$script_dir/monitor.sh" --detach || true
 
 # ── Attach ────────────────────────────────────────────────────
 echo "[start-agents] Attaching to session '$launch_session'."

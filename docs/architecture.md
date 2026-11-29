@@ -181,7 +181,7 @@ GitHubのPR、branch、コメント、labelsは共有される。ローカル状
 ## 安全境界
 
 - statusへAPI key、token、会話全文、secret envを保存しない
-- monitorはagent paneへ自動入力しない
+- monitor自体はread-onlyでagent paneへ自動入力しない。再起動時のresume prompt投入は`agent`/`start` launcherの責務である。
 - merge、deploy、AWS writeは人だけが実行する
 - screenshot/referenceはbasenameとmetadataを表示し、無断で外部送信しない
 - workspace外のpath、secret directory、`.env`、credential directoryは既定で拒否する
