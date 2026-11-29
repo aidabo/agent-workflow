@@ -165,6 +165,11 @@ bin/agent-workflow status worker-poll --workspace "$PWD" --agent codex --ack
 
 実装agentはtask開始時に`repo`と`branch`をstatusへ記録します。PR番号は必須ではなく、monitorの`advance`が同じbranchのPRを自動でtaskへ紐付けます。
 
+```bash
+bin/agent-workflow status begin --workspace "$PWD" --agent codex --task-id task-001 \
+  --repo aidabo/example --branch feat/task-001 --phase coding --goal "実装する"
+```
+
 状態を変更せずpaneだけ起動・再接続したい場合は`--no-assign`を、checkpoint promptの自動投入も止める場合は`--no-resume`を指定します。
 
 AI orchestratorのfixture運用例：

@@ -461,6 +461,61 @@ def command_assign_ready(args: argparse.Namespace) -> int:
     return 0
 
 
+def link_pr_by_branch(task: dict[str, Any]) -> tuple[int | None, str | None]:
+    """Return one safe PR match for a task, or a warning for unsafe responses."""
+    repo = task.get("repo")
+    branch = task.get("branch")
+    if not isinstance(repo, str) or not repo or not isinstance(branch, str) or not branch:
+        return None, None
+    task_started_at = task.get("assigned_at") or task.get("started_at") or task.get("created_at")
+    if not isinstance(task_started_at, str):
+        return None, "task has no assignment/start timestamp for PR linking"
+    try:
+        result = subprocess.run(
+            ["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
+             "--json", "number,headRefName,headRepositoryOwner,isCrossRepository,createdAt,state", "--limit", "10"],
+            capture_output=True, text=True, check=False,
+        )
+        if result.returncode != 0:
+            return None, "GitHub PR lookup failed"
+        response = json.loads(result.stdout)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return None, "invalid GitHub PR lookup response"
+    if not isinstance(response, list):
+        return None, "invalid GitHub PR lookup response"
+    owner = repo.split("/", 1)[0]
+    try:
+        started = parse_time(task_started_at)
+    except ValueError:
+        return None, "task has invalid assignment/start timestamp for PR linking"
+    matches = []
+    for match in response:
+        if not isinstance(match, dict) or match.get("headRefName") != branch:
+            continue
+        if match.get("isCrossRepository") is not False:
+            continue
+        head_owner = match.get("headRepositoryOwner")
+        if not isinstance(head_owner, dict) or head_owner.get("login") != owner:
+            continue
+        if match.get("state") not in {"OPEN", "MERGED"}:
+            continue
+        created_at = match.get("createdAt")
+        if not isinstance(created_at, str):
+            continue
+        try:
+            if parse_time(created_at) < started:
+                continue
+        except ValueError:
+            continue
+        if isinstance(match.get("number"), int):
+            matches.append(match["number"])
+    if not matches:
+        return None, None
+    if len(matches) != 1:
+        return None, f"PR lookup by branch returned {len(matches)} safe matches"
+    return matches[0], None
+
+
 def command_advance(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
@@ -474,29 +529,16 @@ def command_advance(args: argparse.Namespace) -> int:
             continue
         if task.get("phase") not in {"code_human_review", "code_review"} and task.get("task_status") != "ready_for_review":
             continue
-        repo = task.get("repo")
         pr = task.get("pr")
+        repo = task.get("repo")
         if not isinstance(repo, str) or not repo:
             continue
         if not isinstance(pr, int):
-            branch = task.get("branch")
-            if not isinstance(branch, str) or not branch:
-                warnings.append(f"{task.get('task_id', path.stem)}: PR is not linked and branch is missing")
+            pr, link_warning = link_pr_by_branch(task)
+            if link_warning:
+                warnings.append(f"{task.get('task_id', path.stem)}: {link_warning}")
+            if not isinstance(pr, int):
                 continue
-            try:
-                result = subprocess.run(
-                    ["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
-                     "--json", "number,headRefName", "--limit", "10"],
-                    capture_output=True, text=True, check=False,
-                )
-                matches = json.loads(result.stdout) if result.returncode == 0 else []
-            except (OSError, ValueError, TypeError, json.JSONDecodeError):
-                matches = []
-            matches = [match for match in matches if isinstance(match, dict) and match.get("headRefName") == branch and isinstance(match.get("number"), int)]
-            if len(matches) != 1:
-                warnings.append(f"{task.get('task_id', path.stem)}: PR lookup by branch returned {len(matches)} matches")
-                continue
-            pr = matches[0]["number"]
             with assignment_lock(root):
                 current = read_object(path, "task")
                 if current.get("pr") is None:
@@ -1909,6 +1951,7 @@ def command_status(args: argparse.Namespace) -> int:
         "test": ({"status": args.test_status, "summary": args.test_summary}
                   if args.test_status or args.test_summary else None),
         "last_event": args.event, "blocked_reason": args.blocked_reason, "heartbeat_at": timestamp,
+        "started_at": timestamp if args.command == "begin" else None,
         "updated_at": timestamp,
     }
     if args.review_status or args.review_summary:

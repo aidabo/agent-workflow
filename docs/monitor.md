@@ -29,7 +29,7 @@ workspaceは`AGENT_WORKFLOW_WORKSPACE`で渡し、未指定時だけ現在のcwd
 local task/heartbeat表示は更新する。screenshot/referenceのdirectory scanはtask開始または
 設定変更時だけ行い、毎フレーム全folderを走査しない。
 
-monitorは定期更新時に`agent-status advance`を呼ぶ。taskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。その後、MERGED PRの`code_human_review` taskをdoneへ進める。
+monitorは定期更新時に`agent-status advance`を呼ぶ。taskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。その後、MERGED PRの`code_human_review` taskをdoneへ進める。
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定するため、MERGED検出後に次taskへ継続する。手動でmonitorだけ起動する場合も同じ環境変数を指定できる。無効化は`AGENT_WORKFLOW_AUTO_ADVANCE=0`とする。merge操作自体は行わない。
 割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。
