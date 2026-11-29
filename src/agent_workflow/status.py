@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import fcntl
 import json
 import os
 import re
+import subprocess
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -212,6 +215,11 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
     if not isinstance(plan, dict) or plan.get("status") != "draft":
         raise ValueError("task drafts can be added to draft plans only")
     agent = safe_id(args.agent, "agent") if args.agent else None
+    depends_on = [safe_id(dep, "depends_on") for dep in args.depends_on]
+    if task_id in depends_on:
+        raise ValueError("task cannot depend on itself")
+    if len(set(depends_on)) != len(depends_on):
+        raise ValueError("depends_on must be unique")
     values = {
         "task_id": task_id,
         "plan_id": plan_id,
@@ -220,6 +228,7 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         "goal": args.goal,
         "next_action": args.next_action,
         "acceptance_criteria": args.acceptance_criteria,
+        "depends_on": depends_on,
         "phase": "docs",
         "state": "idle",
         "task_status": "ready",
@@ -278,6 +287,173 @@ def command_task_list(args: argparse.Namespace) -> int:
             continue
         records.append(record)
     print(json.dumps(records, ensure_ascii=False, indent=2))
+    return 0
+
+
+def dependency_is_done(task_id: str, records: dict[str, dict[str, Any]], visiting: set[str]) -> bool:
+    if task_id in visiting:
+        return False
+    task = records.get(task_id)
+    if not isinstance(task, dict) or task.get("_load_error"):
+        return False
+    if task.get("task_status") == "done" or task.get("state") == "done":
+        return True
+    superseded_by = task.get("superseded_by")
+    if isinstance(superseded_by, str):
+        return dependency_is_done(superseded_by, records, visiting | {task_id})
+    return False
+
+
+def command_assign_ready(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    agents = [safe_id(agent, "agent") for agent in args.agent]
+    if len(set(agents)) != len(agents):
+        raise ValueError("agents must be unique")
+    with assignment_lock(root):
+        task_records: dict[str, dict[str, Any]] = {}
+        for path in sorted((root / "tasks").glob("*.json")):
+            try:
+                record = read_object(path, "task")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                waiting_id = path.stem
+                task_records[waiting_id] = {"task_id": waiting_id, "_load_error": str(exc)}
+                continue
+            task_id = record.get("task_id", path.stem)
+            if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+                task_records[path.stem] = {"task_id": path.stem, "_load_error": "invalid task_id"}
+                continue
+            task_records[task_id] = record
+        agent_records: dict[str, dict[str, Any]] = {}
+        free_agents: list[str] = []
+        for agent in agents:
+            record = read_json(path_for(root, "agents", agent))
+            if not isinstance(record, dict):
+                record = {"agent": agent, "active_task_ids": []}
+            agent_records[agent] = record
+            if not active_ids(record):
+                free_agents.append(agent)
+        candidates = []
+        waiting = []
+        for task_id in sorted(task_records):
+            task = task_records[task_id]
+            if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+                continue
+            if args.plan_id and task.get("plan_id") != args.plan_id:
+                continue
+            if task.get("_load_error"):
+                waiting.append({"task_id": task_id, "reason": "malformed_task", "error": task["_load_error"]})
+                continue
+            if task.get("pipeline_managed") is not True or task.get("agent"):
+                continue
+            indexed_owners = active_task_owners(root, task_id)
+            if indexed_owners:
+                waiting.append({"task_id": task_id, "reason": "indexed_by_other_agent", "agents": indexed_owners})
+                continue
+            if task.get("state") not in {None, "idle"} or task.get("task_status") not in {None, "planned", "ready"}:
+                continue
+            plan_id = task.get("plan_id")
+            plan = read_json(plan_path(root, plan_id)) if isinstance(plan_id, str) else {}
+            if plan.get("status") != "approved":
+                waiting.append({"task_id": task_id, "reason": "plan_not_approved"})
+                continue
+            dependencies = task.get("depends_on", [])
+            if not isinstance(dependencies, list) or not all(isinstance(dep, str) for dep in dependencies):
+                raise ValueError(f"task {task_id} has malformed depends_on")
+            incomplete = [dep for dep in dependencies if not dependency_is_done(dep, task_records, set())]
+            if incomplete:
+                waiting.append({"task_id": task_id, "reason": "dependencies", "depends_on": incomplete})
+                continue
+            candidates.append(task)
+        assigned = []
+        for task in candidates:
+            if not free_agents:
+                waiting.append({"task_id": task["task_id"], "reason": "no_free_agent"})
+                continue
+            agent = free_agents.pop(0)
+            record = agent_records[agent]
+            task["agent"] = agent
+            task["phase"] = "assigned"
+            task["state"] = "busy"
+            task["task_status"] = "in_progress"
+            task["assigned_at"] = now()
+            task["updated_at"] = now()
+            ids = sorted(set(active_ids(record) + [task["task_id"]]))
+            record.update({"agent": agent, "active_task_ids": ids, "current_task_id": task["task_id"], "heartbeat_at": now(), "updated_at": now()})
+            write_assignment_record(path_for(root, "tasks", task["task_id"]), task)
+            write_assignment_record(path_for(root, "agents", agent), record)
+            assigned.append({"task_id": task["task_id"], "agent": agent})
+    print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def command_advance(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    advanced = []
+    warnings = []
+    for path in sorted((root / "tasks").glob("*.json")):
+        try:
+            task = read_object(path, "task")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            warnings.append(f"{path.name}: {exc}")
+            continue
+        if task.get("phase") not in {"code_human_review", "code_review"} and task.get("task_status") != "ready_for_review":
+            continue
+        repo = task.get("repo")
+        pr = task.get("pr")
+        if not isinstance(repo, str) or not repo or not isinstance(pr, int):
+            continue
+        try:
+            result = subprocess.run(
+                ["gh", "pr", "view", str(pr), "-R", repo, "--json", "state,mergedAt,mergeCommit"],
+                capture_output=True, text=True, check=False,
+            )
+            if result.returncode != 0:
+                warnings.append(f"{task.get('task_id', path.stem)}: GitHub PR lookup failed")
+                continue
+            pr_data = json.loads(result.stdout)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            warnings.append(f"{task.get('task_id', path.stem)}: invalid GitHub PR response")
+            continue
+        if pr_data.get("state") != "MERGED" or not pr_data.get("mergedAt"):
+            continue
+        task_id = task.get("task_id", path.stem)
+        agent = task.get("agent")
+        with assignment_lock(root):
+            current = read_object(path, "task")
+            if current.get("phase") not in {"code_human_review", "code_review"} and current.get("task_status") != "ready_for_review":
+                continue
+            current.update({
+                "phase": "done", "state": "done", "task_status": "done",
+                "merged_at": pr_data.get("mergedAt"),
+                "merge_commit": (pr_data.get("mergeCommit") or {}).get("oid"),
+                "updated_at": now(),
+            })
+            write_assignment_record(path, current)
+            if isinstance(agent, str):
+                agent_path = path_for(root, "agents", agent)
+                record = read_json(agent_path)
+                if isinstance(record, dict):
+                    ids = [value for value in active_ids(record) if value != task_id]
+                    record["active_task_ids"] = ids
+                    current_id = current_task_for(record, ids)
+                    if current_id is None:
+                        record.pop("current_task_id", None)
+                    else:
+                        record["current_task_id"] = current_id
+                    record["updated_at"] = now()
+                    write_assignment_record(agent_path, record)
+            advanced.append({"task_id": task_id, "pr": pr, "agent": agent})
+    assigned = False
+    if args.assign_agent and advanced:
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            command_assign_ready(argparse.Namespace(
+                workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
+            ))
+        assigned = True
+    print(json.dumps({"advanced": advanced, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -441,6 +617,14 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
             criteria = item.get("acceptance_criteria", [])
             if not isinstance(criteria, list) or not all(isinstance(value, str) for value in criteria):
                 raise ValueError("planner fixture acceptance_criteria must be a list of strings")
+            depends_on = item.get("depends_on", [])
+            if not isinstance(depends_on, list) or not all(isinstance(value, str) for value in depends_on):
+                raise ValueError("planner fixture depends_on must be a list of strings")
+            depends_on = [safe_id(value, "depends_on") for value in depends_on]
+            if task_id in depends_on:
+                raise ValueError(f"task {task_id} cannot depend on itself")
+            if len(set(depends_on)) != len(depends_on):
+                raise ValueError(f"task {task_id} depends_on must be unique")
             task_path = path_for(root, "tasks", task_id)
             if task_path.exists():
                 raise ValueError(f"task already exists: {task_id}")
@@ -449,6 +633,7 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
                 "summary": item.get("summary", ""), "goal": item.get("goal", ""),
                 "next_action": item.get("next_action"),
                 "acceptance_criteria": criteria,
+                "depends_on": depends_on,
                 "phase": "docs", "state": "idle", "task_status": "ready",
                 "pipeline_managed": True, "created_at": now(), "updated_at": now(),
             })
@@ -546,6 +731,7 @@ def command_revision_create(args: argparse.Namespace) -> int:
             "task_id": task_id, "plan_id": plan_id, "agent": None,
             "summary": args.summary, "goal": args.goal, "next_action": args.next_action,
             "acceptance_criteria": source.get("acceptance_criteria", []), "phase": "docs",
+            "depends_on": source.get("depends_on", []),
             "state": "idle", "task_status": "ready", "pipeline_managed": True,
             "revision": revision + 1, "previous_task_id": source_id,
             "failure_reason": args.failure_reason, "previous_evidence": args.previous_evidence,
@@ -686,6 +872,41 @@ def current_task_for(agent_record: dict[str, Any], task_ids: list[str]) -> str |
     return task_ids[-1] if task_ids else None
 
 
+def validate_plan_dependencies(root: Path, plan_id: str, task_ids: list[Any]) -> None:
+    for task_id in task_ids:
+        if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+            raise ValueError(f"plan {plan_id} has invalid task_id")
+    task_set = set(task_ids)
+    graph: dict[str, list[str]] = {}
+    for task_id in task_ids:
+        task = read_object(path_for(root, "tasks", task_id), "task")
+        if task.get("plan_id") != plan_id:
+            raise ValueError(f"task {task_id} does not belong to plan {plan_id}")
+        dependencies = task.get("depends_on", [])
+        if not isinstance(dependencies, list) or not all(isinstance(dep, str) and SAFE_ID.fullmatch(dep) for dep in dependencies):
+            raise ValueError(f"task {task_id} has invalid depends_on")
+        if task_id in dependencies:
+            raise ValueError(f"task {task_id} cannot depend on itself")
+        missing = [dep for dep in dependencies if dep not in task_set]
+        if missing:
+            raise ValueError(f"task {task_id} depends on task outside plan: {', '.join(missing)}")
+        graph[task_id] = dependencies
+    visiting: set[str] = set()
+    visited: set[str] = set()
+    def visit(task_id: str) -> None:
+        if task_id in visiting:
+            raise ValueError(f"plan {plan_id} has a dependency cycle")
+        if task_id in visited:
+            return
+        visiting.add(task_id)
+        for dependency in graph.get(task_id, []):
+            visit(dependency)
+        visiting.remove(task_id)
+        visited.add(task_id)
+    for task_id in graph:
+        visit(task_id)
+
+
 def command_plan_approve(args: argparse.Namespace) -> int:
     plan_id = safe_id(args.plan_id, "plan_id")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -705,6 +926,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
             raise ValueError(f"plan {plan_id} has invalid task_ids")
         if not task_ids:
             raise ValueError(f"plan {plan_id} has no tasks to approve")
+        validate_plan_dependencies(root, plan_id, task_ids)
         for task_id in task_ids:
             if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
                 raise ValueError(f"plan {plan_id} has invalid task_id")
@@ -1299,6 +1521,7 @@ def task_create_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--goal", required=True)
     parser.add_argument("--next-action")
     parser.add_argument("--acceptance-criteria", action="append", default=[])
+    parser.add_argument("--depends-on", action="append", default=[])
     parser.add_argument("--agent")
     parser.add_argument("--force", action="store_true")
 
@@ -1517,6 +1740,15 @@ def main(argv: list[str] | None = None) -> int:
     task_list.add_argument("--workspace", default=".")
     task_list.add_argument("--state-root")
     task_list.add_argument("--plan-id")
+    assign_ready = sub.add_parser("assign-ready")
+    assign_ready.add_argument("--workspace", default=".")
+    assign_ready.add_argument("--state-root")
+    assign_ready.add_argument("--plan-id")
+    assign_ready.add_argument("--agent", action="append", required=True)
+    advance = sub.add_parser("advance")
+    advance.add_argument("--workspace", default=".")
+    advance.add_argument("--state-root")
+    advance.add_argument("--assign-agent", action="append", default=[])
     plan_approve = sub.add_parser("plan-approve")
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")
@@ -1572,6 +1804,10 @@ def main(argv: list[str] | None = None) -> int:
             return command_revision_create(args)
         if args.command == "task-list":
             return command_task_list(args)
+        if args.command == "assign-ready":
+            return command_assign_ready(args)
+        if args.command == "advance":
+            return command_advance(args)
         if args.command == "plan-approve":
             return command_plan_approve(args)
         if args.command == "assign":
