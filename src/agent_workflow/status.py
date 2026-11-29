@@ -382,6 +382,7 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             record.update({"agent": agent, "active_task_ids": ids, "current_task_id": task["task_id"], "heartbeat_at": now(), "updated_at": now()})
             write_assignment_record(path_for(root, "tasks", task["task_id"]), task)
             write_assignment_record(path_for(root, "agents", agent), record)
+            write_assignment_notification(root, agent, task)
             assigned.append({"task_id": task["task_id"], "agent": agent})
     print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
     return 0
@@ -454,6 +455,24 @@ def command_advance(args: argparse.Namespace) -> int:
             ))
         assigned = True
     print(json.dumps({"advanced": advanced, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def command_worker_poll(args: argparse.Namespace) -> int:
+    agent = safe_id(args.agent, "agent")
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    directory = root / "notifications" / agent
+    events = []
+    for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
+        try:
+            event = read_object(path, "notification")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        events.append(event)
+        if args.ack:
+            path.unlink(missing_ok=True)
+    print(json.dumps({"agent": agent, "events": events}, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -849,6 +868,17 @@ def write_assignment_record(path: Path, record: dict[str, Any]) -> None:
             fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
 
+def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) -> None:
+    event_id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}-{task['task_id']}"
+    path = root / "notifications" / safe_id(agent, "agent") / f"{safe_id(event_id, 'event_id')}.json"
+    atomic_write(path, {
+        "event": "task_assigned", "agent": agent, "task_id": task.get("task_id"),
+        "plan_id": task.get("plan_id"), "summary": task.get("summary"),
+        "goal": task.get("goal"), "next_action": task.get("next_action"),
+        "phase": task.get("phase"), "assigned_at": task.get("assigned_at"), "created_at": now(),
+    })
+
+
 def read_object(path: Path, label: str) -> dict[str, Any]:
     record = read_json(path)
     if not record:
@@ -985,6 +1015,7 @@ def command_assign(args: argparse.Namespace) -> int:
         })
         write_assignment_record(task_path, task)
         write_assignment_record(agent_path, agent_record)
+        write_assignment_notification(root, agent, task)
     print(json.dumps({"task": task, "agent": agent_record}, ensure_ascii=False, indent=2))
     return 0
 
@@ -1749,6 +1780,11 @@ def main(argv: list[str] | None = None) -> int:
     advance.add_argument("--workspace", default=".")
     advance.add_argument("--state-root")
     advance.add_argument("--assign-agent", action="append", default=[])
+    worker_poll = sub.add_parser("worker-poll")
+    worker_poll.add_argument("--workspace", default=".")
+    worker_poll.add_argument("--state-root")
+    worker_poll.add_argument("--agent", required=True)
+    worker_poll.add_argument("--ack", action="store_true")
     plan_approve = sub.add_parser("plan-approve")
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")
@@ -1808,6 +1844,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_assign_ready(args)
         if args.command == "advance":
             return command_advance(args)
+        if args.command == "worker-poll":
+            return command_worker_poll(args)
         if args.command == "plan-approve":
             return command_plan_approve(args)
         if args.command == "assign":

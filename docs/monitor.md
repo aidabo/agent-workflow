@@ -32,6 +32,7 @@ local task/heartbeat表示は更新する。screenshot/referenceのdirectory sca
 monitorは定期更新時に`agent-status advance`を呼び、MERGED PRの`code_human_review` taskをdoneへ進める。
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
 満たした次taskも割り当てる。無効化は`AGENT_WORKFLOW_AUTO_ADVANCE=0`とする。merge操作自体は行わない。
+割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。
 
 同じagentの複数taskはtaskごとに別行で表示する。cross-reviewのreview stateは対象PRのtaskだけに
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。

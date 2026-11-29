@@ -74,6 +74,8 @@ work sessionはClaude/Codex/DeepSeekなどの実行paneである。
 
 独立taskは複数workerへ同時にassignできる。taskに`depends_on`がある場合は依存先がdoneになるまで
 readyのまま待機し、同じworkerのcurrent taskは1件に保つ。
+assign時にはworker別のassignment eventをstateへ置く。worker sessionは`worker-poll`でeventを読み、
+必要ならackする。paneへの強制入力は行わず、workerの実行プロセスと通知を分離する。
 
 担当:
 
