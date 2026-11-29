@@ -168,6 +168,8 @@ bin/agent-workflow status worker-poll --workspace "$PWD" --agent codex --ack
 ```bash
 bin/agent-workflow status begin --workspace "$PWD" --agent codex --task-id task-001 \
   --repo aidabo/example --branch feat/task-001 --phase coding --goal "実装する"
+bin/agent-workflow status update --workspace "$PWD" --agent codex --task-id task-001 \
+  --phase code_human_review --state waiting_user --task-status ready_for_review
 ```
 
 状態を変更せずpaneだけ起動・再接続したい場合は`--no-assign`を、checkpoint promptの自動投入も止める場合は`--no-resume`を指定します。

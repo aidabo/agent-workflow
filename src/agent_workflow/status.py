@@ -1954,6 +1954,7 @@ def command_status(args: argparse.Namespace) -> int:
                   if args.test_status or args.test_summary else None),
         "last_event": args.event, "blocked_reason": args.blocked_reason, "heartbeat_at": timestamp,
         "started_at": timestamp if args.command == "begin" else None,
+        "created_at": timestamp if not previous_task else None,
         "updated_at": timestamp,
     }
     if args.review_status or args.review_summary:

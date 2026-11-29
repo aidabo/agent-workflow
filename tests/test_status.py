@@ -875,6 +875,16 @@ class StatusTests(unittest.TestCase):
             checkpoint = json.loads((Path(tmp) / ".agent-workflow/state/checkpoints/task-1.json").read_text())
             self.assertEqual(checkpoint["review"]["status"], "changes_requested")
 
+    def test_first_status_update_records_created_at_for_legacy_task_linking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "update", "--workspace", tmp, "--agent", "codex", "--task-id", "legacy-task",
+                "--phase", "code_human_review", "--state", "waiting_user",
+                "--task-status", "ready_for_review", "--repo", "owner/repo", "--branch", "feat/legacy",
+            ]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/legacy-task.json").read_text())
+            self.assertTrue(task["created_at"])
+
     def test_heartbeat_preserves_human_state_and_recovers_stale(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main(["begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1", "--phase", "docs_human_review", "--task-status", "ready_for_review", "--state", "waiting_user"]), 0)
