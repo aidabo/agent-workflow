@@ -76,6 +76,36 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             self.assertFalse((root / "notifications/codex/current.json").exists())
             self.assertTrue((root / "notifications/codex/other.json").exists())
 
+    def test_delivered_marker_suppresses_repeat_until_exact_ack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "tasks").mkdir(parents=True)
+            (root / "notifications/codex").mkdir(parents=True)
+            task = {
+                "task_id": "task-1", "agent": "codex", "state": "busy", "task_status": "in_progress",
+                "assignment_id": "current",
+            }
+            (root / "tasks/task-1.json").write_text(json.dumps(task))
+            event_path = root / "notifications/codex/current.json"
+            event_path.write_text(json.dumps({
+                "event": "task_assigned", "task_id": "task-1", "agent": "codex", "assignment_id": "current",
+            }))
+            self.assertEqual(main([
+                "worker-delivered", "--workspace", tmp, "--agent", "codex",
+                "--assignment-id", "current", "--pane-id", "%1",
+            ]), 0)
+            poll = io.StringIO()
+            with contextlib.redirect_stdout(poll):
+                self.assertEqual(main(["worker-poll", "--workspace", tmp, "--agent", "codex"]), 0)
+            self.assertEqual(json.loads(poll.getvalue())["events"], [])
+            self.assertTrue(event_path.exists())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "worker-poll", "--workspace", tmp, "--agent", "codex",
+                    "--assignment-id", "current", "--ack",
+                ]), 0)
+            self.assertFalse(event_path.exists())
+
     def test_advance_marks_merged_pr_done(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([

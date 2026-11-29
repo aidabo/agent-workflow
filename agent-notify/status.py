@@ -141,30 +141,39 @@ def current_session() -> str:
     return run("tmux", "display-message", "-p", "-t", pane, "#S").strip() if pane else ""
 
 
-def agent_pane_states() -> dict[str, list[tuple[str, str]]]:
-    """Return agent -> [(pane_id, state)] for AI panes outside this monitor session."""
+def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
+    """Return agent -> [(pane_id, state, current_path)] outside this monitor session."""
     me = current_session()
     children = process_children()
-    panes: dict[str, list[tuple[str, str]]] = {}
-    fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}"
+    panes: dict[str, list[tuple[str, str, str]]] = {}
+    fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{pane_current_path}"
     for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
-        parts = line.split("\t", 3)
-        if len(parts) != 4 or parts[0] == me or not parts[2].isdigit():
+        parts = line.split("\t", 4)
+        if len(parts) != 5 or parts[0] == me or not parts[2].isdigit():
             continue
-        _session, pane_id, pid, title = parts
+        _session, pane_id, pid, title, current_path = parts
         agent = agent_of(int(pid), children)
         if agent:
-            panes.setdefault(agent, []).append((pane_id, classify(pane_id, title)))
+            panes.setdefault(agent, []).append((pane_id, classify(pane_id, title), current_path))
     return panes
 
 
-def idle_delivery_targets(panes: dict[str, list[tuple[str, str]]]) -> dict[str, str]:
-    """Only one idle pane is safe for automatic task delivery."""
-    return {
-        agent: rows[0][0]
-        for agent, rows in panes.items()
-        if len(rows) == 1 and rows[0][1] == "idle"
-    }
+def idle_delivery_target(rows: list[tuple[str, str, str]], workspace: str, repo_dir: object) -> str | None:
+    """Choose one idle pane in the task repo or the generic workspace root."""
+    workspace_path = Path(workspace).expanduser().resolve()
+    repo_path = Path(str(repo_dir)).expanduser().resolve() if isinstance(repo_dir, str) and repo_dir else None
+    matches = []
+    for pane_id, state, current_path in rows:
+        if state != "idle" or not current_path:
+            continue
+        pane_path = Path(current_path).expanduser().resolve()
+        if repo_path is not None:
+            allowed = pane_path == workspace_path or pane_path == repo_path or repo_path in pane_path.parents
+        else:
+            allowed = pane_path == workspace_path or workspace_path in pane_path.parents
+        if allowed:
+            matches.append(pane_id)
+    return matches[0] if len(matches) == 1 else None
 
 
 def assignment_prompt(event: dict) -> str:
@@ -197,15 +206,21 @@ def workflow_status_command(workspace: str, state_root: str, *args: str) -> list
     return command
 
 
-def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]) -> None:
-    targets = idle_delivery_targets(agent_pane_states())
+DELIVERED_ASSIGNMENT_IDS: set[str] = set()
+
+
+def deliver_assignment_events(workspace: str, state_root: str, agents: list[str],
+                              panes: dict[str, list[tuple[str, str, str]]] | None = None) -> None:
+    if not agents:
+        return
+    panes = panes if panes is not None else agent_pane_states()
     try:
         delay = float(os.environ.get("AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY", "0.3"))
     except ValueError:
         delay = 0.3
     for agent in agents:
-        pane_id = targets.get(agent)
-        if not pane_id:
+        rows = panes.get(agent, [])
+        if not rows or not any(row[1] == "idle" for row in rows):
             continue
         poll = subprocess.run(
             workflow_status_command(workspace, state_root, "worker-poll", "--agent", agent),
@@ -220,12 +235,21 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         events = payload.get("events", []) if isinstance(payload, dict) else []
         if not isinstance(events, list) or not events:
             continue
+        eligible_events = [
+            value for value in events
+            if isinstance(value, dict) and value.get("assignment_id") not in DELIVERED_ASSIGNMENT_IDS
+        ]
+        if not eligible_events:
+            continue
         event = sorted(
-            (value for value in events if isinstance(value, dict)),
+            eligible_events,
             key=lambda value: str(value.get("created_at") or ""),
         )[0]
         assignment_id = event.get("assignment_id")
         if not isinstance(assignment_id, str) or not assignment_id:
+            continue
+        pane_id = idle_delivery_target(rows, workspace, event.get("repo_dir"))
+        if not pane_id:
             continue
         buffer_name = f"agent-workflow-{assignment_id}"
         prompt = assignment_prompt(event)
@@ -236,7 +260,7 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         if loaded.returncode != 0:
             continue
         pasted = subprocess.run(
-            ["tmux", "paste-buffer", "-b", buffer_name, "-t", pane_id, "-d"],
+            ["tmux", "paste-buffer", "-p", "-b", buffer_name, "-t", pane_id, "-d"],
             capture_output=True, text=True, timeout=5, check=False,
         )
         if pasted.returncode != 0:
@@ -247,6 +271,16 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
             capture_output=True, text=True, timeout=5, check=False,
         )
         if sent.returncode != 0:
+            continue
+        DELIVERED_ASSIGNMENT_IDS.add(assignment_id)
+        marked = subprocess.run(
+            workflow_status_command(
+                workspace, state_root, "worker-delivered", "--agent", agent,
+                "--assignment-id", assignment_id, "--pane-id", pane_id,
+            ),
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if marked.returncode != 0:
             continue
         subprocess.run(
             workflow_status_command(
@@ -410,8 +444,8 @@ def main() -> int:
             return
         def worker() -> None:
             try:
-                detected_agents = sorted(agent_pane_states())
-                assignment_agents = auto_agents or detected_agents
+                panes = agent_pane_states()
+                assignment_agents = auto_agents
                 command = [str(WORKFLOW_STATUS), "advance", "--workspace", workflow_workspace]
                 if workflow_state_root:
                     command.extend(("--state-root", workflow_state_root))
@@ -423,7 +457,7 @@ def main() -> int:
                     pass
                 if auto_notify_assignments:
                     try:
-                        deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents)
+                        deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents, panes)
                     except (OSError, subprocess.TimeoutExpired):
                         pass
             finally:
