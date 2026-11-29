@@ -212,6 +212,11 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
     if not isinstance(plan, dict) or plan.get("status") != "draft":
         raise ValueError("task drafts can be added to draft plans only")
     agent = safe_id(args.agent, "agent") if args.agent else None
+    depends_on = [safe_id(dep, "depends_on") for dep in args.depends_on]
+    if task_id in depends_on:
+        raise ValueError("task cannot depend on itself")
+    if len(set(depends_on)) != len(depends_on):
+        raise ValueError("depends_on must be unique")
     values = {
         "task_id": task_id,
         "plan_id": plan_id,
@@ -220,7 +225,7 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         "goal": args.goal,
         "next_action": args.next_action,
         "acceptance_criteria": args.acceptance_criteria,
-        "depends_on": args.depends_on,
+        "depends_on": depends_on,
         "phase": "docs",
         "state": "idle",
         "task_status": "ready",
@@ -307,9 +312,15 @@ def command_assign_ready(args: argparse.Namespace) -> int:
         waiting = []
         for task_id in sorted(task_records):
             task = task_records[task_id]
+            if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+                continue
             if args.plan_id and task.get("plan_id") != args.plan_id:
                 continue
             if task.get("pipeline_managed") is not True or task.get("agent"):
+                continue
+            indexed_owners = active_task_owners(root, task_id)
+            if indexed_owners:
+                waiting.append({"task_id": task_id, "reason": "indexed_by_other_agent", "agents": indexed_owners})
                 continue
             if task.get("state") not in {None, "idle"} or task.get("task_status") not in {None, "planned", "ready"}:
                 continue
@@ -439,6 +450,9 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
             depends_on = item.get("depends_on", [])
             if not isinstance(depends_on, list) or not all(isinstance(value, str) for value in depends_on):
                 raise ValueError("planner fixture depends_on must be a list of strings")
+            depends_on = [safe_id(value, "depends_on") for value in depends_on]
+            if task_id in depends_on:
+                raise ValueError(f"task {task_id} cannot depend on itself")
             task_path = path_for(root, "tasks", task_id)
             if task_path.exists():
                 raise ValueError(f"task already exists: {task_id}")
@@ -685,6 +699,40 @@ def current_task_for(agent_record: dict[str, Any], task_ids: list[str]) -> str |
     return task_ids[-1] if task_ids else None
 
 
+def validate_plan_dependencies(root: Path, plan_id: str, task_ids: list[Any]) -> None:
+    task_set = set(task_ids)
+    graph: dict[str, list[str]] = {}
+    for task_id in task_ids:
+        if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+            raise ValueError(f"plan {plan_id} has invalid task_id")
+        task = read_object(path_for(root, "tasks", task_id), "task")
+        if task.get("plan_id") != plan_id:
+            raise ValueError(f"task {task_id} does not belong to plan {plan_id}")
+        dependencies = task.get("depends_on", [])
+        if not isinstance(dependencies, list) or not all(isinstance(dep, str) and SAFE_ID.fullmatch(dep) for dep in dependencies):
+            raise ValueError(f"task {task_id} has invalid depends_on")
+        if task_id in dependencies:
+            raise ValueError(f"task {task_id} cannot depend on itself")
+        missing = [dep for dep in dependencies if dep not in task_set]
+        if missing:
+            raise ValueError(f"task {task_id} depends on task outside plan: {', '.join(missing)}")
+        graph[task_id] = dependencies
+    visiting: set[str] = set()
+    visited: set[str] = set()
+    def visit(task_id: str) -> None:
+        if task_id in visiting:
+            raise ValueError(f"plan {plan_id} has a dependency cycle")
+        if task_id in visited:
+            return
+        visiting.add(task_id)
+        for dependency in graph.get(task_id, []):
+            visit(dependency)
+        visiting.remove(task_id)
+        visited.add(task_id)
+    for task_id in graph:
+        visit(task_id)
+
+
 def command_plan_approve(args: argparse.Namespace) -> int:
     plan_id = safe_id(args.plan_id, "plan_id")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -704,6 +752,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
             raise ValueError(f"plan {plan_id} has invalid task_ids")
         if not task_ids:
             raise ValueError(f"plan {plan_id} has no tasks to approve")
+        validate_plan_dependencies(root, plan_id, task_ids)
         for task_id in task_ids:
             if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
                 raise ValueError(f"plan {plan_id} has invalid task_id")
