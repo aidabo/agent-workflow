@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from agent_workflow.provider_fanout import main
+from agent_workflow.status import main as status_main
 
 
 class ProviderFanoutTests(unittest.TestCase):
@@ -37,6 +38,26 @@ class ProviderFanoutTests(unittest.TestCase):
     def test_fanout_rejects_interview_operation(self):
         with self.assertRaises(SystemExit):
             main(["interview", "--workspace", ".", "--provider", "one", "--config", "x", "--input", "y"])
+
+    def test_fanout_findings_import_into_plan_review_without_auto_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / "docs").mkdir()
+            self.assertEqual(status_main([
+                "plan-create", "--workspace", tmp, "--plan-id", "plan-1", "--title", "Plan", "--requirement", "R",
+            ]), 0)
+            (workspace / "findings.json").write_text(json.dumps({
+                "schema_version": 1, "operation": "critic", "status": "needs_human",
+                "provider_count": 1, "head_changed": False,
+                "findings": [{"provider": "claude", "operation": "critic", "request_head": "abc", "error": "disagreement"}],
+            }))
+            self.assertEqual(status_main([
+                "plan-review-import", "--workspace", tmp, "--plan-id", "plan-1", "--input", "findings.json",
+            ]), 0)
+            plan = json.loads((workspace / ".agent-workflow/state/plans/plan-1.json").read_text())
+            self.assertEqual(plan["status"], "draft")
+            self.assertEqual(plan["ai_review"]["status"], "changes_requested")
+            self.assertEqual(plan["ai_review"]["fanout"]["provider_count"], 1)
 
     def test_fanout_marks_provider_failure_and_rejects_output_collision(self):
         with tempfile.TemporaryDirectory() as tmp:
