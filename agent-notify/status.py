@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import select
@@ -218,6 +219,8 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         delay = float(os.environ.get("AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY", "0.3"))
     except ValueError:
         delay = 0.3
+    if not math.isfinite(delay) or delay < 0:
+        delay = 0.3
     for agent in agents:
         rows = panes.get(agent, [])
         if not rows or not any(row[1] == "idle" for row in rows):
@@ -271,6 +274,10 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
             capture_output=True, text=True, timeout=5, check=False,
         )
         if sent.returncode != 0:
+            subprocess.run(
+                ["tmux", "send-keys", "-t", pane_id, "C-c"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
             continue
         DELIVERED_ASSIGNMENT_IDS.add(assignment_id)
         marked = subprocess.run(
@@ -438,7 +445,7 @@ def main() -> int:
     advance_lock = threading.Lock()
 
     def advance_merged_tasks(wait: bool = False) -> None:
-        if not auto_advance:
+        if not auto_advance and not auto_notify_assignments:
             return
         if not advance_lock.acquire(blocking=False):
             return
@@ -446,15 +453,16 @@ def main() -> int:
             try:
                 panes = agent_pane_states()
                 assignment_agents = auto_agents
-                command = [str(WORKFLOW_STATUS), "advance", "--workspace", workflow_workspace]
-                if workflow_state_root:
-                    command.extend(("--state-root", workflow_state_root))
-                for agent in assignment_agents:
-                    command.extend(("--assign-agent", agent))
-                try:
-                    subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
-                except (OSError, subprocess.TimeoutExpired):
-                    pass
+                if auto_advance:
+                    command = [str(WORKFLOW_STATUS), "advance", "--workspace", workflow_workspace]
+                    if workflow_state_root:
+                        command.extend(("--state-root", workflow_state_root))
+                    for agent in assignment_agents:
+                        command.extend(("--assign-agent", agent))
+                    try:
+                        subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
                 if auto_notify_assignments:
                     try:
                         deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents, panes)

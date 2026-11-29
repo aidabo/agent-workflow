@@ -94,6 +94,24 @@ class MonitorFrameTests(unittest.TestCase):
         commands = [call.args[0] for call in run.call_args_list]
         self.assertFalse(any("worker-delivered" in command or "--ack" in command for command in commands))
 
+    def test_delivery_clears_unsent_prompt_when_enter_fails(self):
+        event = {"task_id": "task-1", "assignment_id": "failed-enter", "created_at": "2026-01-01", "repo_dir": "/workspace/repo"}
+        responses = [
+            SimpleNamespace(returncode=0, stdout=json.dumps({"events": [event]}), stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=1, stdout="", stderr="send failed"),
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+        ]
+        STATUS.DELIVERED_ASSIGNMENT_IDS.clear()
+        with patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%1", "idle", "/workspace")]}), \
+             patch.object(STATUS.subprocess, "run", side_effect=responses) as run, \
+             patch.object(STATUS.time, "sleep"):
+            STATUS.deliver_assignment_events("/workspace", "/state", ["codex"])
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn(["tmux", "send-keys", "-t", "%1", "C-c"], commands)
+        self.assertFalse(any("worker-delivered" in command or "--ack" in command for command in commands))
+
     def test_delivery_rejects_other_project_pane(self):
         events = [
             {"task_id": "new", "assignment_id": "new", "created_at": "2026-02-01", "repo_dir": "/workspace/repo"},

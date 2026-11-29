@@ -25,7 +25,7 @@ flowchart LR
   MON --> H
 ```
 
-taskの状態、reviewの状態、checkpointは別の情報として保存する。monitorはそれらを一つの画面へ集約するが、agent paneへ自動入力はしない。
+taskの状態、reviewの状態、checkpointは別の情報として保存する。monitorはそれらを一つの画面へ集約し、設定済みagentの一意なidle paneに限って検証済みassignment eventを配送する。
 
 ### 移行中
 
@@ -181,7 +181,7 @@ GitHubのPR、branch、コメント、labelsは共有される。ローカル状
 ## 安全境界
 
 - statusへAPI key、token、会話全文、secret envを保存しない
-- monitor自体はread-onlyでagent paneへ自動入力しない。再起動時のresume prompt投入は`agent`/`start` launcherの責務である。
+- monitorのstate集約はread-onlyである。pane入力はassignment eventの安全な自動配送だけに限定し、busy・別workspace・複数paneでは行わない。再起動時のresume prompt投入は`agent`/`start` launcherの責務である。
 - merge、deploy、AWS writeは人だけが実行する
 - screenshot/referenceはbasenameとmetadataを表示し、無断で外部送信しない
 - workspace外のpath、secret directory、`.env`、credential directoryは既定で拒否する

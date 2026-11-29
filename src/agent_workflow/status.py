@@ -592,6 +592,7 @@ def command_advance(args: argparse.Namespace) -> int:
     assigned = False
     assignments = []
     if args.assign_agent and advanced:
+        assigned = True
         captured = io.StringIO()
         with contextlib.redirect_stdout(captured):
             command_assign_ready(argparse.Namespace(
@@ -602,7 +603,6 @@ def command_advance(args: argparse.Namespace) -> int:
         except (ValueError, TypeError, json.JSONDecodeError):
             assignment_result = {}
         assignments = assignment_result.get("assigned", []) if isinstance(assignment_result, dict) else []
-        assigned = bool(assignments)
     print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned, "assignments": assignments, "warnings": warnings}, ensure_ascii=False, indent=2))
     return 0
 

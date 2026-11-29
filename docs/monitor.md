@@ -36,6 +36,10 @@ monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`c
 
 monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。
 
+cross-reviewは進行中agent paneを使用せず、review専用worktree上のsubagent/background processで実行する。review結果はinboxへ保存し、作業paneがbusyの間は通知も保留する。reviewのためにagentの`current_task_id`を切り替えない。
+
+`AGENT_WORKFLOW_AUTO_ADVANCE=0`はMERGED検出と次taskの自動assignだけを止め、既にqueueにあるassignment eventの配送は止めない。配送も止める場合は`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`を併用する。`AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY`はpaste後にEnterを送るまでの0以上の秒数で、既定は`0.3`である。
+
 同じagentの複数taskはtaskごとに別行で表示する。cross-reviewのreview stateは対象PRのtaskだけに
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。
 
@@ -91,7 +95,7 @@ Orchestratorセクションの「未割当」は`pipeline_managed=true`かつage
 
 ## monitorがしないこと
 
-- monitorはagent paneへ自動入力しない。再起動時のresume prompt投入はlauncherが担当する。
+- monitorは一般的なpane操作を行わない。例外として、設定済みagentの一意なidle paneへ、検証済みassignment eventだけを自動配送する。再起動時のresume prompt投入はlauncherが担当する。
 - PRを自動mergeしない
 - taskを人の承認なしにcodingへ進めない
 - screenshotを外部APIへ自動uploadしない
