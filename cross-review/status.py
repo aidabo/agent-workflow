@@ -136,16 +136,17 @@ def running_reviews() -> set[tuple[str, str]]:
 TEST_EXIT = re.compile(r"(?:^|\s)-\s+exit=(\d+):")
 
 
-def pr_cache_path(state_dir: str, repo_name: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9._-]", "_", repo_name)
-    return Path(state_dir) / "status-cache" / f"{safe}.json"
+def pr_cache_path(state_dir: str, repo_name: str, gh_repo: str = "") -> Path:
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", repo_name)
+    safe_repo = re.sub(r"[^A-Za-z0-9._-]", "_", gh_repo) if gh_repo else "unknown"
+    return Path(state_dir) / "status-cache" / f"{safe_name}--{safe_repo}.json"
 
 
-def save_pr_cache(state_dir: str, repo_name: str, prs: list[dict]) -> None:
-    path = pr_cache_path(state_dir, repo_name)
+def save_pr_cache(state_dir: str, repo_name: str, gh_repo: str, prs: list[dict]) -> None:
+    path = pr_cache_path(state_dir, repo_name, gh_repo)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
-    payload = json.dumps({"updated_at": time.time(), "prs": prs}, ensure_ascii=False)
+    payload = json.dumps({"updated_at": time.time(), "gh_repo": gh_repo, "prs": prs}, ensure_ascii=False)
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         os.fchmod(fd, 0o600)
@@ -157,17 +158,28 @@ def save_pr_cache(state_dir: str, repo_name: str, prs: list[dict]) -> None:
             os.unlink(temporary)
 
 
-def load_pr_cache(state_dir: str, repo_name: str) -> tuple[list[dict], float] | None:
+def load_pr_cache(state_dir: str, repo_name: str, gh_repo: str,
+                  max_age: float = 86400) -> tuple[list[dict], float] | None:
     try:
-        payload = json.loads(pr_cache_path(state_dir, repo_name).read_text(encoding="utf-8"))
+        payload = json.loads(pr_cache_path(state_dir, repo_name, gh_repo).read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return None
-    if not isinstance(payload, dict) or not isinstance(payload.get("prs"), list):
+    if not isinstance(payload, dict) or payload.get("gh_repo") != gh_repo or not isinstance(payload.get("prs"), list):
         return None
     updated_at = payload.get("updated_at")
     if not isinstance(updated_at, (int, float)):
         return None
+    if max_age >= 0 and time.time() - float(updated_at) > max_age:
+        return None
     return payload["prs"], float(updated_at)
+
+
+def age_text(seconds: float) -> str:
+    if seconds < 3600:
+        return f"{seconds / 60:.0f}分前"
+    if seconds < 86400:
+        return f"{seconds / 3600:.0f}時間前"
+    return f"{seconds / 86400:.0f}日前"
 
 
 def summarize_report(path: Path) -> dict:
@@ -513,11 +525,15 @@ def main() -> int:
                 reason = "invalid JSON response"
             if prs is not None:
                 try:
-                    save_pr_cache(base["state_dir"], name, prs)
+                    save_pr_cache(base["state_dir"], name, gh_repo, prs)
                 except OSError:
                     pass
         if prs is None:
-            cached = load_pr_cache(base["state_dir"], name)
+            try:
+                cache_max_age = float(os.environ.get("CROSS_REVIEW_CACHE_MAX_AGE_SECONDS", "86400"))
+            except ValueError:
+                cache_max_age = 86400
+            cached = load_pr_cache(base["state_dir"], name, gh_repo, cache_max_age)
             if cached is None:
                 failed_repos.append((name, reason))
                 continue
@@ -531,7 +547,7 @@ def main() -> int:
     if stale_repos:
         names = ", ".join(name for name, _age in stale_repos)
         oldest = max(age for _name, age in stale_repos)
-        errors.append(f"  {YELLOW}GitHub stale cache: {names}（最古 {oldest / 60:.0f}分前）{RESET}")
+        errors.append(f"  {YELLOW}GitHub stale cache: {names}（最古 {age_text(oldest)}）{RESET}")
     if failed_repos:
         names = ", ".join(name for name, _reason in failed_repos)
         reason = failed_repos[0][1]

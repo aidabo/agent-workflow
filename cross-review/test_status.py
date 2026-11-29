@@ -194,20 +194,28 @@ class StatusCacheTests(unittest.TestCase):
     def test_round_trip_repository_pr_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             prs = [{"number": 1, "state": "OPEN"}]
-            S.save_pr_cache(tmp, "owner/repo", prs)
-            loaded = S.load_pr_cache(tmp, "owner/repo")
+            S.save_pr_cache(tmp, "display", "owner/repo", prs)
+            loaded = S.load_pr_cache(tmp, "display", "owner/repo")
             self.assertIsNotNone(loaded)
             self.assertEqual(loaded[0], prs)
-            path = S.pr_cache_path(tmp, "owner/repo")
-            self.assertEqual(path.name, "owner_repo.json")
+            path = S.pr_cache_path(tmp, "display", "owner/repo")
+            self.assertEqual(path.name, "display--owner_repo.json")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_invalid_cache_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = S.pr_cache_path(tmp, "repo")
+            path = S.pr_cache_path(tmp, "repo", "owner/repo")
             path.parent.mkdir(parents=True)
             path.write_text("not json")
-            self.assertIsNone(S.load_pr_cache(tmp, "repo"))
+            self.assertIsNone(S.load_pr_cache(tmp, "repo", "owner/repo"))
+
+    def test_cache_rejects_other_repository_and_expired_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            S.save_pr_cache(tmp, "repo", "owner/one", [{"number": 1}])
+            self.assertIsNone(S.load_pr_cache(tmp, "repo", "owner/two"))
+            self.assertIsNone(S.load_pr_cache(tmp, "repo", "owner/one", max_age=0))
+            self.assertEqual(S.age_text(7200), "2時間前")
+            self.assertEqual(S.age_text(172800), "2日前")
 
     def test_main_uses_stale_cache_and_compacts_gateway_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -217,7 +225,7 @@ class StatusCacheTests(unittest.TestCase):
             reports = root / "reports"
             for path in (state, inbox, reports):
                 path.mkdir()
-            S.save_pr_cache(str(state), "repo", [{
+            S.save_pr_cache(str(state), "repo", "owner/repo", [{
                 "number": 1, "title": "Cached PR", "state": "OPEN", "headRefOid": "a" * 40,
                 "isDraft": False, "labels": [{"name": "author:codex"}], "isCrossRepository": False,
                 "author": {"login": "owner"}, "updatedAt": "2026-01-01T00:00:00Z",
