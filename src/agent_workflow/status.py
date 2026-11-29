@@ -220,6 +220,7 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         "goal": args.goal,
         "next_action": args.next_action,
         "acceptance_criteria": args.acceptance_criteria,
+        "depends_on": args.depends_on,
         "phase": "docs",
         "state": "idle",
         "task_status": "ready",
@@ -278,6 +279,72 @@ def command_task_list(args: argparse.Namespace) -> int:
             continue
         records.append(record)
     print(json.dumps(records, ensure_ascii=False, indent=2))
+    return 0
+
+
+def command_assign_ready(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    agents = [safe_id(agent, "agent") for agent in args.agent]
+    if len(set(agents)) != len(agents):
+        raise ValueError("agents must be unique")
+    with assignment_lock(root):
+        task_records: dict[str, dict[str, Any]] = {}
+        for path in sorted((root / "tasks").glob("*.json")):
+            record = read_json(path)
+            if isinstance(record, dict):
+                task_records[record.get("task_id", path.stem)] = record
+        agent_records: dict[str, dict[str, Any]] = {}
+        free_agents: list[str] = []
+        for agent in agents:
+            record = read_json(path_for(root, "agents", agent))
+            if not isinstance(record, dict):
+                record = {"agent": agent, "active_task_ids": []}
+            agent_records[agent] = record
+            if not active_ids(record):
+                free_agents.append(agent)
+        candidates = []
+        waiting = []
+        for task_id in sorted(task_records):
+            task = task_records[task_id]
+            if args.plan_id and task.get("plan_id") != args.plan_id:
+                continue
+            if task.get("pipeline_managed") is not True or task.get("agent"):
+                continue
+            if task.get("state") not in {None, "idle"} or task.get("task_status") not in {None, "planned", "ready"}:
+                continue
+            plan_id = task.get("plan_id")
+            plan = read_json(plan_path(root, plan_id)) if isinstance(plan_id, str) else {}
+            if plan.get("status") != "approved":
+                waiting.append({"task_id": task_id, "reason": "plan_not_approved"})
+                continue
+            dependencies = task.get("depends_on", [])
+            if not isinstance(dependencies, list) or not all(isinstance(dep, str) for dep in dependencies):
+                raise ValueError(f"task {task_id} has malformed depends_on")
+            incomplete = [dep for dep in dependencies if task_records.get(dep, {}).get("task_status") != "done"]
+            if incomplete:
+                waiting.append({"task_id": task_id, "reason": "dependencies", "depends_on": incomplete})
+                continue
+            candidates.append(task)
+        assigned = []
+        for task in candidates:
+            if not free_agents:
+                waiting.append({"task_id": task["task_id"], "reason": "no_free_agent"})
+                continue
+            agent = free_agents.pop(0)
+            record = agent_records[agent]
+            task["agent"] = agent
+            task["phase"] = "assigned"
+            task["state"] = "busy"
+            task["task_status"] = "in_progress"
+            task["assigned_at"] = now()
+            task["updated_at"] = now()
+            ids = sorted(set(active_ids(record) + [task["task_id"]]))
+            record.update({"agent": agent, "active_task_ids": ids, "current_task_id": task["task_id"], "heartbeat_at": now(), "updated_at": now()})
+            write_assignment_record(path_for(root, "tasks", task["task_id"]), task)
+            write_assignment_record(path_for(root, "agents", agent), record)
+            assigned.append({"task_id": task["task_id"], "agent": agent})
+    print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -369,6 +436,9 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
             criteria = item.get("acceptance_criteria", [])
             if not isinstance(criteria, list) or not all(isinstance(value, str) for value in criteria):
                 raise ValueError("planner fixture acceptance_criteria must be a list of strings")
+            depends_on = item.get("depends_on", [])
+            if not isinstance(depends_on, list) or not all(isinstance(value, str) for value in depends_on):
+                raise ValueError("planner fixture depends_on must be a list of strings")
             task_path = path_for(root, "tasks", task_id)
             if task_path.exists():
                 raise ValueError(f"task already exists: {task_id}")
@@ -377,6 +447,7 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
                 "summary": item.get("summary", ""), "goal": item.get("goal", ""),
                 "next_action": item.get("next_action"),
                 "acceptance_criteria": criteria,
+                "depends_on": depends_on,
                 "phase": "docs", "state": "idle", "task_status": "ready",
                 "pipeline_managed": True, "created_at": now(), "updated_at": now(),
             })
@@ -1227,6 +1298,7 @@ def task_create_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--goal", required=True)
     parser.add_argument("--next-action")
     parser.add_argument("--acceptance-criteria", action="append", default=[])
+    parser.add_argument("--depends-on", action="append", default=[])
     parser.add_argument("--agent")
     parser.add_argument("--force", action="store_true")
 
@@ -1438,6 +1510,11 @@ def main(argv: list[str] | None = None) -> int:
     task_list.add_argument("--workspace", default=".")
     task_list.add_argument("--state-root")
     task_list.add_argument("--plan-id")
+    assign_ready = sub.add_parser("assign-ready")
+    assign_ready.add_argument("--workspace", default=".")
+    assign_ready.add_argument("--state-root")
+    assign_ready.add_argument("--plan-id")
+    assign_ready.add_argument("--agent", action="append", required=True)
     plan_approve = sub.add_parser("plan-approve")
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")
@@ -1491,6 +1568,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_revision_create(args)
         if args.command == "task-list":
             return command_task_list(args)
+        if args.command == "assign-ready":
+            return command_assign_ready(args)
         if args.command == "plan-approve":
             return command_plan_approve(args)
         if args.command == "assign":

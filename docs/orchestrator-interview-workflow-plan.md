@@ -72,6 +72,9 @@ orchestratorは計画を扱う専用pane/sessionであり、work agentと分離�
 
 work sessionはClaude/Codex/DeepSeekなどの実行paneである。
 
+独立taskは複数workerへ同時にassignできる。taskに`depends_on`がある場合は依存先がdoneになるまで
+readyのまま待機し、同じworkerのcurrent taskは1件に保つ。
+
 担当:
 
 - assigned taskのgoal、summary、acceptance criteriaを読む
