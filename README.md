@@ -14,6 +14,8 @@
 
 新runtimeへの切り替え後も、旧runtimeのcron、report、state、inbox、worktreeは削除しません。
 
+agent の作業branchは目的・PR系列単位で作成し、同じ目的の後続taskでは既存branch/worktreeを再利用します。目的全体の完了後はPR・未push変更・worktree利用状況を確認してから不要branchを整理します。詳細は[docs/branch-lifecycle.md](docs/branch-lifecycle.md)を参照してください。
+
 ## 2. 最短セットアップ
 
 workspaceを次のようにします。
@@ -79,6 +81,7 @@ bin/agent-workflow monitor
 | `start-orchestrator` | 専用のorchestrator tmux sessionを起動 |
 | `checkpoint` | taskの再開情報を保存 |
 | `checkpoint prune` | 古い完了taskのcheckpointをdry-run確認・整理 |
+| `branch-cleanup` | 完了した目的系列のbranch/worktree cleanup候補をdry-run確認・整理 |
 | `resume` | 未完了taskとresume promptを表示 |
 
 application repositoryのpackage.jsonから呼ぶ場合は、次のようにします。
@@ -148,6 +151,8 @@ bin/agent-workflow status task-create --workspace "$PWD" --task-id task-001 \
   --plan-id plan-001 --summary "作業概要" --goal "完了条件"
 bin/agent-workflow status plan-approve --workspace "$PWD" --plan-id plan-001
 bin/agent-workflow status assign --workspace "$PWD" --task-id task-001 --agent codex
+bin/agent-workflow status revision-review --workspace "$PWD" --task-id task-001-r1 \
+  --review-status approved
 bin/agent-workflow status reconcile --workspace "$PWD"
 # 承認済みplanの依存関係なしtaskを空きworkerへ並列assign
 bin/agent-workflow status assign-ready --workspace "$PWD" --plan-id plan-001 \
@@ -155,6 +160,10 @@ bin/agent-workflow status assign-ready --workspace "$PWD" --plan-id plan-001 \
 # worker paneは割当eventをpollして内容を受け取る（--ackで既読化）
 bin/agent-workflow status worker-poll --workspace "$PWD" --agent codex --ack
 ```
+
+`bin/agent-workflow agent` 起動時は、承認済みplanの未割り当てtaskについて、`agents.yaml`のCLI workerへ`assign-ready`を自動実行します。また、monitorに同じworker一覧を渡すため、MERGED検出後は依存関係を満たす次taskへの自動継続も有効になります。planの承認、task作成、monitor起動は自動化せず、monitorは従来どおり別起動です。
+
+状態を変更せずpaneだけ起動・再接続したい場合は`--no-assign`を、checkpoint promptの自動投入も止める場合は`--no-resume`を指定します。
 
 AI orchestratorのfixture運用例：
 

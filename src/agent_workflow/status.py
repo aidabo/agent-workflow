@@ -60,7 +60,8 @@ def safe_id(value: str, label: str) -> str:
 
 
 def state_root(workspace: Path, explicit: str | None) -> Path:
-    root = Path(explicit).expanduser() if explicit else workspace / ".agent-workflow" / "state"
+    configured = explicit or os.environ.get("AGENT_WORKFLOW_STATE_ROOT")
+    root = Path(configured).expanduser() if configured else workspace / ".agent-workflow" / "state"
     return root.resolve()
 
 
@@ -229,6 +230,10 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         "summary": args.summary,
         "goal": args.goal,
         "next_action": args.next_action,
+        "repo": args.repo,
+        "repo_dir": args.repo_dir,
+        "branch": args.branch,
+        "purpose_key": args.purpose_key or plan.get("requirement_id") or plan_id,
         "acceptance_criteria": args.acceptance_criteria,
         "depends_on": depends_on,
         "phase": "docs",
@@ -306,6 +311,62 @@ def dependency_is_done(task_id: str, records: dict[str, dict[str, Any]], visitin
     return False
 
 
+def revision_review_block(task: dict[str, Any]) -> str | None:
+    """Return an assignment blocker for a revision awaiting re-review."""
+    if not task.get("previous_task_id"):
+        return None
+    review = task.get("revision_review")
+    if not isinstance(review, dict):
+        return "revision review is pending"
+    if review.get("status") != "approved":
+        return f"revision review is {review.get('status', 'missing')}"
+    for key in ("critic_findings", "verifier_findings"):
+        findings = review.get(key, [])
+        if not isinstance(findings, list) or not all(isinstance(item, str) for item in findings):
+            return f"revision review has malformed {key}"
+        if findings:
+            return f"revision review has unresolved {key}"
+    return None
+
+
+def inherit_execution_context(root: Path, task: dict[str, Any]) -> None:
+    """Reuse one unambiguous active worktree for a same-purpose task."""
+    if task.get("repo_dir") and task.get("branch"):
+        return
+    purpose_key = task.get("purpose_key") or task.get("plan_id")
+    if not isinstance(purpose_key, str) or not purpose_key:
+        return
+    contexts: dict[tuple[Any, Any, Any], dict[str, Any]] = {}
+    for path in sorted((root / "tasks").glob("*.json")):
+        if path.stem == task.get("task_id"):
+            continue
+        try:
+            other = read_object(path, "task")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if other.get("state") == "done" or other.get("task_status") == "done":
+            continue
+        if other.get("superseded_by"):
+            continue
+        if (other.get("purpose_key") or other.get("plan_id")) != purpose_key:
+            continue
+        if task.get("repo") and other.get("repo") != task.get("repo"):
+            continue
+        context = (other.get("repo"), other.get("repo_dir"), other.get("branch"))
+        if context[1] and context[2]:
+            contexts[context] = other
+    if len(contexts) > 1:
+        raise ValueError(f"multiple active worktrees exist for purpose {purpose_key}; human selection required")
+    if not contexts:
+        return
+    context = next(iter(contexts))
+    source = contexts[context]
+    for field in ("repo", "repo_dir", "branch"):
+        if not task.get(field) and source.get(field):
+            task[field] = source[field]
+    task["execution_context_reused_from"] = source.get("task_id")
+
+
 def command_assign_ready(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
@@ -359,12 +420,21 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             if plan.get("status") != "approved":
                 waiting.append({"task_id": task_id, "reason": "plan_not_approved"})
                 continue
+            revision_block = revision_review_block(task)
+            if revision_block:
+                waiting.append({"task_id": task_id, "reason": "revision_review", "detail": revision_block})
+                continue
             dependencies = task.get("depends_on", [])
             if not isinstance(dependencies, list) or not all(isinstance(dep, str) for dep in dependencies):
                 raise ValueError(f"task {task_id} has malformed depends_on")
             incomplete = [dep for dep in dependencies if not dependency_is_done(dep, task_records, set())]
             if incomplete:
                 waiting.append({"task_id": task_id, "reason": "dependencies", "depends_on": incomplete})
+                continue
+            try:
+                inherit_execution_context(root, task)
+            except ValueError as exc:
+                waiting.append({"task_id": task_id, "reason": "ambiguous_execution_context", "detail": str(exc)})
                 continue
             candidates.append(task)
         assigned = []
@@ -659,6 +729,9 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
                 raise ValueError(f"duplicate fixture task: {task_id}")
             if not isinstance(item.get("summary"), str) or not isinstance(item.get("goal"), str):
                 raise ValueError("planner fixture task summary and goal must be strings")
+            for field in ("repo", "repo_dir", "branch", "purpose_key"):
+                if item.get(field) is not None and not isinstance(item[field], str):
+                    raise ValueError(f"planner fixture {field} must be a string")
             if item.get("next_action") is not None and not isinstance(item["next_action"], str):
                 raise ValueError("planner fixture next_action must be a string")
             criteria = item.get("acceptance_criteria", [])
@@ -679,6 +752,8 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
                 "task_id": task_id, "plan_id": plan_id, "agent": None,
                 "summary": item.get("summary", ""), "goal": item.get("goal", ""),
                 "next_action": item.get("next_action"),
+                "repo": item.get("repo"), "repo_dir": item.get("repo_dir"),
+                "branch": item.get("branch"), "purpose_key": item.get("purpose_key") or requirement_id,
                 "acceptance_criteria": criteria,
                 "depends_on": depends_on,
                 "phase": "docs", "state": "idle", "task_status": "ready",
@@ -749,6 +824,46 @@ def _command_requirement_create_impl(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_revision_review(args: argparse.Namespace) -> int:
+    task_id = safe_id(args.task_id, "task_id")
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    reject_secret_values(args.critic_finding, "critic_finding")
+    reject_secret_values(args.verifier_finding, "verifier_finding")
+    if args.clear_findings and (args.critic_finding or args.verifier_finding):
+        raise ValueError("--clear-findings cannot be combined with new findings")
+    if args.review_status == "approved" and (args.critic_finding or args.verifier_finding):
+        raise ValueError("approved revision review cannot include new findings")
+    with assignment_lock(root):
+        path = path_for(root, "tasks", task_id)
+        task = read_object(path, "task")
+        if not task.get("previous_task_id"):
+            raise ValueError(f"task {task_id} is not a revision task")
+        previous = task.get("revision_review")
+        if previous is not None and not isinstance(previous, dict):
+            raise ValueError(f"task {task_id} has malformed revision_review")
+        previous = previous if isinstance(previous, dict) else {}
+        if args.clear_findings:
+            critic_findings = []
+            verifier_findings = []
+        else:
+            critic_findings = args.critic_finding if args.critic_finding is not None else previous.get("critic_findings", [])
+            verifier_findings = args.verifier_finding if args.verifier_finding is not None else previous.get("verifier_findings", [])
+        if args.review_status == "approved" and [*critic_findings, *verifier_findings]:
+            raise ValueError("clear revision findings before approving the revision")
+        task["revision_review"] = {
+            **previous,
+            "status": args.review_status,
+            "critic_findings": critic_findings,
+            "verifier_findings": verifier_findings,
+            "updated_at": now(),
+        }
+        task["updated_at"] = now()
+        write_assignment_record(path, task)
+    print(json.dumps(task, ensure_ascii=False, indent=2))
+    return 0
+
+
 def command_revision_create(args: argparse.Namespace) -> int:
     source_id = safe_id(args.source_task_id, "source_task_id")
     task_id = safe_id(args.task_id, "task_id")
@@ -782,6 +897,11 @@ def command_revision_create(args: argparse.Namespace) -> int:
             "state": "idle", "task_status": "ready", "pipeline_managed": True,
             "revision": revision + 1, "previous_task_id": source_id,
             "failure_reason": args.failure_reason, "previous_evidence": args.previous_evidence,
+            "repo": source.get("repo"), "repo_dir": source.get("repo_dir"),
+            "branch": source.get("branch"), "purpose_key": source.get("purpose_key") or plan.get("requirement_id") or plan_id,
+            "revision_review": {
+                "status": "pending", "critic_findings": [], "verifier_findings": [], "updated_at": now(),
+            },
             "created_at": now(), "updated_at": now(),
         }
         for key, value in values.items():
@@ -979,6 +1099,25 @@ def command_plan_approve(args: argparse.Namespace) -> int:
             raise ValueError(f"plan {plan_id} has malformed ai_review")
         if isinstance(ai_review, dict) and ai_review.get("status") != "approved":
             raise ValueError(f"plan {plan_id} AI review is not approved: {ai_review.get('status', 'missing')}")
+        if isinstance(ai_review, dict):
+            for finding_key in ("critic_findings", "verifier_findings"):
+                findings = ai_review.get(finding_key, [])
+                if not isinstance(findings, list) or not all(isinstance(item, str) for item in findings):
+                    raise ValueError(f"plan {plan_id} has malformed ai_review.{finding_key}")
+                if findings:
+                    raise ValueError(f"plan {plan_id} has unresolved {finding_key}")
+        requirement_id = plan.get("requirement_id")
+        if requirement_id is not None:
+            if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
+                raise ValueError(f"plan {plan_id} has invalid requirement_id")
+            requirement = read_object(requirement_path(root, requirement_id), "requirement")
+            if requirement.get("status") != "clarified":
+                raise ValueError(f"requirement {requirement_id} must be clarified before approving plan {plan_id}")
+            open_questions = requirement.get("open_questions", [])
+            if not isinstance(open_questions, list) or not all(isinstance(item, str) for item in open_questions):
+                raise ValueError(f"requirement {requirement_id} has malformed open_questions")
+            if open_questions:
+                raise ValueError(f"requirement {requirement_id} has unresolved open questions")
         task_ids = plan.get("task_ids")
         if not isinstance(task_ids, list):
             raise ValueError(f"plan {plan_id} has invalid task_ids")
@@ -1022,6 +1161,10 @@ def command_assign(args: argparse.Namespace) -> int:
             plan = read_object(plan_path(root, plan_id), "plan") if isinstance(plan_id, str) else {}
             if plan.get("status") != "approved":
                 raise ValueError(f"plan {plan_id} must be approved before assigning tasks")
+            revision_block = revision_review_block(task)
+            if revision_block:
+                raise ValueError(f"cannot assign {task_id}: {revision_block}")
+            inherit_execution_context(root, task)
         if task.get("state") not in {None, "idle"} or task.get("task_status") not in {None, "planned", "ready"}:
             raise ValueError(f"task {task_id} is not waiting for assignment")
         agent_record = read_json(agent_path)
@@ -1222,6 +1365,42 @@ def latest_review(checkpoint: Any, task: Any) -> dict[str, Any] | None:
     return max(candidates, key=lambda value: str(value.get("updated_at") or ""))
 
 
+def resume_prompt(candidate: dict[str, Any]) -> str:
+    """Build the complete handoff that is sent to an agent after a restart."""
+    if candidate.get("resume_kind") == "start":
+        opening = "これは新しく割り当てられたtaskです。task状態を確認して作業を開始してください。"
+    else:
+        opening = "これは再起動後のtask再開です。checkpointから前回の状態を復元してください。"
+    lines = [
+        opening,
+        f"task_id: {candidate.get('task_id') or '(unknown)' }",
+        f"phase/status: {candidate.get('phase') or '(unknown)'}/{candidate.get('task_status') or '(unknown)' }",
+        f"branch: {candidate.get('branch') or '(not recorded)' }",
+        f"purpose: {candidate.get('purpose_key') or '(not recorded)' }",
+        f"worktree: {candidate.get('repo_dir') or '(not recorded)' }",
+        f"PR: {candidate.get('pr') or '(none)' }",
+        f"head: {candidate.get('head_sha') or '(not recorded)' }",
+        f"next action: {candidate.get('next_action') or '(checkpointに未記録)' }",
+    ]
+    if candidate.get("checkpoint_at"):
+        lines.append(f"checkpoint_at: {candidate['checkpoint_at']}")
+    if candidate.get("test"):
+        lines.append(f"last test: {json.dumps(candidate['test'], ensure_ascii=False, sort_keys=True)}")
+    if candidate.get("review"):
+        lines.append(f"last review: {json.dumps(candidate['review'], ensure_ascii=False, sort_keys=True)}")
+    lines.extend([
+        "同じworkspace・branchの未完了作業から続けてください。",
+        "既存の変更、PR、レビュー結果を確認し、新しいtask/PRや重複pushを作らないでください。",
+        "branch、PR、head、未commit変更に矛盾があれば、作業を止めて警告してください。",
+        "作業開始後は通常どおりstatus heartbeat/test/checkpoint/endを更新してください。",
+        "同じrepository・目的・PR系列の後続taskがある場合は既存branch/worktreeを再利用し、taskごとに新しいフォルダを増やさないでください。",
+        "目的・PR・担当・依存関係が異なる場合だけbranch/worktreeを分離してください。",
+        "task完了後はPRのmerge/close、未push変更、他task・worktreeの利用を確認し、不要なら専用branchを整理してください。",
+        "未merge・未push・他task利用中、またはremote保持方針が不明なら削除せずneeds_humanとして報告してください。",
+    ])
+    return "\n".join(lines)
+
+
 def sweep_stale(root: Path, stale_after_seconds: int, heartbeat_interval_seconds: int = 60, current: datetime | None = None) -> list[str]:
     if heartbeat_interval_seconds <= 0 or stale_after_seconds < heartbeat_interval_seconds * 10:
         raise ValueError("stale_after_seconds must be at least 10 times heartbeat_interval_seconds")
@@ -1325,6 +1504,7 @@ def build_checkpoint(task: dict[str, Any], *, task_id: str, agent: str, workspac
         "repo": task.get("repo"),
         "repo_dir": task.get("repo_dir"),
         "branch": task.get("branch"),
+        "purpose_key": task.get("purpose_key"),
         "head_sha": task.get("commit"),
         "pr": task.get("pr"),
         "test": task.get("test"),
@@ -1387,11 +1567,22 @@ def command_resume(args: argparse.Namespace) -> int:
             checkpoint = {}
             errors.append({"task_id": task_id, "warning": f"invalid checkpoint: {exc}"})
         warning = []
+        resume_kind = "resume" if checkpoint else "start"
+        if task.get("superseded_by"):
+            warning.append(f"task was superseded by {task.get('superseded_by')}; do not resume")
         if task.get("state") in {"stale", "needs_human", "blocked"}:
             warning.append(f"task state is {task.get('state')}; human confirmation required")
         if task.get("phase") in {"docs_human_review", "code_human_review"} or task.get("task_status") == "needs_human":
             warning.append("human review is pending; do not auto-resume")
-        if task.get("pr") and not checkpoint:
+        if task.get("phase") == "assigned" and task.get("task_status") == "ready" and task.get("state") in {None, "idle"}:
+            warning.append("task assignment is pending; there is no agent work to resume")
+        if task.get("phase") in {"coding", "test", "code_review", "code_human_review"} and not (checkpoint.get("branch") or task.get("branch")):
+            warning.append("active task has no recorded branch; human confirmation required")
+        if not checkpoint and not (
+            task.get("phase") == "assigned"
+            and task.get("task_status") == "in_progress"
+            and task.get("state") == "busy"
+        ):
             warning.append("no checkpoint for current task")
         if checkpoint.get("workspace") and checkpoint.get("workspace") != str(workspace):
             warning.append("checkpoint workspace differs from current workspace")
@@ -1405,13 +1596,15 @@ def command_resume(args: argparse.Namespace) -> int:
         review = latest_review(checkpoint.get("review"), task.get("review"))
         if isinstance(review, dict) and review.get("head_sha") and task.get("commit") and review["head_sha"] != task["commit"]:
             warning.append("review head differs from current task head; re-review required")
-        candidates.append({
+        candidate = {
             "task_id": task_id,
             "agent": task.get("agent"),
             "phase": task.get("phase"),
             "task_status": task.get("task_status"),
             "state": task.get("state"),
             "branch": checkpoint.get("branch") or task.get("branch"),
+            "purpose_key": checkpoint.get("purpose_key") or task.get("purpose_key"),
+            "repo_dir": checkpoint.get("repo_dir") or task.get("repo_dir"),
             "pr": checkpoint.get("pr") or task.get("pr"),
             "head_sha": checkpoint.get("head_sha") or task.get("commit"),
             "test": checkpoint.get("test") or task.get("test"),
@@ -1422,8 +1615,11 @@ def command_resume(args: argparse.Namespace) -> int:
             "next_action": checkpoint.get("next_action") or task.get("next_action") or task.get("goal"),
             "checkpoint_at": checkpoint.get("checkpoint_at"),
             "warning": warning,
-            "prompt": "同じbranchの未完了作業から続けてください。新しいPRや重複pushは作らないでください。",
-        })
+            "resume_kind": resume_kind,
+        }
+        candidate["auto_resume"] = not warning and candidate.get("agent") not in {None, ""}
+        candidate["prompt"] = resume_prompt(candidate)
+        candidates.append(candidate)
     print(json.dumps({"workspace": str(workspace), "resume_candidates": candidates, "errors": errors}, ensure_ascii=False, indent=2))
     return 0
 
@@ -1495,6 +1691,7 @@ def common_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--review-summary")
     parser.add_argument("--goal")
     parser.add_argument("--branch")
+    parser.add_argument("--purpose-key")
     parser.add_argument("--commit")
     parser.add_argument("--pr", type=int)
     parser.add_argument("--test-status")
@@ -1583,6 +1780,10 @@ def task_create_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--acceptance-criteria", action="append", default=[])
     parser.add_argument("--depends-on", action="append", default=[])
     parser.add_argument("--agent")
+    parser.add_argument("--repo")
+    parser.add_argument("--repo-dir")
+    parser.add_argument("--branch")
+    parser.add_argument("--purpose-key")
     parser.add_argument("--force", action="store_true")
 
 
@@ -1596,6 +1797,16 @@ def revision_create_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--next-action")
     parser.add_argument("--failure-reason", required=True)
     parser.add_argument("--previous-evidence", action="append", default=[])
+
+
+def revision_review_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--workspace", default=".")
+    parser.add_argument("--state-root")
+    parser.add_argument("--task-id", required=True)
+    parser.add_argument("--review-status", choices=sorted(PLAN_REVIEW_STATUSES), required=True)
+    parser.add_argument("--critic-finding", action="append")
+    parser.add_argument("--verifier-finding", action="append")
+    parser.add_argument("--clear-findings", action="store_true")
 
 
 def assignment_parser(parser: argparse.ArgumentParser, *, require_agent: bool = False) -> None:
@@ -1667,7 +1878,7 @@ def command_status(args: argparse.Namespace) -> int:
 
     task_updates = {
         "task_id": task_id, "agent": agent, "repo": args.repo, "repo_dir": args.repo_dir,
-        "phase": args.phase, "state": state, "task_status": task_status, "goal": args.goal,
+        "purpose_key": args.purpose_key, "phase": args.phase, "state": state, "task_status": task_status, "goal": args.goal,
         "pr": args.pr, "branch": args.branch, "commit": args.commit,
         "test": ({"status": args.test_status, "summary": args.test_summary}
                   if args.test_status or args.test_summary else None),
@@ -1796,6 +2007,8 @@ def main(argv: list[str] | None = None) -> int:
     task_create_parser(task_create)
     revision_create = sub.add_parser("revision-create")
     revision_create_parser(revision_create)
+    revision_review = sub.add_parser("revision-review")
+    revision_review_parser(revision_review)
     task_list = sub.add_parser("task-list")
     task_list.add_argument("--workspace", default=".")
     task_list.add_argument("--state-root")
@@ -1867,6 +2080,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_task_create(args)
         if args.command == "revision-create":
             return command_revision_create(args)
+        if args.command == "revision-review":
+            return command_revision_review(args)
         if args.command == "task-list":
             return command_task_list(args)
         if args.command == "assign-ready":

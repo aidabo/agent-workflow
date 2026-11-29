@@ -21,7 +21,7 @@ flowchart TD
   RS --> C
 ```
 
-`checkpoint`はtaskの進行を表す`phase/state/task_status`とは別の復元用metadataである。`resume`は自動で実装を再開せず、人がbranch・PR・未commit変更を確認してからagentへ指示する。
+`checkpoint`はtaskの進行を表す`phase/state/task_status`とは別の復元用metadataである。`resume`は候補とpromptを表示し、`agent`/`start`の新規session起動時は安全条件を満たす候補を該当paneへ自動投入する。branch・PR・未commit変更などに警告があるtaskは人の確認を待つ。
 
 ## task_statusの遷移
 

@@ -1,8 +1,8 @@
 .PHONY: test check migration-check behavior-lock merge-gate-help merge-observe-help
 
 test:
-	for test in tests/test_*.py; do python3 -m unittest "$$test" -v || exit 1; done
-	python3 -m unittest cross-review/test_status.py -v
+	for test in tests/test_*.py; do env -u AGENT_WORKFLOW_STATE_ROOT python3 -m unittest "$$test" -v || exit 1; done
+	env -u AGENT_WORKFLOW_STATE_ROOT python3 -m unittest cross-review/test_status.py -v
 
 check: test
 	bash scripts/check-syntax.sh
