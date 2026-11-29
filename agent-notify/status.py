@@ -250,7 +250,8 @@ def frame(reviews: ReviewStatus) -> str:
     max_unassigned = max(0, min(4, max_orchestrator_rows - 3))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - MIN_REVIEW_ROWS
-    task_rows = max(1, min(8, task_budget))
+    # format_task_lines may append one omission row after the visible task rows.
+    task_rows = max(0, min(8, task_budget - 1))
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=False)
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
