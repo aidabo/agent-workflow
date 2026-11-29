@@ -17,7 +17,7 @@ if [[ -z "$workspace" ]]; then
     probe="$(dirname "$probe")"
   done
 fi
-workspace="${workspace:-$(pwd)}"
+workspace="$(cd "${workspace:-$(pwd)}" && pwd)"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -30,7 +30,7 @@ while [[ $# -gt 0 ]]; do
     --force) force=true; shift ;;
     -h|--help) usage; exit 0 ;;
     --) shift; command=("$@"); break ;;
-    -*) echo "usage: agent-orchestrator-session [--workspace DIR] [--session NAME] [--force] [-- COMMAND...]" >&2; exit 64 ;;
+    -*) usage; exit 64 ;;
     *) command=("$@"); break ;;
   esac
 done
@@ -43,7 +43,10 @@ if [[ -z "$session" ]]; then
 fi
 if tmux has-session -t "=$session" 2>/dev/null; then
   if [[ "$force" != true ]]; then
-    exec tmux attach -t "$session"
+    if [[ -n "${TMUX:-}" ]]; then
+      exec tmux switch-client -t "=$session"
+    fi
+    exec tmux attach -t "=$session"
   fi
   session="${session}-$(date +%Y%m%d%H%M%S)"
 fi
