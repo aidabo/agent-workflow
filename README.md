@@ -163,6 +163,8 @@ bin/agent-workflow status worker-poll --workspace "$PWD" --agent codex --ack
 
 `bin/agent-workflow agent` 起動時は、承認済みplanの未割り当てtaskについて、`agents.yaml`のCLI workerへ`assign-ready`を自動実行します。また、monitorに同じworker一覧を渡すため、MERGED検出後は依存関係を満たす次taskへの自動継続も有効になります。planの承認、task作成、monitor起動は自動化せず、monitorは従来どおり別起動です。
 
+実装agentはtask開始時に`repo`と`branch`をstatusへ記録します。PR番号は必須ではなく、monitorの`advance`が同じbranchのPRを自動でtaskへ紐付けます。
+
 状態を変更せずpaneだけ起動・再接続したい場合は`--no-assign`を、checkpoint promptの自動投入も止める場合は`--no-resume`を指定します。
 
 AI orchestratorのfixture運用例：

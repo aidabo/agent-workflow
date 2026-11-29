@@ -476,8 +476,34 @@ def command_advance(args: argparse.Namespace) -> int:
             continue
         repo = task.get("repo")
         pr = task.get("pr")
-        if not isinstance(repo, str) or not repo or not isinstance(pr, int):
+        if not isinstance(repo, str) or not repo:
             continue
+        if not isinstance(pr, int):
+            branch = task.get("branch")
+            if not isinstance(branch, str) or not branch:
+                warnings.append(f"{task.get('task_id', path.stem)}: PR is not linked and branch is missing")
+                continue
+            try:
+                result = subprocess.run(
+                    ["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
+                     "--json", "number,headRefName", "--limit", "10"],
+                    capture_output=True, text=True, check=False,
+                )
+                matches = json.loads(result.stdout) if result.returncode == 0 else []
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                matches = []
+            matches = [match for match in matches if isinstance(match, dict) and match.get("headRefName") == branch and isinstance(match.get("number"), int)]
+            if len(matches) != 1:
+                warnings.append(f"{task.get('task_id', path.stem)}: PR lookup by branch returned {len(matches)} matches")
+                continue
+            pr = matches[0]["number"]
+            with assignment_lock(root):
+                current = read_object(path, "task")
+                if current.get("pr") is None:
+                    current["pr"] = pr
+                    current["pr_synced_at"] = now()
+                    current["updated_at"] = now()
+                    write_assignment_record(path, current)
         try:
             result = subprocess.run(
                 ["gh", "pr", "view", str(pr), "-R", repo, "--json", "state,mergedAt,mergeCommit"],

@@ -67,6 +67,25 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
             self.assertEqual((task["phase"], task["state"], task["task_status"], task["merge_commit"]), ("done", "done", "done", "abc"))
 
+    def test_advance_links_pr_from_branch_before_marking_merged_task_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                "--repo", "owner/repo", "--branch", "feat/task-1", "--phase", "code_human_review",
+                "--state", "waiting_user", "--task-status", "ready_for_review",
+            ]), 0)
+            list_response = SimpleNamespace(returncode=0, stdout=json.dumps([
+                {"number": 42, "headRefName": "feat/task-1"},
+            ]), stderr="")
+            view_response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
+                "mergeCommit": {"oid": "abc"},
+            }), stderr="")
+            with patch("agent_workflow.status.subprocess.run", side_effect=[list_response, view_response]):
+                self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
+            self.assertEqual((task["pr"], task["phase"], task["merge_commit"]), (42, "done", "abc"))
+
     def test_ambiguous_context_waits_without_blocking_other_purpose(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([
