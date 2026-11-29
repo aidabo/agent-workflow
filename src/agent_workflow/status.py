@@ -641,6 +641,7 @@ def command_worker_poll(args: argparse.Namespace) -> int:
                 current_task.get("agent") != agent
                 or not assignment_matches
                 or current_task.get("task_status") == "done"
+                or current_task.get("phase") != "assigned"
             ):
                 if args.ack:
                     ack_paths.append(path)
