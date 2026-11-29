@@ -29,3 +29,5 @@ bin/agent-workflow orchestrator fanout critic --workspace "$PWD" \
 ```
 
 出力は`orchestrator-findings/critic-findings.json`に0600で保存される。各findingにはprovider、operation、preflightのgit HEADが含まれ、成功時は`result`、失敗時は`error`を持つ。全providerのresultが一致してもstatusは`pending`（自動approve/assignはしない）で、result不一致、provider失敗、実行中のHEAD変更がある場合は`needs_human`になる。
+
+人が内容を確認した後、`bin/agent-workflow status plan-review-import --plan-id <plan> --input orchestrator-findings/critic-findings.json`でplanの`ai_review`へ取り込む。`needs_human`は`changes_requested`として記録され、`pending`も自動approveされない。

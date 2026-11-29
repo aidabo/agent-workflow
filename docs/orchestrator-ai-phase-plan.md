@@ -160,6 +160,7 @@ provider command自体、認証情報、会話全文はstateへ保存しない�
 8. provider-neutral interactive interview session（実装済み: `--interactive`。回答はresultへ渡し、会話全文は保存しない）
 9. 実provider wrapperの標準設定・providerごとのstructured output adapter（実装済み: `bin/agent-provider`、設定例は`docs/provider-wrappers.md`）
 10. provider role routingと複数critic/verifierのfindings集約（実装済み: `orchestrator fanout`。interview/planのprimaryは1つ、review operationだけ複数化）
-11. 依存関係付きtaskの並列assign（実装済み: `assign-ready`。空きworker数まで割り当て、依存未完了taskは待機）
+11. fanout findingsのplan-review接続（実装済み: `plan-review-import`。自動approve/assignはしない）
+12. 依存関係付きtaskの並列assign（実装済み: `assign-ready`。空きworker数まで割り当て、依存未完了taskは待機）
 
 完了条件は、fixture入力から同じplan/task draftが再現でき、secretが保存されず、open questionがある場合にpipeline taskのapprove/assignまで進まないことである。Critic/plannerの反復は上限を持ち、上限到達や未解決findingは`needs_human`で停止する。

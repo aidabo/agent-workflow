@@ -488,9 +488,81 @@ def command_plan_review(args: argparse.Namespace) -> int:
         if args.review_status == "approved" and [*critic_findings, *verifier_findings]:
             raise ValueError("clear findings with --clear-findings before approving the plan")
         plan["ai_review"] = {
+            **previous,
             "status": args.review_status,
             "critic_findings": critic_findings,
             "verifier_findings": verifier_findings,
+            "updated_at": now(),
+        }
+        plan["updated_at"] = now()
+        write_assignment_record(path, plan)
+    print(json.dumps(plan, ensure_ascii=False, indent=2))
+    return 0
+
+
+def command_plan_review_import(args: argparse.Namespace) -> int:
+    plan_id = safe_id(args.plan_id, "plan_id")
+    workspace = Path(args.workspace).expanduser().resolve()
+    input_path = (workspace / args.input).resolve()
+    if workspace not in input_path.parents or any(part.startswith(".") for part in input_path.relative_to(workspace).parts):
+        raise ValueError("input must be a visible workspace-relative file")
+    aggregate = read_object(input_path, "fanout aggregate")
+    if aggregate.get("schema_version") != 1 or aggregate.get("operation") not in {"critic", "verifier"}:
+        raise ValueError("fanout aggregate requires schema_version 1 and critic/verifier operation")
+    findings = aggregate.get("findings")
+    if not isinstance(findings, list) or not findings:
+        raise ValueError("fanout aggregate requires non-empty findings")
+    if aggregate.get("status") not in {"pending", "needs_human"}:
+        raise ValueError("fanout aggregate status must be pending or needs_human")
+    if aggregate.get("provider_count") != len(findings):
+        raise ValueError("fanout aggregate provider_count does not match findings")
+    reject_secret_values(aggregate, "fanout aggregate")
+    review_key = "critic_findings" if aggregate["operation"] == "critic" else "verifier_findings"
+    rendered: list[str] = []
+    for finding in findings:
+        if not isinstance(finding, dict) or not isinstance(finding.get("provider"), str):
+            raise ValueError("fanout finding requires a provider")
+        payload = {
+            "provider": finding["provider"],
+            "operation": finding.get("operation"),
+            "request_head": finding.get("request_head"),
+        }
+        if "result" in finding:
+            payload["result"] = finding["result"]
+        elif "error" in finding:
+            payload["error"] = finding["error"]
+        else:
+            raise ValueError("fanout finding requires result or error")
+        rendered.append(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    workspace_root = state_root(workspace, args.state_root)
+    with assignment_lock(workspace_root):
+        path = plan_path(workspace_root, plan_id)
+        plan = read_object(path, "plan")
+        if plan.get("status") != "draft":
+            raise ValueError("plan-review-import can update draft plans only")
+        raw_prior = plan.get("ai_review")
+        if raw_prior is not None and not isinstance(raw_prior, dict):
+            raise ValueError("plan has malformed ai_review")
+        prior = raw_prior if isinstance(raw_prior, dict) else {}
+        current = prior.get(review_key, [])
+        other_key = "verifier_findings" if review_key == "critic_findings" else "critic_findings"
+        other = prior.get(other_key, [])
+        if not isinstance(current, list) or not all(isinstance(item, str) for item in current):
+            raise ValueError(f"plan has malformed ai_review.{review_key}")
+        if not isinstance(other, list) or not all(isinstance(item, str) for item in other):
+            raise ValueError(f"plan has malformed ai_review.{other_key}")
+        review_status = "changes_requested" if aggregate.get("status") == "needs_human" else "pending"
+        plan["ai_review"] = {
+            **prior,
+            "status": review_status,
+            "critic_findings": rendered if review_key == "critic_findings" else other,
+            "verifier_findings": rendered if review_key == "verifier_findings" else other,
+            "fanout": {
+                "operation": aggregate["operation"],
+                "status": aggregate.get("status"),
+                "head_changed": bool(aggregate.get("head_changed")),
+                "provider_count": aggregate.get("provider_count"),
+            },
             "updated_at": now(),
         }
         plan["updated_at"] = now()
@@ -1484,6 +1556,13 @@ def plan_review_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--clear-findings", action="store_true")
 
 
+def plan_review_import_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--workspace", default=".")
+    parser.add_argument("--state-root")
+    parser.add_argument("--plan-id", required=True)
+    parser.add_argument("--input", required=True)
+
+
 def command_status(args: argparse.Namespace) -> int:
     agent = safe_id(args.agent, "agent")
     task_id = safe_id(args.task_id, "task_id")
@@ -1678,6 +1757,8 @@ def main(argv: list[str] | None = None) -> int:
     assignment_parser(assign, require_agent=True)
     plan_review = sub.add_parser("plan-review")
     plan_review_parser(plan_review)
+    plan_review_import = sub.add_parser("plan-review-import")
+    plan_review_import_parser(plan_review_import)
     unassign = sub.add_parser("unassign")
     assignment_parser(unassign)
     reconcile = sub.add_parser("reconcile")
@@ -1733,6 +1814,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_assign(args)
         if args.command == "plan-review":
             return command_plan_review(args)
+        if args.command == "plan-review-import":
+            return command_plan_review_import(args)
         if args.command == "unassign":
             return command_unassign(args)
         if args.command == "reconcile":
