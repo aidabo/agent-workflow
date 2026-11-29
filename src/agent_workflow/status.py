@@ -464,15 +464,28 @@ def command_worker_poll(args: argparse.Namespace) -> int:
     root = state_root(workspace, args.state_root)
     directory = root / "notifications" / agent
     events = []
-    for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
-        try:
-            event = read_object(path, "notification")
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            continue
-        events.append(event)
-        if args.ack:
-            path.unlink(missing_ok=True)
-    print(json.dumps({"agent": agent, "events": events}, ensure_ascii=False, indent=2))
+    warnings = []
+    with assignment_lock(root):
+        for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
+            try:
+                event = read_object(path, "notification")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                warnings.append(f"{path.name}: {exc}")
+                continue
+            task_id = event.get("task_id")
+            current_task = read_json(path_for(root, "tasks", task_id)) if isinstance(task_id, str) else {}
+            if (
+                current_task.get("agent") != agent
+                or current_task.get("assigned_at") != event.get("assigned_at")
+                or current_task.get("task_status") == "done"
+            ):
+                if args.ack:
+                    path.unlink(missing_ok=True)
+                continue
+            events.append(event)
+            if args.ack:
+                path.unlink(missing_ok=True)
+    print(json.dumps({"agent": agent, "events": events, "warnings": warnings}, ensure_ascii=False, indent=2))
     return 0
 
 
