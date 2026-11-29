@@ -17,6 +17,7 @@ commands:
   start-orchestrator
               start the dedicated orchestrator tmux session
   status      read or update task status metadata
+  config      show the resolved workflow.yaml configuration
   orchestrator run
               run a configured provider with preflight context
   orchestrator fanout
@@ -72,6 +73,7 @@ case "$command_name" in
   start-orchestrator) exec "$root/bin/agent-orchestrator-session" "$@" ;;
   monitor) exec "$root/bin/agent-monitor" "$@" ;;
   status) exec "$root/bin/agent-status" "$@" ;;
+  config) exec "$root/bin/agent-workflow-config" "$@" ;;
   orchestrator)
     if [[ "${1:-}" == "fanout" ]]; then
       shift

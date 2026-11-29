@@ -1,0 +1,21 @@
+version: 1
+workspace: .
+state_root: .agent-workflow/state
+
+worker_session: my-agents
+monitor_session: my-agent-workflow-monitor
+orchestrator_session: my-agent-workflow-orchestrator
+
+auto_advance: true
+auto_assign: true
+auto_resume: true
+auto_notify_assignments: true
+assignment_send_delay: 0.3
+
+# none: do not create follow-up work
+# blocking: continue only unresolved blocking findings
+# all: include non-blocking review suggestions as follow-up work
+review_followup_mode: none
+continue_after_review: false
+continue_base: reviewed_head
+delete_remote_branch: false

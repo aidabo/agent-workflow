@@ -113,21 +113,42 @@ reviewers=("${others[@]}")
 [[ ${#reviewers[@]} -gt 0 ]] || { log "PR #$pr ($repo_name): no reviewer other than the author ($author) — not reviewed"; exit 0; }
 log "PR #$pr ($repo_name) head=$short author=$author reviewers=${reviewers[*]}"
 
-pending=()
+pending=(); label_reviewers=()
 for r in "${reviewers[@]}"; do
+  # 起動スクリプトが無い deepseek を pending に入れると、毎回テストだけ走って失敗する。
+  # 設定漏れは install.sh が警告するので、ここではログに残して外す。
+  if [[ "$r" == deepseek && ( -z "${DEEPSEEK_LAUNCHER:-}" || ! -f "$DEEPSEEK_LAUNCHER" ) ]]; then
+    [[ -f "$REPORT_DIR/$repo_name-pr$pr-$short-$r.md" ]] && label_reviewers+=("$r")
+    log "skip deepseek: launcher not found (PATH or DEEPSEEK_LAUNCHER) — run cross-review/install.sh"
+    continue
+  fi
+  label_reviewers+=("$r")
   if [[ "$force" == 0 && -f "$STATE_DIR/$repo_name-$pr-$short-$r.done" ]]; then
     log "skip $r: already reviewed $short"
     continue
   fi
-  # 起動スクリプトが無い deepseek を pending に入れると、毎回テストだけ走って失敗する。
-  # 設定漏れは install.sh が警告するので、ここではログに残して外す。
-  if [[ "$r" == deepseek && ( -z "${DEEPSEEK_LAUNCHER:-}" || ! -f "$DEEPSEEK_LAUNCHER" ) ]]; then
-    log "skip deepseek: launcher not found (PATH or DEEPSEEK_LAUNCHER) — run cross-review/install.sh"
-    continue
-  fi
   pending+=("$r")
 done
-[[ ${#pending[@]} -gt 0 ]] || { log "nothing to do"; exit 0; }
+
+sync_review_label() {
+  [[ "${SYNC_GITHUB_LABELS:-1}" == 1 ]] || return 0
+  local state="${1:-}"
+  local -a command=(python3 "$here/sync_labels.py" --repo "$gh_repo" --pr "$pr" --repo-name "$repo_name" \
+    --head "$short" --report-dir "$REPORT_DIR" --state-dir "$STATE_DIR")
+  for reviewer in "${label_reviewers[@]}"; do command+=(--reviewer "$reviewer"); done
+  [[ -z "$state" ]] || command+=(--state "$state")
+  "${command[@]}" >/dev/null 2>&1 || log "warning: failed to sync workflow review label"
+}
+
+if [[ "$force" == 1 ]]; then
+  rm -f "$STATE_DIR/$repo_name-$pr.limit"
+fi
+
+if [[ ${#pending[@]} -eq 0 ]]; then
+  sync_review_label
+  log "nothing to do"
+  exit 0
+fi
 
 # ── 回数の上限 ─────────────────────────────────────────────
 # この PR でレビュー済みの head（今回の head を除く）が MAX_ROUNDS 以上なら、もう自動ではレビューしない。
@@ -155,8 +176,10 @@ if [[ "$force" == 0 && ${#reviewed_heads[@]} -ge "$MAX_ROUNDS" ]]; then
       echo "$notice" > "$INBOX_DIR/$author/$repo_name-pr$pr-$short-limit.txt"
     fi
   fi
+  sync_review_label needs-you
   exit 0
 fi
+sync_review_label review-pending
 prev_short="${reviewed_heads[0]:-}"     # 一番新しくレビューした head（再レビューの起点）
 
 max_parallel="${MAX_PARALLEL_REVIEWS:-4}"
@@ -426,6 +449,8 @@ for i in "${!pids[@]}"; do
     log "FAILED: $r (partial output kept at $out.tmp)"
   fi
 done
+
+sync_review_label
 
 # 作者が手すきなら 1 行で知らせる（作業中なら次の watch 巡回で）
 "$here/notify.sh" || true
