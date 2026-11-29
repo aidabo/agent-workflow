@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import re
+import subprocess
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -356,6 +357,74 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             write_assignment_record(path_for(root, "agents", agent), record)
             assigned.append({"task_id": task["task_id"], "agent": agent})
     print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def command_advance(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    advanced = []
+    warnings = []
+    for path in sorted((root / "tasks").glob("*.json")):
+        try:
+            task = read_object(path, "task")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            warnings.append(f"{path.name}: {exc}")
+            continue
+        if task.get("phase") not in {"code_human_review", "code_review"} and task.get("task_status") != "ready_for_review":
+            continue
+        repo = task.get("repo")
+        pr = task.get("pr")
+        if not isinstance(repo, str) or not repo or not isinstance(pr, int):
+            continue
+        try:
+            result = subprocess.run(
+                ["gh", "pr", "view", str(pr), "-R", repo, "--json", "state,mergedAt,mergeCommit"],
+                capture_output=True, text=True, check=False,
+            )
+            if result.returncode != 0:
+                warnings.append(f"{task.get('task_id', path.stem)}: GitHub PR lookup failed")
+                continue
+            pr_data = json.loads(result.stdout)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            warnings.append(f"{task.get('task_id', path.stem)}: invalid GitHub PR response")
+            continue
+        if pr_data.get("state") != "MERGED" or not pr_data.get("mergedAt"):
+            continue
+        task_id = task.get("task_id", path.stem)
+        agent = task.get("agent")
+        with assignment_lock(root):
+            current = read_object(path, "task")
+            if current.get("phase") not in {"code_human_review", "code_review"} and current.get("task_status") != "ready_for_review":
+                continue
+            current.update({
+                "phase": "done", "state": "done", "task_status": "done",
+                "merged_at": pr_data.get("mergedAt"),
+                "merge_commit": (pr_data.get("mergeCommit") or {}).get("oid"),
+                "updated_at": now(),
+            })
+            write_assignment_record(path, current)
+            if isinstance(agent, str):
+                agent_path = path_for(root, "agents", agent)
+                record = read_json(agent_path)
+                if isinstance(record, dict):
+                    ids = [value for value in active_ids(record) if value != task_id]
+                    record["active_task_ids"] = ids
+                    current_id = current_task_for(record, ids)
+                    if current_id is None:
+                        record.pop("current_task_id", None)
+                    else:
+                        record["current_task_id"] = current_id
+                    record["updated_at"] = now()
+                    write_assignment_record(agent_path, record)
+            advanced.append({"task_id": task_id, "pr": pr, "agent": agent})
+    assigned = False
+    if args.assign_agent and advanced:
+        command_assign_ready(argparse.Namespace(
+            workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
+        ))
+        assigned = True
+    print(json.dumps({"advanced": advanced, "assigned": assigned, "warnings": warnings}, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -1564,6 +1633,10 @@ def main(argv: list[str] | None = None) -> int:
     assign_ready.add_argument("--state-root")
     assign_ready.add_argument("--plan-id")
     assign_ready.add_argument("--agent", action="append", required=True)
+    advance = sub.add_parser("advance")
+    advance.add_argument("--workspace", default=".")
+    advance.add_argument("--state-root")
+    advance.add_argument("--assign-agent", action="append", default=[])
     plan_approve = sub.add_parser("plan-approve")
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")
@@ -1619,6 +1692,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_task_list(args)
         if args.command == "assign-ready":
             return command_assign_ready(args)
+        if args.command == "advance":
+            return command_advance(args)
         if args.command == "plan-approve":
             return command_plan_approve(args)
         if args.command == "assign":

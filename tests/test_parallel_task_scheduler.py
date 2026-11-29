@@ -1,6 +1,8 @@
 import json
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 import sys
 
@@ -35,3 +37,19 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             self.assertEqual({task_a["agent"], task_b["agent"]}, {"codex", "claude"})
             self.assertIsNone(task_c["agent"])
             self.assertEqual(task_c["task_status"], "ready")
+
+    def test_advance_marks_merged_pr_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                "--repo", "owner/repo", "--pr", "42", "--phase", "code_human_review",
+                "--state", "waiting_user", "--task-status", "ready_for_review",
+            ]), 0)
+            response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
+                "mergeCommit": {"oid": "abc"},
+            }), stderr="")
+            with patch("agent_workflow.status.subprocess.run", return_value=response):
+                self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
+            self.assertEqual((task["phase"], task["state"], task["task_status"], task["merge_commit"]), ("done", "done", "done", "abc"))

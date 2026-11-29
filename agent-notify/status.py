@@ -37,6 +37,7 @@ from agent_workflow.monitor_data import agent_current_tasks, display_width, form
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
+WORKFLOW_STATUS = HERE.parent / "bin" / "agent-status"
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
 RED, GREEN, YELLOW, CYAN = "\033[31m", "\033[32m", "\033[33m", "\033[36m"
@@ -266,7 +267,26 @@ def main() -> int:
     ap.add_argument("--once", action="store_true", help="print once and exit")
     args = ap.parse_args()
 
+    workflow_workspace = os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())
+    workflow_state_root = os.environ.get("AGENT_WORKFLOW_STATE_ROOT", "")
+    auto_advance = os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
+    auto_agents = [value.strip() for value in os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
+
+    def advance_merged_tasks() -> None:
+        if not auto_advance:
+            return
+        command = [str(WORKFLOW_STATUS), "advance", "--workspace", workflow_workspace]
+        if workflow_state_root:
+            command.extend(("--state-root", workflow_state_root))
+        for agent in auto_agents:
+            command.extend(("--assign-agent", agent))
+        try:
+            subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
     if args.once:
+        advance_merged_tasks()
         reviews = ReviewStatus(interval=1e9)
         deadline = time.time() + 30
         while not reviews.updated and reviews.lines and time.time() < deadline:
@@ -282,7 +302,11 @@ def main() -> int:
             tty.setcbreak(fd)
         # alternate screen + overwrite in place: clearing with ESC[2J would push every frame into tmux scrollback
         sys.stdout.write("\033[?1049h\033[?25l")
+        last_advance = 0.0
         while True:
+            if time.time() - last_advance >= args.review_interval:
+                advance_merged_tasks()
+                last_advance = time.time()
             body = "\n".join(line + "\033[K" for line in frame(reviews).split("\n"))
             sys.stdout.write("\033[H" + body + "\033[J")
             sys.stdout.flush()
