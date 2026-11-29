@@ -74,6 +74,8 @@ Orchestratorセクションの「未割当」は`pipeline_managed=true`かつage
 | `execution-context=ambiguous` | 使用するrepo/worktreeをtaskへ明示する |
 | `空きagent待ち` | agentが空けば自動assignされる |
 
+`割当済みtaskなし（未割当 N件）`は実行担当がまだ決まっていない状態を示す。`… 他 N task`は端末高さに収めるためtask詳細を省略している表示であり、task state自体は削除されていない。
+
 ## 表示すべき状態
 
 | 表示 | 意味 |

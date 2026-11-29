@@ -239,6 +239,7 @@ def task_summary(record: dict, limit: int = 48) -> str:
 
 def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list[dict] | None = None,
                       include_unassigned: bool = True) -> list[str]:
+    """Format task rows; max_rows limits visible task records and may be zero."""
     records = records if records is not None else task_records(root)
     if not records:
         return ["  現在の作業task未登録（stateなし）"]
@@ -250,7 +251,10 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
             if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")
         ]
     completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
-    visible = (active + completed)[:max_rows]
+    displayable = active + completed
+    if max_rows <= 0 and displayable:
+        return [f"  … 他 {len(displayable)} task"]
+    visible = displayable[:max_rows]
     lines = []
     for record in visible:
         test = record.get("test") or {}
@@ -304,7 +308,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         if unassigned_count and not include_unassigned:
             return [f"  割当済みtaskなし（未割当 {unassigned_count}件）"]
         return [f"  現在の作業task未登録（agentの割当待ち {len(pending)}件）" if pending else "  現在の作業task未登録"]
-    omitted = len(active) + len(completed) - len(visible)
+    omitted = len(displayable) - len(visible)
     if omitted:
         lines.append(f"  … 他 {omitted} task")
     return lines

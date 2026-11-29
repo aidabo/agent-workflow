@@ -62,6 +62,13 @@ class MonitorDataTests(unittest.TestCase):
         }]
         self.assertIn("割当済みtaskなし（未割当 1件）", format_task_lines(records=records, include_unassigned=False)[0])
 
+    def test_zero_visible_rows_reports_hidden_assigned_tasks(self):
+        records = [{
+            "task_id": "active", "agent": "codex", "phase": "coding", "state": "busy",
+            "task_status": "in_progress", "pipeline_managed": True,
+        }]
+        self.assertEqual(format_task_lines(records=records, include_unassigned=False, max_rows=0), ["  … 他 1 task"])
+
     def test_assigned_section_keeps_corrupt_and_legacy_unassigned_rows(self):
         records = [
             {"task_id": "bad", "state": "unknown", "error": True},

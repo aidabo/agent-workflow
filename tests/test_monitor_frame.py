@@ -77,6 +77,7 @@ class MonitorFrameTests(unittest.TestCase):
                          patch.object(STATUS, "agent_lines", return_value=["agent"]):
                         lines = STATUS.frame(_Reviews()).splitlines()
                     self.assertLessEqual(len(lines), height)
+                    self.assertNotIn("割当済みtaskなし", "\n".join(lines))
             finally:
                 if previous is None:
                     os.environ.pop("AGENT_WORKFLOW_STATE_ROOT", None)
