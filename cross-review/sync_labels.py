@@ -86,12 +86,13 @@ def main() -> int:
     )
     cache_kind = "followup" if state == "followup-active" else "review"
     cache = Path(args.state_dir) / f"{args.repo_name}-{args.pr}.workflow-{cache_kind}-label"
-    if cache.is_file() and cache.read_text(encoding="utf-8").strip() == state:
+    cache_value = f"{args.head} {state}"
+    if cache.is_file() and cache.read_text(encoding="utf-8").strip() == cache_value:
         print(state)
         return 0
     sync_labels(args.repo, args.pr, state)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(state + "\n", encoding="utf-8")
+    cache.write_text(cache_value + "\n", encoding="utf-8")
     print(state)
     return 0
 

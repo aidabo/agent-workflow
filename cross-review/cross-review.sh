@@ -113,14 +113,16 @@ reviewers=("${others[@]}")
 [[ ${#reviewers[@]} -gt 0 ]] || { log "PR #$pr ($repo_name): no reviewer other than the author ($author) — not reviewed"; exit 0; }
 log "PR #$pr ($repo_name) head=$short author=$author reviewers=${reviewers[*]}"
 
-pending=()
+pending=(); label_reviewers=()
 for r in "${reviewers[@]}"; do
   # 起動スクリプトが無い deepseek を pending に入れると、毎回テストだけ走って失敗する。
   # 設定漏れは install.sh が警告するので、ここではログに残して外す。
   if [[ "$r" == deepseek && ( -z "${DEEPSEEK_LAUNCHER:-}" || ! -f "$DEEPSEEK_LAUNCHER" ) ]]; then
+    [[ -f "$REPORT_DIR/$repo_name-pr$pr-$short-$r.md" ]] && label_reviewers+=("$r")
     log "skip deepseek: launcher not found (PATH or DEEPSEEK_LAUNCHER) — run cross-review/install.sh"
     continue
   fi
+  label_reviewers+=("$r")
   if [[ "$force" == 0 && -f "$STATE_DIR/$repo_name-$pr-$short-$r.done" ]]; then
     log "skip $r: already reviewed $short"
     continue
@@ -133,7 +135,7 @@ sync_review_label() {
   local state="${1:-}"
   local -a command=(python3 "$here/sync_labels.py" --repo "$gh_repo" --pr "$pr" --repo-name "$repo_name" \
     --head "$short" --report-dir "$REPORT_DIR" --state-dir "$STATE_DIR")
-  for reviewer in "${reviewers[@]}"; do command+=(--reviewer "$reviewer"); done
+  for reviewer in "${label_reviewers[@]}"; do command+=(--reviewer "$reviewer"); done
   [[ -z "$state" ]] || command+=(--state "$state")
   "${command[@]}" >/dev/null 2>&1 || log "warning: failed to sync workflow review label"
 }

@@ -45,6 +45,22 @@ class ReviewLabelTests(unittest.TestCase):
             (root / "reports/repo-pr1-abcd-claude.md").write_text(report("APPROVE", tests="- exit=1: make test"))
             self.assertEqual(classify_review_label(root / "reports", root / "state", "repo", 1, "abcd", ["claude"]), "changes-requested")
 
+    def test_secret_finding_overrides_approve(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "reports").mkdir()
+            (root / "state").mkdir()
+            (root / "reports/repo-pr1-abcd-claude.md").write_text(report("APPROVE", secrets="2 found"))
+            self.assertEqual(classify_review_label(root / "reports", root / "state", "repo", 1, "abcd", ["claude"]), "changes-requested")
+
+    def test_comment_verdict_maps_to_reviewed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "reports").mkdir()
+            (root / "state").mkdir()
+            (root / "reports/repo-pr1-abcd-claude.md").write_text(report("COMMENT"))
+            self.assertEqual(classify_review_label(root / "reports", root / "state", "repo", 1, "abcd", ["claude"]), "reviewed")
+
     def test_successful_command_name_containing_error_is_not_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
