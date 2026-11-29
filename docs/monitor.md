@@ -51,6 +51,31 @@ agent行には、同じagentのpaneが1つで、`state/agents/<agent>.json`の`c
 取得失敗は`unknown`と表示し、推測で`done`にしない。GitHub APIが遅くてもpane stateの更新を
 止めない。
 
+## Orchestrator状態表示
+
+monitorはlocal workflow stateから次を別セクションで表示する。
+
+- requirementの`needs_clarification` / `clarified`件数
+- planの`draft` / `approved`等の件数
+- taskの未割当、割当済み・実行中、完了件数
+- 未割当taskのsummaryと待機理由
+
+Orchestratorセクションの「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードとpipeline管理外のlegacy taskは従来のtaskセクションへ残す。
+
+未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。判定は同じlocal state snapshotに基づく。未割当taskはOrchestratorセクション、割当済み・実行中・完了taskはtaskセクションに表示し、同じpipeline taskを重複表示しない。
+
+| 表示 | 対応 |
+|---|---|
+| `状態=<state>/<task_status>` | task状態を修復または人判断へ戻す |
+| `plan=missing` / `plan=<status>` | plan作成・review・approveを完了する |
+| `revision-review=...-invalid` | revision review JSONを修復する |
+| `revision-review=...-unresolved` | findingを解消して再reviewする |
+| `依存待ち=<task-id>` | 依存taskの完了を待つ |
+| `execution-context=ambiguous` | 使用するrepo/worktreeをtaskへ明示する |
+| `空きagent待ち` | agentが空けば自動assignされる |
+
+`割当済みtaskなし（未割当 N件）`は実行担当がまだ決まっていない状態を示す。`… 他 N task`は端末高さに収めるためtask詳細を省略している表示であり、task state自体は削除されていない。
+
 ## 表示すべき状態
 
 | 表示 | 意味 |

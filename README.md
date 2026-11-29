@@ -84,6 +84,8 @@ bin/agent-workflow monitor
 | `branch-cleanup` | 完了した目的系列のbranch/worktree cleanup候補をdry-run確認・整理 |
 | `resume` | 未完了taskとresume promptを表示 |
 
+monitorはrequirement/planの状態、未割当taskと待機理由、割当済み・実行中・完了taskを分けて表示する。
+
 application repositoryのpackage.jsonから呼ぶ場合は、次のようにします。
 
 ```json
