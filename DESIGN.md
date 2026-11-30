@@ -28,14 +28,14 @@
 
 ## Design principles
 - Stable sections: remote refresh must not blank local state
-- Scan by columns: repeated task fields use aligned `|`-separated columns
+- Scan by columns: repeated task fields use aligned whitespace-separated columns
 - Action last: the final task column begins with `次=` and contains PR/test/review evidence
 - Tradeoffs: truncate detail before hiding task existence
 
 ## Visual language
 - Color: existing ANSI semantic colors; text labels remain mandatory
 - Typography: terminal monospace
-- Spacing/layout rhythm: one row per entity, two-space section indent, ` | ` separators
+- Spacing/layout rhythm: one row per entity, two-space section indent and two spaces between aligned columns
 - Shape/radius/elevation: not applicable
 - Motion: in-place refresh only; no scrolling animation
 - Imagery/iconography: existing state glyphs only

@@ -217,7 +217,10 @@ class MonitorDataTests(unittest.TestCase):
                   "test": {"status": "passed"}, "review": {"status": "approved"}}
         with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((180, 24))):
             line = format_task_lines(records=[record])[0]
-        self.assertEqual(line.count(" | "), 5)
+        self.assertNotIn("|", line)
+        self.assertIn("codex", line)
+        self.assertIn("coding", line)
+        self.assertIn("task-1", line)
         self.assertIn("次=run tests PR=#72 test=passed review=approved", line)
         self.assertLessEqual(display_width(line), 180)
 

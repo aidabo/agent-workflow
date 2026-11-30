@@ -291,7 +291,8 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         return display_width(" ".join(parts))
 
     detail_reserve = min(48, max([3, *(detail_width(record, info) for record, info in zip(visible, checkpoint_infos))]))
-    available = max(0, width - 17 - detail_reserve)
+    # Two leading spaces plus five two-space gaps between the six columns.
+    available = max(0, width - 12 - detail_reserve)
     caps = (12, 16, 32, 12, 30)
     task_width = max(8, min(32, max((display_width(short_text(record.get("task_id", "?"), 32)) for record in visible), default=8)))
     minimums = (6, 6, task_width, 5, 8)
@@ -341,7 +342,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
             line += extra
             lines.append(truncate_display(line, width))
             continue
-        line = "  " + " | ".join((
+        line = "  " + "  ".join((
             cell(record.get("agent") or "?", 0),
             cell(record.get("phase") or "?", 1),
             cell(task_id, 2),
