@@ -258,42 +258,61 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
     lines = []
     width = max(1, shutil.get_terminal_size((120, 24)).columns)
     # Keep the action column last. Fixed columns shrink together on narrow panes.
-    detail_reserve = min(48, max(12, width - 74))
+    def checkpoint_warning(record: dict) -> str:
+        task_id = record.get("task_id")
+        if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+            return ""
+        try:
+            if ((root or state_root()) / "checkpoints" / f"{task_id}.json").stat().st_size > 512 * 1024:
+                return " checkpoint=large!"
+        except OSError:
+            pass
+        return ""
+
+    checkpoint_infos = [checkpoint_warning(record) for record in visible]
+
+    def detail_width(record: dict, checkpoint_info: str) -> int:
+        action = short_text(record.get("next_action"), 48) or "-"
+        parts = [f"次={truncate_display(action, 12) if checkpoint_info else action}{checkpoint_info}"]
+        if record.get("pr"):
+            parts.append(f"PR=#{record['pr']}")
+        test = record.get("test")
+        if isinstance(test, dict) and test.get("status"):
+            parts.append(f"test={short_text(test['status'], 24)}")
+        review = record.get("review")
+        if isinstance(review, dict) and review.get("status"):
+            parts.append(f"review={short_text(review['status'], 20)}")
+        if record.get("error"):
+            parts.append("ERROR")
+        if record.get("superseded_by"):
+            parts.append(f"superseded→{short_text(record['superseded_by'], 24)}")
+        elif record.get("revision"):
+            parts.append(f"revision={short_text(record['revision'], 8)}")
+        return display_width(" ".join(parts))
+
+    detail_reserve = min(48, max([3, *(detail_width(record, info) for record, info in zip(visible, checkpoint_infos))]))
     available = max(0, width - 17 - detail_reserve)
     caps = (12, 16, 32, 12, 30)
     minimums = (6, 6, 32, 5, 8)
     column_widths = list(minimums)
-    while sum(column_widths) < available and any(a < b for a, b in zip(column_widths, caps)):
-        for index in (4, 2, 1, 0, 3):
-            if sum(column_widths) >= available:
-                break
-            if column_widths[index] < caps[index]:
-                column_widths[index] += 1
+    for index in (4, 2, 1, 0, 3):
+        while sum(column_widths) < available and column_widths[index] < caps[index]:
+            column_widths[index] += 1
 
     def cell(value: object, index: int) -> str:
         value = truncate_display(short_text(value, 128), column_widths[index])
         return value + " " * (column_widths[index] - display_width(value))
 
-    for record in visible:
+    for record, checkpoint_info in zip(visible, checkpoint_infos):
         test = record.get("test") or {}
         test_status = short_text((test.get("status") or "") if isinstance(test, dict) else "", 24)
         pr = f"#{record['pr']}" if record.get("pr") else "-"
-        raw_task_id = record.get("task_id", "?")
-        task_id = short_text(raw_task_id, 32)
-        checkpoint = (root or state_root()) / "checkpoints" / f"{raw_task_id}.json"
-        checkpoint_info = ""
-        try:
-            if not isinstance(raw_task_id, str) or not SAFE_ID.fullmatch(raw_task_id):
-                raise OSError("invalid task id")
-            stat = checkpoint.stat()
-            size = stat.st_size
-            if size > 512 * 1024:
-                checkpoint_info = " checkpoint=large!"
-        except OSError:
-            pass
+        task_id = short_text(record.get("task_id", "?"), 32)
         goal = task_summary(record)
         next_action = short_text(record.get("next_action"), 48)
-        detail = f"次={next_action or '-'}"
+        detail = f"次={truncate_display(next_action or '-', 12) if checkpoint_info else next_action or '-'}"
+        if checkpoint_info:
+            detail += checkpoint_info
         if pr != "-":
             detail += f" PR={pr}"
         if test_status:
@@ -307,8 +326,6 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
             detail += f" superseded→{short_text(record.get('superseded_by'), 24)}"
         elif record.get("revision"):
             detail += f" revision={short_text(record.get('revision'), 8)}"
-        if checkpoint_info:
-            detail += checkpoint_info
         if width < 100:
             line = (f"  {short_text(record.get('agent', '?'), 20)} "
                     f"[{short_text(record.get('phase', '?'), 24)}] {task_id} "
@@ -317,9 +334,8 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
                 line += f" 内容={goal}"
             if next_action and next_action != goal:
                 line += f" 次={next_action}"
-            extra = detail[len(f"次={next_action or '-'}"):]
-            if checkpoint_info:
-                extra = extra.removesuffix(checkpoint_info)
+            detail_without_checkpoint = detail.replace(checkpoint_info, "") if checkpoint_info else detail
+            extra = detail_without_checkpoint[len(f"次={truncate_display(next_action or '-', 12) if checkpoint_info else next_action or '-'}"):]
             line += extra
             lines.append(truncate_display(line, width))
             continue
