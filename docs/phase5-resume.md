@@ -70,6 +70,10 @@ bin/agent-workflow resume --workspace "$PWD"
 `review.head_sha`はレビュー対象のhead、top-level `head_sha`は現在のtask headであり、異なる場合は再レビューが必要である。
 taskのcommitを記録する`status begin/update/test/end --commit`には、`git rev-parse HEAD`で得た完全SHAを渡す。短縮SHAを混ぜると同一commitでも不一致warningになる。
 
+monitorの`advance`がPRのMERGEDを検出してtaskをdoneへ進める場合は、同じ処理でfinal checkpointも保存する。
+final checkpointは`phase/state/task_status=done`、merge時刻、merge commitを記録し、再開不要であることを明示する。
+checkpoint保存に失敗してもmerge済みtaskを未完了へ戻さず、`advance`のwarningへ理由を出す。
+
 `resume`は次を出力する。
 
 - staleまたは未完了task一覧

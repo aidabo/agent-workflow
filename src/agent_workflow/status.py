@@ -576,6 +576,17 @@ def command_advance(args: argparse.Namespace) -> int:
             })
             write_assignment_record(path, current)
             if isinstance(agent, str):
+                try:
+                    save_checkpoint(
+                        path_for(root, "checkpoints", task_id), current,
+                        task_id=task_id, agent=agent, workspace=workspace,
+                        next_action="task completed after PR merge",
+                        resume_note=f"PR #{pr} merged; this task does not need to be resumed",
+                        allow_done=True,
+                    )
+                except (OSError, ValueError) as exc:
+                    warnings.append(f"{task_id}: final checkpoint failed: {exc}")
+            if isinstance(agent, str):
                 agent_path = path_for(root, "agents", agent)
                 record = read_json(agent_path)
                 if isinstance(record, dict):
@@ -1593,7 +1604,7 @@ def build_checkpoint(task: dict[str, Any], *, task_id: str, agent: str, workspac
         if ref_path.is_absolute() or ".." in ref_path.parts:
             raise ValueError("references must be workspace-relative paths")
     previous = previous if isinstance(previous, dict) else {}
-    return {
+    checkpoint = {
         "schema_version": 1,
         "task_id": task_id,
         "agent": agent,
@@ -1615,6 +1626,11 @@ def build_checkpoint(task: dict[str, Any], *, task_id: str, agent: str, workspac
         "resume_note": resume_note or task.get("resume_note") or previous.get("resume_note"),
         "references": references,
     }
+    if task.get("merged_at"):
+        checkpoint["merged_at"] = task.get("merged_at")
+    if task.get("merge_commit"):
+        checkpoint["merge_commit"] = task.get("merge_commit")
+    return checkpoint
 
 
 def command_checkpoint(args: argparse.Namespace) -> int:
