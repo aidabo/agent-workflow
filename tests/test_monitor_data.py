@@ -224,6 +224,16 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("次=run tests PR=#72 test=passed review=approved", line)
         self.assertLessEqual(display_width(line), 180)
 
+    def test_wide_task_columns_align_across_different_labels(self):
+        records = [
+            {"task_id": "task-one", "agent": "codex", "phase": "coding", "state": "busy"},
+            {"task_id": "task-two", "agent": "deepseek", "phase": "code_review", "state": "busy"},
+        ]
+        with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((180, 24))):
+            first, second = format_task_lines(records=records)
+        self.assertEqual(first.index("task-one"), second.index("task-two"))
+        self.assertNotIn("|", first + second)
+
     def test_task_id_does_not_shrink_at_column_boundary(self):
         task_id = "task-" + "x" * 22
         record = {"task_id": task_id, "agent": "codex", "phase": "coding", "state": "busy"}
