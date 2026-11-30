@@ -68,6 +68,32 @@ class CheckpointFinalizeTests(unittest.TestCase):
             self.assertEqual((task["state"], task["task_status"]), ("done", "done"))
             self.assertIn("final checkpoint failed: disk full", json.loads(output.getvalue())["warnings"][0])
 
+    def test_advance_reports_missing_agent_without_reverting_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                    "--repo", "owner/repo", "--pr", "42", "--phase", "code_human_review",
+                    "--state", "waiting_user", "--task-status", "ready_for_review",
+                ]), 0)
+            task_path = Path(tmp) / ".agent-workflow/state/tasks/task-1.json"
+            task = json.loads(task_path.read_text())
+            task["agent"] = None
+            task_path.write_text(json.dumps(task))
+            response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "MERGED", "mergedAt": "2026-11-30T05:16:41Z",
+                "mergeCommit": {"oid": "abc123"},
+            }), stderr="")
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=response), \
+                    contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+
+            task = json.loads(task_path.read_text())
+            self.assertEqual((task["state"], task["task_status"]), ("done", "done"))
+            self.assertIn("final checkpoint skipped: task has no assigned agent",
+                          json.loads(output.getvalue())["warnings"][0])
+
 
 if __name__ == "__main__":
     unittest.main()

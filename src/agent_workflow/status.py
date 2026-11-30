@@ -563,7 +563,6 @@ def command_advance(args: argparse.Namespace) -> int:
         if pr_data.get("state") != "MERGED" or not pr_data.get("mergedAt"):
             continue
         task_id = task.get("task_id", path.stem)
-        agent = task.get("agent")
         with assignment_lock(root):
             current = read_object(path, "task")
             if current.get("phase") not in {"code_human_review", "code_review"} and current.get("task_status") != "ready_for_review":
@@ -575,19 +574,22 @@ def command_advance(args: argparse.Namespace) -> int:
                 "updated_at": now(),
             })
             write_assignment_record(path, current)
-            if isinstance(agent, str):
+            final_agent = current.get("agent")
+            if isinstance(final_agent, str):
                 try:
                     save_checkpoint(
                         path_for(root, "checkpoints", task_id), current,
-                        task_id=task_id, agent=agent, workspace=workspace,
+                        task_id=task_id, agent=final_agent, workspace=workspace,
                         next_action="task completed after PR merge",
                         resume_note=f"PR #{pr} merged; this task does not need to be resumed",
                         allow_done=True,
                     )
                 except (OSError, ValueError) as exc:
                     warnings.append(f"{task_id}: final checkpoint failed: {exc}")
-            if isinstance(agent, str):
-                agent_path = path_for(root, "agents", agent)
+            else:
+                warnings.append(f"{task_id}: final checkpoint skipped: task has no assigned agent")
+            if isinstance(final_agent, str):
+                agent_path = path_for(root, "agents", final_agent)
                 record = read_json(agent_path)
                 if isinstance(record, dict):
                     ids = [value for value in active_ids(record) if value != task_id]
@@ -599,7 +601,7 @@ def command_advance(args: argparse.Namespace) -> int:
                         record["current_task_id"] = current_id
                     record["updated_at"] = now()
                     write_assignment_record(agent_path, record)
-            advanced.append({"task_id": task_id, "pr": pr, "agent": agent})
+            advanced.append({"task_id": task_id, "pr": pr, "agent": final_agent})
     assigned = False
     assignments = []
     if args.assign_agent and advanced:
