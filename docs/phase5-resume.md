@@ -73,6 +73,7 @@ taskのcommitを記録する`status begin/update/test/end --commit`には、`git
 monitorの`advance`がPRのMERGEDを検出してtaskをdoneへ進める場合は、同じ処理でfinal checkpointも保存する。
 final checkpointは`phase/state/task_status=done`、merge時刻、merge commitを記録し、再開不要であることを明示する。
 checkpoint保存に失敗してもmerge済みtaskを未完了へ戻さず、`advance`のwarningへ理由を出す。
+担当agentがないmerge済みtaskはfinal checkpointを更新せず、同じwarningへ記録する。done taskは`resume`候補にならず、final checkpointは監査と明示的なpruneのために保持する。
 
 `resume`は次を出力する。
 
