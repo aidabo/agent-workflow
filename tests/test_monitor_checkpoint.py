@@ -39,6 +39,21 @@ class MonitorCheckpointTests(unittest.TestCase):
             self.assertIn("checkpoint=large!", line)
             self.assertLess(line.index("checkpoint=large!"), line.index("内容="))
 
+    def test_large_checkpoint_warning_survives_wide_detail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "tasks").mkdir(parents=True)
+            (root / "checkpoints").mkdir()
+            (root / "tasks/task-1.json").write_text(json.dumps({
+                "task_id": "task-1", "agent": "codex", "phase": "coding", "state": "busy",
+                "next_action": "a very long next action", "pr": 73,
+                "review": {"status": "changes_requested"},
+            }))
+            (root / "checkpoints/task-1.json").write_text("x" * (512 * 1024 + 1))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((100, 24))):
+                line = format_task_lines(root)[0]
+            self.assertIn("checkpoint=large!", line)
+
 
 if __name__ == "__main__":
     unittest.main()

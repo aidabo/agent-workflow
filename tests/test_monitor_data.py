@@ -234,7 +234,7 @@ class MonitorDataTests(unittest.TestCase):
     def test_content_uses_space_not_needed_by_action(self):
         record = {"task_id": "task-1", "agent": "codex", "phase": "coding", "state": "busy",
                   "summary": "parallel review queue"}
-        for width in (100, 120, 150):
+        for width in (100, 104, 120, 150):
             with self.subTest(width=width), patch("agent_workflow.monitor_data.shutil.get_terminal_size",
                                                   return_value=os.terminal_size((width, 24))):
                 line = format_task_lines(records=[record])[0]
@@ -242,12 +242,15 @@ class MonitorDataTests(unittest.TestCase):
             self.assertLessEqual(display_width(line), width)
 
     def test_task_review_and_revision_context_are_visible(self):
-        line = format_task_lines(records=[{
-            "task_id": "task-r1", "agent": "codex", "phase": "docs", "state": "idle",
-            "summary": "retry", "review": {"status": "changes_requested"}, "revision": 1,
-        }])[0]
-        self.assertIn("review=changes_requested", line)
-        self.assertIn("revision=1", line)
+        record = {"task_id": "task-r1", "agent": "codex", "phase": "docs", "state": "idle",
+                  "summary": "retry", "review": {"status": "changes_requested"}, "revision": 1}
+        for width in (100, 104, 120, 150):
+            with self.subTest(width=width), patch("agent_workflow.monitor_data.shutil.get_terminal_size",
+                                                  return_value=os.terminal_size((width, 24))):
+                line = format_task_lines(records=[record])[0]
+            self.assertIn("review=changes_requested", line)
+            self.assertIn("revision=1", line)
+            self.assertLessEqual(display_width(line), width)
 
     def test_superseded_task_shows_safe_lineage_marker(self):
         line = format_task_lines(records=[{
