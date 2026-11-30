@@ -258,10 +258,10 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
     lines = []
     width = max(1, shutil.get_terminal_size((120, 24)).columns)
     # Keep the action column last. Fixed columns shrink together on narrow panes.
-    detail_reserve = min(48, max(12, width - 58))
+    detail_reserve = min(48, max(12, width - 74))
     available = max(0, width - 17 - detail_reserve)
-    caps = (12, 16, 22, 12, 30)
-    minimums = (5, 6, 8, 5, 8)
+    caps = (12, 16, 32, 12, 30)
+    minimums = (6, 6, 32, 5, 8)
     column_widths = list(minimums)
     while sum(column_widths) < available and any(a < b for a, b in zip(column_widths, caps)):
         for index in (4, 2, 1, 0, 3):
@@ -312,12 +312,15 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         if width < 100:
             line = (f"  {short_text(record.get('agent', '?'), 20)} "
                     f"[{short_text(record.get('phase', '?'), 24)}] {task_id} "
-                    f"{short_text(record.get('state', '?'), 16)}")
+                    f"{short_text(record.get('state', '?'), 16)}{checkpoint_info}")
             if goal:
                 line += f" 内容={goal}"
             if next_action and next_action != goal:
                 line += f" 次={next_action}"
-            line += detail[len(f"次={next_action or '-'}"):]
+            extra = detail[len(f"次={next_action or '-'}"):]
+            if checkpoint_info:
+                extra = extra.removesuffix(checkpoint_info)
+            line += extra
             lines.append(truncate_display(line, width))
             continue
         line = "  " + " | ".join((

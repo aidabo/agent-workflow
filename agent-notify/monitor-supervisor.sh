@@ -15,6 +15,8 @@ while true; do
     exit 0
   fi
   failures=$((failures + 1))
-  echo "[monitor] process exited ($result); restarting in 3s" >&2
-  sleep 3
+  delay=$((failures * 3))
+  (( delay > 30 )) && delay=30
+  echo "[monitor] process exited ($result); restarting in ${delay}s" >&2
+  sleep "$delay"
 done
