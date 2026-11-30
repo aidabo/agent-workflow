@@ -50,9 +50,12 @@ class MonitorCheckpointTests(unittest.TestCase):
                 "review": {"status": "changes_requested"},
             }))
             (root / "checkpoints/task-1.json").write_text("x" * (512 * 1024 + 1))
-            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((100, 24))):
-                line = format_task_lines(root)[0]
-            self.assertIn("checkpoint=large!", line)
+            for width in (100, 150):
+                with self.subTest(width=width), patch("agent_workflow.monitor_data.shutil.get_terminal_size",
+                                                      return_value=os.terminal_size((width, 24))):
+                    line = format_task_lines(root)[0]
+                self.assertIn("checkpoint=large!", line)
+                self.assertIn("次=a very", line)
 
 
 if __name__ == "__main__":

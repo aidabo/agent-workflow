@@ -273,7 +273,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
 
     def detail_width(record: dict, checkpoint_info: str) -> int:
         action = short_text(record.get("next_action"), 48) or "-"
-        parts = [f"次={'…' if checkpoint_info else action}{checkpoint_info}"]
+        parts = [f"次={truncate_display(action, 8) if checkpoint_info else action}{checkpoint_info}"]
         if record.get("pr"):
             parts.append(f"PR=#{record['pr']}")
         test = record.get("test")
@@ -311,7 +311,8 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         task_id = short_text(record.get("task_id", "?"), 32)
         goal = task_summary(record)
         next_action = short_text(record.get("next_action"), 48)
-        detail = f"次={'…' if checkpoint_info else next_action or '-'}"
+        detail_action = truncate_display(next_action or '-', 8) if checkpoint_info else next_action or '-'
+        detail = f"次={detail_action}"
         if checkpoint_info:
             detail += checkpoint_info
         if pr != "-":
@@ -336,7 +337,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
             if next_action and next_action != goal:
                 line += f" 次={next_action}"
             detail_without_checkpoint = detail.replace(checkpoint_info, "") if checkpoint_info else detail
-            extra = detail_without_checkpoint[len(f"次={'…' if checkpoint_info else next_action or '-'}"):]
+            extra = detail_without_checkpoint[len(f"次={detail_action}"):]
             line += extra
             lines.append(truncate_display(line, width))
             continue
