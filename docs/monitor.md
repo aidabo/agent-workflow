@@ -51,6 +51,11 @@ task欄はpane高さから表示行数を計算し、最大8件まで表示す�
 1件まで自動的に減らし、収まらない履歴は「他N task」とまとめる。review欄とagent欄を押し出さず、
 完了taskはactive taskの後に表示する。
 
+幅100列以上のtask行は `agent | phase | task | state | 内容 | 次=...` の列で表示する。
+最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。
+100列未満は短い従来形式へ切り替える。monitorのboardとreview-liveは異常終了時に
+3秒後再起動する。`q` による正常終了は再起動しない。
+
 agent行には、同じagentのpaneが1つで、`state/agents/<agent>.json`の`current_task_id`が
 指す未完了・staleでないtaskがある場合に、そのtaskの`goal`または`next_action`を短く表示する。
 複数paneやcurrent taskが無い場合は誤表示を避けるため文脈を表示しない。

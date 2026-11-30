@@ -256,6 +256,24 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         return [f"  … 他 {len(displayable)} task"]
     visible = displayable[:max_rows]
     lines = []
+    width = max(1, shutil.get_terminal_size((120, 24)).columns)
+    # Keep the action column last. Fixed columns shrink together on narrow panes.
+    detail_reserve = min(48, max(12, width - 58))
+    available = max(0, width - 17 - detail_reserve)
+    caps = (12, 16, 22, 12, 30)
+    minimums = (5, 6, 8, 5, 8)
+    column_widths = list(minimums)
+    while sum(column_widths) < available and any(a < b for a, b in zip(column_widths, caps)):
+        for index in (4, 2, 1, 0, 3):
+            if sum(column_widths) >= available:
+                break
+            if column_widths[index] < caps[index]:
+                column_widths[index] += 1
+
+    def cell(value: object, index: int) -> str:
+        value = truncate_display(short_text(value, 128), column_widths[index])
+        return value + " " * (column_widths[index] - display_width(value))
+
     for record in visible:
         test = record.get("test") or {}
         test_status = short_text((test.get("status") or "") if isinstance(test, dict) else "", 24)
@@ -273,32 +291,44 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
                 checkpoint_info = " checkpoint=large!"
         except OSError:
             pass
-        line = (
-            f"  {short_text(record.get('agent', '?'), 20)} [{short_text(record.get('phase', '?'), 24)}] "
-            f"{task_id} {short_text(record.get('state', '?'), 16)}"
-            f"{checkpoint_info}"
-        )
         goal = task_summary(record)
         next_action = short_text(record.get("next_action"), 48)
-        if goal:
-            line += f" 内容={goal}"
-        if next_action and next_action != goal:
-            line += f" 次={next_action}"
+        detail = f"次={next_action or '-'}"
         if pr != "-":
-            line += f" PR={pr}"
+            detail += f" PR={pr}"
         if test_status:
-            line += f" test={test_status}"
+            detail += f" test={test_status}"
         if record.get("error"):
-            line += " ERROR"
+            detail += " ERROR"
         review = record.get("review")
         if isinstance(review, dict) and review.get("status"):
-            line += f" review={short_text(review.get('status'), 20)}"
+            detail += f" review={short_text(review.get('status'), 20)}"
         if record.get("superseded_by"):
-            line += f" superseded→{short_text(record.get('superseded_by'), 24)}"
+            detail += f" superseded→{short_text(record.get('superseded_by'), 24)}"
         elif record.get("revision"):
-            line += f" revision={short_text(record.get('revision'), 8)}"
-        width = shutil.get_terminal_size((120, 24)).columns
-        line = truncate_display(line, max(1, width))
+            detail += f" revision={short_text(record.get('revision'), 8)}"
+        if checkpoint_info:
+            detail += checkpoint_info
+        if width < 100:
+            line = (f"  {short_text(record.get('agent', '?'), 20)} "
+                    f"[{short_text(record.get('phase', '?'), 24)}] {task_id} "
+                    f"{short_text(record.get('state', '?'), 16)}")
+            if goal:
+                line += f" 内容={goal}"
+            if next_action and next_action != goal:
+                line += f" 次={next_action}"
+            line += detail[len(f"次={next_action or '-'}"):]
+            lines.append(truncate_display(line, width))
+            continue
+        line = "  " + " | ".join((
+            cell(record.get("agent") or "?", 0),
+            cell(record.get("phase") or "?", 1),
+            cell(task_id, 2),
+            cell(record.get("state") or "?", 3),
+            cell(f"内容={goal}" if goal else "内容=-", 4),
+            detail,
+        ))
+        line = truncate_display(line, width)
         lines.append(line)
     if not visible:
         unassigned_count = len([

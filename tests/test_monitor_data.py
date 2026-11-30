@@ -208,8 +208,18 @@ class MonitorDataTests(unittest.TestCase):
                 "next_action": "run monitor checks",
             }))
             line = format_task_lines(root)[0]
-            self.assertIn("内容=parallel review queue", line)
+            self.assertIn("内容=paralle", line)
             self.assertIn("次=run monitor checks", line)
+
+    def test_wide_task_columns_keep_action_last(self):
+        record = {"task_id": "task-1", "agent": "codex", "phase": "coding", "state": "busy",
+                  "summary": "monitor columns", "next_action": "run tests", "pr": 72,
+                  "test": {"status": "passed"}, "review": {"status": "approved"}}
+        with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((180, 24))):
+            line = format_task_lines(records=[record])[0]
+        self.assertEqual(line.count(" | "), 5)
+        self.assertIn("次=run tests PR=#72 test=passed review=approved", line)
+        self.assertLessEqual(display_width(line), 180)
 
     def test_task_review_and_revision_context_are_visible(self):
         line = format_task_lines(records=[{
@@ -270,7 +280,7 @@ class MonitorDataTests(unittest.TestCase):
                 "task_id": "task", "state": "busy", "goal": "safe\u001b[2J context",
             }))
             line = format_task_lines(root)[0]
-            self.assertIn("内容=safe[2J context", line)
+            self.assertIn("内容=safe[2J", line)
             self.assertNotIn("\x1b", line)
 
     def test_task_lines_use_terminal_display_width(self):
