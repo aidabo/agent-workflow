@@ -456,8 +456,7 @@ MIN_REVIEW_ROWS = 2
 
 
 def review_lines_free() -> int:
-    """Lines the cross-review part may use: the pane height minus the clock line, the blank line,
-    the agent header and the agent rows."""
+    """Reserve board sections (9 rows plus one safety row) before sizing PR review output."""
     rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
@@ -474,13 +473,17 @@ def frame(reviews: ReviewStatus) -> str:
     task_rows = max(0, min(8, task_budget - 1))
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=False)
     tasks = color_task_lines(tasks, records)
+    review_lines = reviews.render()
+    review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
+    review_lines = review_lines[:review_budget]
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)
+    header = [f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []
     return "\n".join([
         f"{DIM}{datetime.now():%H:%M:%S}   r: 更新  q: 終了  前のセッションへ: prefix + L{RESET}",
-        f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}",
-        *reviews.render(),
+        *header,
+        *review_lines,
         "",
         f"{BOLD}{MAGENTA}計画・設計レビュー{RESET}",
         *orchestrator[:1],

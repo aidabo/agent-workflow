@@ -26,6 +26,11 @@ class _Reviews:
         return ["review"] * STATUS.review_lines_free()
 
 
+class _EmptyReviews:
+    def render(self):
+        return []
+
+
 class MonitorFrameTests(unittest.TestCase):
     def test_frame_names_the_review_plan_assignment_and_execution_sections(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
@@ -36,6 +41,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("計画・設計レビュー", rendered)
         self.assertIn("実装・割り当て", rendered)
         self.assertIn("実装taskの進捗", rendered)
+
+    def test_frame_omits_pr_review_header_when_review_output_is_empty(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertNotIn("PR・コードレビュー", rendered)
+        self.assertIn("計画・設計レビュー", rendered)
 
     def test_task_status_fields_keep_text_and_add_color(self):
         line = STATUS.color_task_line(
