@@ -27,6 +27,55 @@ class _Reviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_task_status_fields_keep_text_and_add_color(self):
+        line = STATUS.color_task_line(
+            "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved",
+            {"task_id": "task-1", "state": "busy", "test": {"status": "passed"},
+             "review": {"status": "approved"}},
+        )
+        self.assertTrue(line.startswith(STATUS.CYAN))
+        self.assertIn(f"test={STATUS.GREEN}passed{STATUS.RESET}", line)
+        self.assertIn(f"review={STATUS.GREEN}approved{STATUS.RESET}", line)
+        self.assertEqual(STATUS.ANSI.sub("", line),
+                         "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved")
+
+    def test_task_row_color_continues_after_test_and_review_outcomes(self):
+        line = STATUS.color_task_line(
+            "  codex  coding  task-1  blocked  内容=work  次=- test=failed review=pending ERROR",
+            {"task_id": "task-1", "state": "blocked", "test": {"status": "failed"},
+             "review": {"status": "pending"}},
+        )
+        self.assertIn(f"test={STATUS.RED}{STATUS.BOLD}failed{STATUS.RESET}{STATUS.RED}{STATUS.BOLD}", line)
+        self.assertIn(f"review={STATUS.YELLOW}pending{STATUS.RESET}{STATUS.RED}{STATUS.BOLD} ERROR", line)
+        self.assertTrue(line.endswith(STATUS.RESET))
+
+    def test_task_colors_match_display_order_and_state_after_task_id(self):
+        records = [
+            {"task_id": "task-1", "agent": "codex", "state": "busy"},
+            {"task_id": "task-10-busy", "agent": "claude", "state": "waiting_user"},
+        ]
+        lines = [
+            "  codex  coding  task-1         busy          内容=one  次=-",
+            "  claude coding  task-10-busy   waiting_…     内容=two  次=-",
+        ]
+        colored = STATUS.color_task_lines(lines, records)
+        self.assertTrue(colored[0].startswith(STATUS.CYAN))
+        self.assertTrue(colored[1].startswith(STATUS.YELLOW + STATUS.BOLD))
+        self.assertEqual(STATUS.ANSI.sub("", colored[1]), lines[1])
+
+    def test_task_colors_handle_done_and_superseded_rows_in_display_order(self):
+        records = [
+            {"task_id": "task-1", "agent": "codex", "state": "done"},
+            {"task_id": "task-1-r1", "agent": "codex", "state": "blocked"},
+        ]
+        lines = [
+            "  codex  coding task-1-r1  blocked  内容=new  次=-",
+            "  codex  done  task-1     done     内容=old  次=- superseded→task-1-r1",
+        ]
+        colored = STATUS.color_task_lines(lines, records)
+        self.assertTrue(colored[0].startswith(STATUS.RED + STATUS.BOLD))
+        self.assertTrue(colored[1].startswith(STATUS.GREEN))
+
     def test_idle_delivery_target_requires_one_matching_idle_pane(self):
         self.assertEqual(
             STATUS.idle_delivery_target([("%1", "idle", "/workspace")], "/workspace", "/workspace/repo"),

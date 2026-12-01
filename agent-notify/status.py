@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, short_text, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, short_text, task_records, task_summary, truncate_display
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -57,6 +57,23 @@ STATES = {
     "idle": ("待機", GREEN),
 }
 
+TASK_STATE_COLORS = {
+    "busy": CYAN,
+    "waiting_user": YELLOW + BOLD,
+    "needs_human": YELLOW + BOLD,
+    "blocked": RED + BOLD,
+    "stale": RED + BOLD,
+    "done": GREEN,
+    "idle": GREEN,
+}
+TASK_TEST_COLORS = {"passed": GREEN, "running": CYAN, "failed": RED + BOLD}
+TASK_REVIEW_COLORS = {
+    "approved": GREEN,
+    "pending": YELLOW,
+    "changes_requested": RED + BOLD,
+    "needs_you": YELLOW + BOLD,
+}
+
 
 def truncate_ansi(text: str, limit: int) -> str:
     """Truncate a colored line by display width while preserving colors before the cut."""
@@ -75,6 +92,39 @@ def truncate_ansi(text: str, limit: int) -> str:
             output.append(char)
             used += char_width
     return "".join(output)
+
+
+def color_task_line(line: str, record: dict) -> str:
+    """Color a task row by state and nest distinct test/review outcome colors within it."""
+    state = short_text(record.get("state"), 16)
+    row_color = TASK_STATE_COLORS.get(state, "")
+    if state in TASK_STATE_COLORS:
+        line = f"{row_color}{line}{RESET}"
+    test = record.get("test")
+    if isinstance(test, dict):
+        value = short_text(test.get("status"), 24)
+        if value in TASK_TEST_COLORS:
+            marker = f"test={value}"
+            line = line.replace(marker, f"test={TASK_TEST_COLORS[value]}{value}{RESET}{row_color}", 1)
+    review = record.get("review")
+    if isinstance(review, dict):
+        value = short_text(review.get("status"), 20)
+        if value in TASK_REVIEW_COLORS:
+            marker = f"review={value}"
+            line = line.replace(marker, f"review={TASK_REVIEW_COLORS[value]}{value}{RESET}{row_color}", 1)
+    return line
+
+
+def color_task_lines(lines: list[str], records: list[dict]) -> list[str]:
+    active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
+    active = [record for record in active if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")]
+    completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
+    visible = iter(active + completed)
+    colored = []
+    for line in lines:
+        record = next(visible, None) if not line.lstrip().startswith("…") else None
+        colored.append(color_task_line(line, record) if record else line)
+    return colored
 
 
 # ── tmux / processes ─────────────────────────────────────────
@@ -423,6 +473,7 @@ def frame(reviews: ReviewStatus) -> str:
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=False)
+    tasks = color_task_lines(tasks, records)
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)
