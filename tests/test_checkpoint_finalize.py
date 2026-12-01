@@ -93,6 +93,8 @@ class CheckpointFinalizeTests(unittest.TestCase):
             self.assertEqual((task["state"], task["task_status"]), ("done", "done"))
             self.assertIn("final checkpoint skipped: task has no assigned agent",
                           json.loads(output.getvalue())["warnings"][0])
+            checkpoint_path = Path(tmp) / ".agent-workflow/state/checkpoints/task-1.json"
+            self.assertEqual(json.loads(checkpoint_path.read_text())["state"], "waiting_user")
 
 
 if __name__ == "__main__":
