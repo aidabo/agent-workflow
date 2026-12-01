@@ -54,6 +54,7 @@ task欄はpane高さから表示行数を計算し、最大8件まで表示す�
 幅100列以上のtask行は `agent  phase  task  state  内容  次=...` の空白区切り列で表示する。
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。
+taskのstate、`test=`、`review=`は既存ANSI色で強調するが、色なしでも文字列だけで状態を判断できる。
 100列未満は短い従来形式へ切り替える。monitorのboardとreview-liveは異常終了時に
 終了コードが0以外なら3秒後から段階的に再起動する（最大30秒間隔）。
 `q`やCtrl-Cによる正常終了（終了コード0）は再起動しない。再起動ループを止める場合は

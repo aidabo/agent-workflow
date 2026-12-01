@@ -57,6 +57,23 @@ STATES = {
     "idle": ("待機", GREEN),
 }
 
+TASK_STATE_COLORS = {
+    "busy": CYAN,
+    "waiting_user": YELLOW + BOLD,
+    "needs_human": YELLOW + BOLD,
+    "blocked": RED + BOLD,
+    "stale": RED + BOLD,
+    "done": GREEN,
+    "idle": GREEN,
+}
+TASK_TEST_COLORS = {"passed": GREEN, "running": CYAN, "failed": RED + BOLD}
+TASK_REVIEW_COLORS = {
+    "approved": GREEN,
+    "pending": YELLOW,
+    "changes_requested": RED + BOLD,
+    "needs_you": YELLOW + BOLD,
+}
+
 
 def truncate_ansi(text: str, limit: int) -> str:
     """Truncate a colored line by display width while preserving colors before the cut."""
@@ -75,6 +92,34 @@ def truncate_ansi(text: str, limit: int) -> str:
             output.append(char)
             used += char_width
     return "".join(output)
+
+
+def color_task_line(line: str, record: dict) -> str:
+    """Color known status fields while retaining their text labels for non-color terminals."""
+    state = short_text(record.get("state"), 16)
+    if state in TASK_STATE_COLORS:
+        line = line.replace(state, f"{TASK_STATE_COLORS[state]}{state}{RESET}", 1)
+    test = record.get("test")
+    if isinstance(test, dict):
+        value = short_text(test.get("status"), 24)
+        if value in TASK_TEST_COLORS:
+            marker = f"test={value}"
+            line = line.replace(marker, f"test={TASK_TEST_COLORS[value]}{value}{RESET}", 1)
+    review = record.get("review")
+    if isinstance(review, dict):
+        value = short_text(review.get("status"), 20)
+        if value in TASK_REVIEW_COLORS:
+            marker = f"review={value}"
+            line = line.replace(marker, f"review={TASK_REVIEW_COLORS[value]}{value}{RESET}", 1)
+    return line
+
+
+def color_task_lines(lines: list[str], records: list[dict]) -> list[str]:
+    colored = []
+    for line in lines:
+        record = next((item for item in records if short_text(item.get("task_id"), 32) in line), None)
+        colored.append(color_task_line(line, record) if record else line)
+    return colored
 
 
 # ── tmux / processes ─────────────────────────────────────────
@@ -423,6 +468,7 @@ def frame(reviews: ReviewStatus) -> str:
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=False)
+    tasks = color_task_lines(tasks, records)
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)

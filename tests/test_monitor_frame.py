@@ -27,6 +27,18 @@ class _Reviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_task_status_fields_keep_text_and_add_color(self):
+        line = STATUS.color_task_line(
+            "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved",
+            {"task_id": "task-1", "state": "busy", "test": {"status": "passed"},
+             "review": {"status": "approved"}},
+        )
+        self.assertIn(f"{STATUS.CYAN}busy{STATUS.RESET}", line)
+        self.assertIn(f"test={STATUS.GREEN}passed{STATUS.RESET}", line)
+        self.assertIn(f"review={STATUS.GREEN}approved{STATUS.RESET}", line)
+        self.assertEqual(STATUS.ANSI.sub("", line),
+                         "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved")
+
     def test_idle_delivery_target_requires_one_matching_idle_pane(self):
         self.assertEqual(
             STATUS.idle_delivery_target([("%1", "idle", "/workspace")], "/workspace", "/workspace/repo"),
