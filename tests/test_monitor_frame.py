@@ -31,6 +31,11 @@ class _EmptyReviews:
         return []
 
 
+class _HugeReviews:
+    def render(self):
+        return ["review"] * 100
+
+
 class MonitorFrameTests(unittest.TestCase):
     def test_frame_names_the_review_plan_assignment_and_execution_sections(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
@@ -49,6 +54,16 @@ class MonitorFrameTests(unittest.TestCase):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
         self.assertNotIn("PR・コードレビュー", rendered)
         self.assertIn("計画・設計レビュー", rendered)
+
+    def test_frame_caps_excess_review_lines_to_terminal_height(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            for height in (16, 20, 24):
+                with self.subTest(height=height), \
+                     patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, height))):
+                    lines = STATUS.frame(_HugeReviews()).splitlines()
+                self.assertLessEqual(len(lines), height)
 
     def test_task_status_fields_keep_text_and_add_color(self):
         line = STATUS.color_task_line(
