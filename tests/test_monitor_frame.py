@@ -39,6 +39,16 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.ANSI.sub("", line),
                          "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved")
 
+    def test_task_row_color_continues_after_test_and_review_outcomes(self):
+        line = STATUS.color_task_line(
+            "  codex  coding  task-1  blocked  内容=work  次=- test=failed review=pending ERROR",
+            {"task_id": "task-1", "state": "blocked", "test": {"status": "failed"},
+             "review": {"status": "pending"}},
+        )
+        self.assertIn(f"test={STATUS.RED}{STATUS.BOLD}failed{STATUS.RESET}{STATUS.RED}{STATUS.BOLD}", line)
+        self.assertIn(f"review={STATUS.YELLOW}pending{STATUS.RESET}{STATUS.RED}{STATUS.BOLD} ERROR", line)
+        self.assertTrue(line.endswith(STATUS.RESET))
+
     def test_task_colors_match_display_order_and_state_after_task_id(self):
         records = [
             {"task_id": "task-1", "agent": "codex", "state": "busy"},

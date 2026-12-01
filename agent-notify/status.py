@@ -95,22 +95,23 @@ def truncate_ansi(text: str, limit: int) -> str:
 
 
 def color_task_line(line: str, record: dict) -> str:
-    """Color known status fields while retaining their text labels for non-color terminals."""
+    """Color a task row by state and nest distinct test/review outcome colors within it."""
     state = short_text(record.get("state"), 16)
+    row_color = TASK_STATE_COLORS.get(state, "")
     if state in TASK_STATE_COLORS:
-        line = f"{TASK_STATE_COLORS[state]}{line}{RESET}"
+        line = f"{row_color}{line}{RESET}"
     test = record.get("test")
     if isinstance(test, dict):
         value = short_text(test.get("status"), 24)
         if value in TASK_TEST_COLORS:
             marker = f"test={value}"
-            line = line.replace(marker, f"test={TASK_TEST_COLORS[value]}{value}{RESET}", 1)
+            line = line.replace(marker, f"test={TASK_TEST_COLORS[value]}{value}{RESET}{row_color}", 1)
     review = record.get("review")
     if isinstance(review, dict):
         value = short_text(review.get("status"), 20)
         if value in TASK_REVIEW_COLORS:
             marker = f"review={value}"
-            line = line.replace(marker, f"review={TASK_REVIEW_COLORS[value]}{value}{RESET}", 1)
+            line = line.replace(marker, f"review={TASK_REVIEW_COLORS[value]}{value}{RESET}{row_color}", 1)
     return line
 
 
