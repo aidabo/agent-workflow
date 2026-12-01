@@ -39,6 +39,20 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.ANSI.sub("", line),
                          "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved")
 
+    def test_task_colors_match_display_order_and_state_after_task_id(self):
+        records = [
+            {"task_id": "task-1", "agent": "codex", "state": "busy"},
+            {"task_id": "task-10-busy", "agent": "claude", "state": "waiting_user"},
+        ]
+        lines = [
+            "  codex  coding  task-1         busy          内容=one  次=-",
+            "  claude coding  task-10-busy   waiting_…     内容=two  次=-",
+        ]
+        colored = STATUS.color_task_lines(lines, records)
+        self.assertIn(f"{STATUS.CYAN}busy{STATUS.RESET}", colored[0])
+        self.assertIn(f"{STATUS.YELLOW}{STATUS.BOLD}waiting_…{STATUS.RESET}", colored[1])
+        self.assertNotIn(f"task-10-{STATUS.YELLOW}{STATUS.BOLD}busy", colored[1])
+
     def test_idle_delivery_target_requires_one_matching_idle_pane(self):
         self.assertEqual(
             STATUS.idle_delivery_target([("%1", "idle", "/workspace")], "/workspace", "/workspace/repo"),

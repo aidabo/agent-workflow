@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, short_text, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, short_text, task_records, task_summary, truncate_display
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -98,7 +98,15 @@ def color_task_line(line: str, record: dict) -> str:
     """Color known status fields while retaining their text labels for non-color terminals."""
     state = short_text(record.get("state"), 16)
     if state in TASK_STATE_COLORS:
-        line = line.replace(state, f"{TASK_STATE_COLORS[state]}{state}{RESET}", 1)
+        task_id = short_text(record.get("task_id"), 32)
+        task_at = line.find(task_id)
+        if task_at >= 0:
+            candidates = [state, *(state[:index] + "…" for index in range(len(state) - 1, 0, -1))]
+            for candidate in candidates:
+                state_at = line.find(candidate, task_at + len(task_id))
+                if state_at >= 0:
+                    line = line[:state_at] + f"{TASK_STATE_COLORS[state]}{candidate}{RESET}" + line[state_at + len(candidate):]
+                    break
     test = record.get("test")
     if isinstance(test, dict):
         value = short_text(test.get("status"), 24)
@@ -115,9 +123,13 @@ def color_task_line(line: str, record: dict) -> str:
 
 
 def color_task_lines(lines: list[str], records: list[dict]) -> list[str]:
+    active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
+    active = [record for record in active if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")]
+    completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
+    visible = iter(active + completed)
     colored = []
     for line in lines:
-        record = next((item for item in records if short_text(item.get("task_id"), 32) in line), None)
+        record = next(visible, None) if not line.lstrip().startswith("…") else None
         colored.append(color_task_line(line, record) if record else line)
     return colored
 
