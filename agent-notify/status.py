@@ -451,8 +451,8 @@ class ReviewStatus:
 AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
-FRAME_FIXED_ROWS = 7
-MIN_REVIEW_ROWS = 3
+FRAME_FIXED_ROWS = 10
+MIN_REVIEW_ROWS = 2
 
 
 def review_lines_free() -> int:
@@ -479,15 +479,18 @@ def frame(reviews: ReviewStatus) -> str:
     TASK_ROWS[0] = len(tasks)
     return "\n".join([
         f"{DIM}{datetime.now():%H:%M:%S}   r: 更新  q: 終了  前のセッションへ: prefix + L{RESET}",
+        f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}",
         *reviews.render(),
         "",
-        f"{BOLD}{MAGENTA}オーケストレーター{RESET}",
-        *orchestrator,
+        f"{BOLD}{MAGENTA}計画・設計レビュー{RESET}",
+        *orchestrator[:1],
+        f"{BOLD}{CYAN}実装・割り当て{RESET}",
+        *orchestrator[1:],
         "",
         f"{BOLD}{CYAN}エージェント{RESET}",
         *agents,
         "",
-        f"{BOLD}{YELLOW}割当済み・実行中・完了task{RESET}",
+        f"{BOLD}{YELLOW}実装taskの進捗{RESET}",
         *tasks,
     ])
 
