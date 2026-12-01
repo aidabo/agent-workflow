@@ -98,15 +98,7 @@ def color_task_line(line: str, record: dict) -> str:
     """Color known status fields while retaining their text labels for non-color terminals."""
     state = short_text(record.get("state"), 16)
     if state in TASK_STATE_COLORS:
-        task_id = short_text(record.get("task_id"), 32)
-        task_at = line.find(task_id)
-        if task_at >= 0:
-            candidates = [state, *(state[:index] + "…" for index in range(len(state) - 1, 0, -1))]
-            for candidate in candidates:
-                state_at = line.find(candidate, task_at + len(task_id))
-                if state_at >= 0:
-                    line = line[:state_at] + f"{TASK_STATE_COLORS[state]}{candidate}{RESET}" + line[state_at + len(candidate):]
-                    break
+        line = f"{TASK_STATE_COLORS[state]}{line}{RESET}"
     test = record.get("test")
     if isinstance(test, dict):
         value = short_text(test.get("status"), 24)
