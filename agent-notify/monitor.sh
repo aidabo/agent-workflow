@@ -41,7 +41,7 @@ if ! tmux has-session -t "=$session" 2>/dev/null; then
   board="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -n status -c "$workflow_workspace" "$workflow_env bash $(printf '%q' "$supervisor") python3 $(printf '%q' "$script_dir/status.py")")"
   tmux select-pane -t "$board" -T "board"
   if [[ -f "$live_script" ]]; then
-    live="$(tmux split-window -v -l 45% -P -F '#{pane_id}' -t "$board" -c "$workflow_workspace" "bash $(printf '%q' "$supervisor") bash $(printf '%q' "$live_script")")"
+    live="$(tmux split-window -v -l 40% -P -F '#{pane_id}' -t "$board" -c "$workflow_workspace" "bash $(printf '%q' "$supervisor") bash $(printf '%q' "$live_script")")"
     tmux select-pane -t "$live" -T "review — live"
     tmux select-pane -t "$board"
   fi

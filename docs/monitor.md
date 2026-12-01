@@ -55,6 +55,8 @@ task欄はpane高さから表示行数を計算し、最大8件まで表示す�
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。
 taskのstate、`test=`、`review=`は既存ANSI色で強調するが、色なしでも文字列だけで状態を判断できる。
+boardは上から`PR・コードレビュー`、`計画・設計レビュー`、`実装・割り当て`、`実装taskの進捗`の順に表示する。
+review-live paneは画面高の40%を使い、残りをboardの状態集計へ割り当てる。
 100列未満は短い従来形式へ切り替える。monitorのboardとreview-liveは異常終了時に
 終了コードが0以外なら3秒後から段階的に再起動する（最大30秒間隔）。
 `q`やCtrl-Cによる正常終了（終了コード0）は再起動しない。再起動ループを止める場合は
@@ -79,9 +81,9 @@ monitorはlocal workflow stateから次を別セクションで表示する。
 - taskの未割当、割当済み・実行中、完了件数
 - 未割当taskのsummaryと待機理由
 
-Orchestratorセクションの「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードとpipeline管理外のlegacy taskは従来のtaskセクションへ残す。
+`実装・割り当て`の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードとpipeline管理外のlegacy taskは`実装taskの進捗`へ残す。
 
-未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。判定は同じlocal state snapshotに基づく。未割当taskはOrchestratorセクション、割当済み・実行中・完了taskはtaskセクションに表示し、同じpipeline taskを重複表示しない。
+未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。判定は同じlocal state snapshotに基づく。未割当taskは`実装・割り当て`、割当済み・実行中・完了taskは`実装taskの進捗`に表示し、同じpipeline taskを重複表示しない。
 
 | 表示 | 対応 |
 |---|---|
