@@ -47,9 +47,12 @@ paneのcurrent pathがtaskの`repo_dir`配下なら配送対象になる。汎�
 同じagentの複数taskはtaskごとに別行で表示する。cross-reviewのreview stateは対象PRのtaskだけに
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。
 
-task欄はpane高さから表示行数を計算し、最大8件まで表示する（省略行を除く）。低いpaneでは
-1件まで自動的に減らし、収まらない履歴は「他N task」とまとめる。review欄とagent欄を押し出さず、
-完了taskはactive taskの後に表示する。
+task欄はpane高さから表示行数を計算し、最大8件まで表示する（省略行を除く）。通常は既存互換の
+「割当・進行中」表示で、未割当pipeline taskを除外し、完了taskをactive taskの後に表示する。
+`a`で「全task」表示へ切り替えると、未割当・pending・active・完了・errorを含めて同じtask欄を
+閲覧できる。`j`/`k`または上下矢印で1行ずつスクロールし、`g`/`G`で先頭・末尾へ移動する。
+表示位置は`表示 N-M / 全件数 task`として示す。review欄とagent欄は押し出さず、低いpaneではtask欄の
+表示行数を減らす。
 
 幅100列以上のtask行は `agent  phase  task  state  内容  次=...` の空白区切り列で表示する。
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
