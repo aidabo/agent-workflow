@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from agent_workflow.orchestrator_queue import process_once, run_controller  # noqa: E402
+from agent_workflow.status import state_root  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="agent-orchestrator-controller")
+    parser.add_argument("--workspace", default=".")
+    parser.add_argument("--state-root")
+    parser.add_argument("--once", action="store_true")
+    parser.add_argument("--interval", type=float, default=0.5)
+    args = parser.parse_args()
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    if args.once:
+        print(json.dumps({"processed": process_once(root, expected_workspace=workspace)}, ensure_ascii=False, indent=2))
+    else:
+        run_controller(root, expected_workspace=workspace, interval=args.interval)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

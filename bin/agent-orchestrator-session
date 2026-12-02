@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir="$(dirname "$(readlink -f "$0")")"
 workspace="${AGENT_WORKFLOW_WORKSPACE:-${AGENTS_PROJECT_ROOT:-}}"
 session=""
 force=false
+with_agents=false
+with_monitor=false
 command=(bash)
 
 usage() {
-  echo "usage: agent-orchestrator-session [--workspace DIR] [--session NAME] [--force] [-- COMMAND...]" >&2
+  echo "usage: agent-orchestrator-session [--workspace DIR] [--session NAME] [--force] [--with-agents] [--with-monitor] [-- COMMAND...]" >&2
 }
 
 if [[ -z "$workspace" ]]; then
@@ -28,6 +31,8 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { usage; exit 64; }
       session="$2"; shift 2 ;;
     --force) force=true; shift ;;
+    --with-agents) with_agents=true; shift ;;
+    --with-monitor) with_monitor=true; shift ;;
     -h|--help) usage; exit 0 ;;
     --) shift; command=("$@"); break ;;
     -*) usage; exit 64 ;;
@@ -43,6 +48,31 @@ if [[ -z "$session" ]]; then
 fi
 if tmux has-session -t "=$session" 2>/dev/null; then
   if [[ "$force" != true ]]; then
+    if [[ "$with_agents" == true ]]; then
+      actual_workspace="$(tmux show-environment -t "=$session" -v AGENT_ORCHESTRATOR_WORKSPACE 2>/dev/null || true)"
+      actual_composition="$(tmux show-environment -t "=$session" -v AGENT_ORCHESTRATOR_COMPOSITION 2>/dev/null || true)"
+      actual_pane_count="$(tmux list-panes -t "=$session" 2>/dev/null | wc -l | tr -d ' ')"
+      expected_composition="agents=$with_agents,monitor=$with_monitor"
+      expected_pane_count="$(tmux show-environment -t "=$session" -v AGENT_ORCHESTRATOR_PANE_COUNT 2>/dev/null || true)"
+      expected_provider_titles="$(tmux show-environment -t "=$session" -v AGENT_ORCHESTRATOR_PROVIDER_TITLES 2>/dev/null || true)"
+      live_roles="$(tmux list-panes -t "=$session" -F '#{pane_id}|#{@aw_role}|#{@aw_provider}|#{pane_current_command}' 2>/dev/null || true)"
+      topology_ok=false
+      provider_titles_ok=true
+      if [[ -n "$expected_provider_titles" ]]; then
+        while IFS= read -r expected_title; do
+          [[ -z "$expected_title" ]] || grep -Fq -- "|provider|${expected_title}|" <<<"$live_roles" || provider_titles_ok=false
+        done < <(tr '|' '\n' <<<"$expected_provider_titles")
+      fi
+      monitor_title_ok=true
+      [[ "$with_monitor" != true || "$live_roles" == *'|monitor|'* ]] || monitor_title_ok=false
+      if [[ "$actual_pane_count" == "$expected_pane_count" ]] && awk -F'|' '$2 == "orchestrator" && $4 == "python3" { found=1 } END { exit !found }' <<<"$live_roles" && [[ "$provider_titles_ok" == true && "$monitor_title_ok" == true ]]; then
+        topology_ok=true
+      fi
+      if [[ "$actual_workspace" != "$workspace" || "$actual_composition" != "$expected_composition" || "$topology_ok" != true ]]; then
+        echo "agent-orchestrator-session: refusing to attach incompatible session '$session' (workspace/composition mismatch); use --force for a new session" >&2
+        exit 2
+      fi
+    fi
     if [[ -n "${TMUX:-}" ]]; then
       exec tmux switch-client -t "=$session"
     fi
@@ -53,8 +83,75 @@ fi
 
 printf -v command_line '%q ' "${command[@]}"
 pane="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -c "$workspace")"
+tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_WORKSPACE "$workspace"
+tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_COMPOSITION "agents=$with_agents,monitor=$with_monitor"
 tmux select-pane -t "$pane" -T orchestrator
-tmux send-keys -t "$pane" "$command_line" C-m
+tmux set-option -p -t "$pane" @aw_role orchestrator
+if [[ "$with_agents" == true ]]; then
+  workflow_root="$(dirname "$script_dir")"
+  state_root="${AGENT_WORKFLOW_STATE_ROOT:-$workspace/.agent-workflow/state}"
+  tmux send-keys -t "$pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session"); $(printf '%q' "$workflow_root/bin/agent-orchestrator-controller") --workspace $(printf '%q' "$workspace")" C-m
+
+  agents_yaml="${AGENTS_YAML:-$workspace/agents.yaml}"
+  [[ -f "$agents_yaml" ]] || agents_yaml="$script_dir/../agent-notify/agents.yaml"
+  provider_titles=""
+  while IFS=$'\t' read -r name cli custom_command; do
+    [[ -n "$cli" && "$cli" != "none" ]] || continue
+    case "$cli" in
+      claude|codex|deepseek) ;;
+      *) echo "[agent-orchestrator-session] refusing unknown cli '$cli' for '$name'" >&2; continue ;;
+    esac
+    [[ -n "$custom_command" ]] || custom_command="$cli"
+    if [[ ! "$custom_command" =~ ^[A-Za-z0-9_./-]+([[:space:]][A-Za-z0-9_./:@=-]+)*$ ]]; then
+      echo "[agent-orchestrator-session] refusing unsafe command for '$name'" >&2
+      continue
+    fi
+    provider_titles="${provider_titles:+$provider_titles|}$name — $cli"
+    provider_pane="$(tmux split-window -h -P -F '#{pane_id}' -t "$pane" -c "$workspace")"
+    tmux select-pane -t "$provider_pane" -T "$name — $cli"
+    tmux set-option -p -t "$provider_pane" @aw_role provider
+    tmux set-option -p -t "$provider_pane" @aw_provider "$name — $cli"
+    tmux send-keys -t "$provider_pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session") CROSS_REVIEW_AGENT=$(printf '%q' "$cli"); $custom_command" C-m
+  done < <(python3 - "$agents_yaml" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+try:
+    import yaml
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    agents = data.get("agents", [])
+except ImportError:
+    agents = []
+    current = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line.startswith("- name:"):
+            if current: agents.append(current)
+            current = {"name": line.split(":", 1)[1].strip()}
+        elif current and line.startswith("cli:"):
+            current["cli"] = line.split(":", 1)[1].strip()
+        elif current and line.startswith("command:"):
+            current["command"] = line.split(":", 1)[1].strip()
+    if current: agents.append(current)
+for item in agents:
+    if not isinstance(item, dict): continue
+    print("\t".join((str(item.get("name") or item.get("cli") or "agent"), str(item.get("cli") or ""), str(item.get("command") or ""))))
+PY
+  )
+  if [[ "$with_monitor" == true ]]; then
+    monitor_pane="$(tmux split-window -v -P -F '#{pane_id}' -t "$pane" -c "$workspace")"
+    tmux select-pane -t "$monitor_pane" -T monitor
+    tmux set-option -p -t "$monitor_pane" @aw_role monitor
+    tmux send-keys -t "$monitor_pane" "cd $(printf '%q' "$workspace"); export AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_WORKFLOW_MONITOR_PANE_ID=$(printf '%q' "$monitor_pane"); python3 $(printf '%q' "$script_dir/../agent-notify/status.py")" C-m
+  fi
+  tmux select-layout -t "$session" tiled >/dev/null 2>&1 || true
+  pane_count="$(tmux list-panes -t "=$session" 2>/dev/null | wc -l | tr -d ' ')"
+  tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_PANE_COUNT "$pane_count"
+  tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_PROVIDER_TITLES "$provider_titles"
+else
+  tmux send-keys -t "$pane" "$command_line" C-m
+fi
 if [[ -n "${TMUX:-}" ]]; then
   exec tmux switch-client -t "=$session"
 fi

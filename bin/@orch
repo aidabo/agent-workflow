@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+actor="${CROSS_REVIEW_AGENT:-${AGENT_NAME:-unknown}}"
+workspace="${WORKSPACE:-${AGENT_WORKFLOW_WORKSPACE:-$PWD}}"
+key="${ORCH_IDEMPOTENCY_KEY:-$actor-$(date +%s%N)}"
+exec "$here/agent-orchestrator-adapter" --workspace "$workspace" --actor "$actor" --idempotency-key "$key" "$@"

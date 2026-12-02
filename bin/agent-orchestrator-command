@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from agent_workflow.orchestrator_queue import COMMANDS, enqueue  # noqa: E402
+from agent_workflow.status import state_root  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="agent-orchestrator-command")
+    parser.add_argument("--workspace", default=".")
+    parser.add_argument("--state-root")
+    parser.add_argument("--actor", required=True)
+    parser.add_argument("--idempotency-key", required=True)
+    parser.add_argument("--verb", choices=sorted(COMMANDS), required=True)
+    parser.add_argument("--task-id")
+    parser.add_argument("--agent")
+    parser.add_argument("--run-id")
+    parser.add_argument("--question-id")
+    parser.add_argument("--value")
+    parser.add_argument("--round", type=int)
+    parser.add_argument("--provider", action="append", default=[])
+    parser.add_argument("--question", action="append", default=[])
+    parser.add_argument("--state")
+    args = parser.parse_args()
+    workspace = Path(args.workspace).expanduser().resolve()
+    params = {key: value for key, value in (("task_id", args.task_id), ("agent", args.agent), ("run_id", args.run_id), ("question_id", args.question_id), ("value", args.value), ("round", args.round), ("state", args.state)) if value is not None}
+    if args.provider:
+        params["providers"] = args.provider
+    if args.question:
+        params["questions"] = args.question
+    result = enqueue(workspace, state_root(workspace, args.state_root), args.actor, args.verb, params, args.idempotency_key)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

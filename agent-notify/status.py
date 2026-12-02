@@ -195,12 +195,13 @@ def current_session() -> str:
 def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
     """Return agent -> [(pane_id, state, current_path)] outside this monitor session."""
     me = current_session()
+    monitor_pane = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID", "")
     children = process_children()
     panes: dict[str, list[tuple[str, str, str]]] = {}
     fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{pane_current_path}"
     for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
         parts = line.split("\t", 4)
-        if len(parts) != 5 or parts[0] == me or not parts[2].isdigit():
+        if len(parts) != 5 or (monitor_pane and parts[1] == monitor_pane) or (not monitor_pane and parts[0] == me) or not parts[2].isdigit():
             continue
         _session, pane_id, pid, title, current_path = parts
         agent = agent_of(int(pid), children)

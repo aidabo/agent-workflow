@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Normalize provider-pane @orch text into the canonical JSON command queue."""
+
+import argparse
+import json
+import shlex
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from agent_workflow.orchestrator_queue import enqueue  # noqa: E402
+from agent_workflow.status import safe_id, state_root  # noqa: E402
+
+
+def normalize(text: str | list[str]) -> tuple[str, dict]:
+    tokens = shlex.split(text.strip()) if isinstance(text, str) else list(text)
+    if tokens and tokens[0] in {"@orch", "@orchestrator"}:
+        tokens = tokens[1:]
+    if not tokens:
+        raise ValueError("@orch requires a command")
+    verb = tokens.pop(0)
+    if verb in {"status", "tasks"}:
+        if tokens and tokens[0] == "--state":
+            if len(tokens) != 2:
+                raise ValueError("tasks --state requires one value")
+            return verb, {"state": tokens[1]}
+        if tokens:
+            raise ValueError(f"{verb} accepts no positional arguments")
+        return verb, {}
+    if verb == "task" and len(tokens) == 1:
+        return verb, {"task_id": safe_id(tokens[0], "task_id")}
+    if verb == "assign" and len(tokens) == 2:
+        return verb, {"task_id": safe_id(tokens[0], "task_id"), "agent": safe_id(tokens[1], "agent")}
+    if verb == "answer" and len(tokens) >= 3:
+        return verb, {"run_id": safe_id(tokens[0], "run_id"), "question_id": safe_id(tokens[1], "question_id"), "value": " ".join(tokens[2:])}
+    if verb == "interview":
+        providers = []
+        questions = []
+        index = 0
+        while index < len(tokens):
+            token = tokens[index]
+            if token in {"claude", "codex", "deepseek"}:
+                providers.append(safe_id(token, "provider"))
+            elif token == "--question" and index + 1 < len(tokens):
+                index += 1
+                questions.append(tokens[index])
+            else:
+                raise ValueError("interview accepts provider names and --question TEXT")
+            index += 1
+        if not questions:
+            raise ValueError("interview requires at least one --question TEXT")
+        return verb, {"providers": providers, "questions": questions}
+    raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="agent-orchestrator-adapter")
+    parser.add_argument("--workspace", default=".")
+    parser.add_argument("--state-root")
+    parser.add_argument("--actor", required=True)
+    parser.add_argument("--idempotency-key", required=True)
+    parser.add_argument("text", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    workspace = Path(args.workspace).expanduser().resolve()
+    try:
+        verb, params = normalize(args.text)
+        result = enqueue(workspace, state_root(workspace, args.state_root), args.actor, verb, params, args.idempotency_key)
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -55,6 +55,9 @@ REPOS=(
 | `check` | `gh`、`python3`、`flock`、`REPOS`設定を検査する | 初回設定、cron切り分け |
 | `agent` | `check`後にtmuxのagent paneを起動する | 毎日の作業開始 |
 | `monitor` | agent/task/cross-reviewの監視画面を開く | 作業状況の確認 |
+| `orchestrator start` | controller・複数provider pane・monitorを同じtmux sessionへ起動する | 複数agentからorchestratorを使うとき |
+| `orchestrator command` | agent paneからcanonical commandをqueueへ送る | `status`／`tasks`／`task`の確認 |
+| `orchestrator controller` | queueを処理してresultをstateへ保存する | orchestrator sessionのcontroller |
 | `status` | taskのbegin、heartbeat、test、context、endを操作する | agentがtask状態を更新するとき |
 | `checkpoint` | taskの再開情報（review結果を含む）を保存する | 作業中の重要イベント、停止前 |
 | `checkpoint prune` | 古い完了taskのcheckpoint候補を表示・削除する | サイズ整理（既定dry-run） |

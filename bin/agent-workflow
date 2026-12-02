@@ -16,12 +16,20 @@ commands:
   monitor     open the agent monitor
   start-orchestrator
               start the dedicated orchestrator tmux session
+  orchestrator start
+              start controller, configured provider panes, and monitor in one session
   status      read or update task status metadata
   config      show the resolved workflow.yaml configuration
   orchestrator run
               run a configured provider with preflight context
   orchestrator fanout
               run multiple critic/verifier providers and aggregate findings
+  orchestrator command
+              enqueue a canonical command from any agent pane
+  orchestrator controller
+              process canonical commands for the orchestrator session
+  orchestrator adapter
+              normalize @orch text from a provider pane
   checkpoint  save a durable checkpoint for a task
   checkpoint prune  list/delete old completed-task checkpoints (--older-than 30d [--apply])
   branch-cleanup  list safe completed branch/worktree cleanup candidates (--apply for local deletion)
@@ -75,6 +83,22 @@ case "$command_name" in
   status) exec "$root/bin/agent-status" "$@" ;;
   config) exec "$root/bin/agent-workflow-config" "$@" ;;
   orchestrator)
+    if [[ "${1:-}" == "start" ]]; then
+      shift
+      exec "$root/bin/agent-orchestrator-session" --with-agents --with-monitor "$@"
+    fi
+    if [[ "${1:-}" == "command" ]]; then
+      shift
+      exec "$root/bin/agent-orchestrator-command" "$@"
+    fi
+    if [[ "${1:-}" == "controller" ]]; then
+      shift
+      exec "$root/bin/agent-orchestrator-controller" "$@"
+    fi
+    if [[ "${1:-}" == "adapter" ]]; then
+      shift
+      exec "$root/bin/agent-orchestrator-adapter" "$@"
+    fi
     if [[ "${1:-}" == "fanout" ]]; then
       shift
       exec "$root/bin/agent-orchestrator-fanout" "$@"

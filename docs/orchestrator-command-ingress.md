@@ -1,0 +1,41 @@
+# Orchestrator command ingress
+
+The first multi-agent tmux slice keeps the existing JSON workflow state as the source of truth.
+Each provider pane may submit a canonical command without writing another agent's pane:
+
+```bash
+agent-workflow orchestrator command \
+  --workspace "$WORKSPACE" --actor codex \
+  --idempotency-key "codex-$(date +%s%N)" --verb status
+```
+
+Provider panes also expose the shell adapter as `@orch` (the canonical CLI remains the fallback):
+
+```bash
+@orch status
+@orch tasks --state busy
+@orch interview claude codex --question "利用者は誰ですか"
+@orch answer run-001 q-1 "利用者はスタッフ"
+@orch assign task-001 codex
+```
+
+The command is written under:
+
+```text
+<workspace>/.agent-workflow/state/orchestrator/
+  commands/<command-id>.json
+  idempotency/<key>.json
+  results/<command-id>.json
+```
+
+`agent-orchestrator-controller` processes queued commands. Retrying the same idempotency key and payload
+returns the original command ID; reusing it with a different payload is rejected. Multiple panes can enqueue
+commands concurrently because the existing assignment lock serializes the JSON mutation.
+
+The read commands are `status`, `tasks`, and `task`. `interview` and `answer` mutate the file-backed interview
+run record, while `assign` delegates to the existing status/plan/dependency/notification gates. SQLite and
+provider-native hooks inside the provider UI remain later control-plane work; the `@orch` shell adapter is the
+current canonical fallback.
+
+`bin/agent-workflow orchestrator start` composes a controller pane, configured provider panes from `agents.yaml`,
+and a monitor pane. `start-orchestrator` remains the one-pane compatibility command.
