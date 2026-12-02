@@ -1,0 +1,9 @@
+agents:
+  - name: fake-claude
+    cli: claude
+    command: sleep 30
+  - name: fake-codex
+    cli: codex
+    command: sleep 30
+  - name: shell
+    cli: none

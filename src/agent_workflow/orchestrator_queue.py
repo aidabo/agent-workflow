@@ -1,0 +1,272 @@
+"""JSON-backed canonical command ingress for the orchestrator session."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from .status import assignment_lock, atomic_write, now, read_json, safe_id, state_root
+
+
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign"}
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def queue_root(root: Path) -> Path:
+    return root / "orchestrator"
+
+
+def canonical_payload(workspace: Path, actor: str, verb: str, params: dict[str, Any], key: str) -> dict[str, Any]:
+    safe_id(actor, "actor")
+    safe_id(key, "idempotency_key")
+    if verb not in COMMANDS:
+        raise ValueError(f"unsupported orchestrator command: {verb}")
+    return {
+        "schema_version": 1,
+        "command_id": str(uuid.uuid4()),
+        "idempotency_key": key,
+        "workspace": str(workspace),
+        "actor": actor,
+        "verb": verb,
+        "params": params,
+        "state": "queued",
+        "created_at": now(),
+        "updated_at": now(),
+    }
+
+
+def payload_hash(command: dict[str, Any]) -> str:
+    value = {key: command.get(key) for key in ("workspace", "actor", "verb", "params")}
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def enqueue(workspace: Path, root: Path, actor: str, verb: str, params: dict[str, Any], key: str) -> dict[str, Any]:
+    base = queue_root(root)
+    commands = base / "commands"
+    idempotency = base / "idempotency"
+    with assignment_lock(root):
+        previous_path = idempotency / f"{safe_id(key, 'idempotency_key')}.json"
+        previous = read_json(previous_path)
+        digest = payload_hash({"workspace": str(workspace), "actor": actor, "verb": verb, "params": params})
+        if previous:
+            if previous.get("payload_hash") != digest:
+                raise ValueError("idempotency key is already used with a different payload")
+            command_path = commands / f"{previous['command_id']}.json"
+            if not command_path.exists():
+                command = canonical_payload(workspace, actor, verb, params, key)
+                command["command_id"] = previous["command_id"]
+                command["payload_hash"] = digest
+                command["state"] = previous.get("state", "queued")
+                atomic_write(command_path, command)
+            result = previous.get("result")
+            return {"command_id": previous["command_id"], "state": previous.get("state", "queued"), "result": result, "reused": True}
+        # Recover a command written immediately before a crash interrupted the index write.
+        for command_path in commands.glob("*.json") if commands.is_dir() else []:
+            try:
+                command = read_json(command_path)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if command.get("idempotency_key") != key:
+                continue
+            if command.get("payload_hash") != digest:
+                raise ValueError("idempotency key is already used with a different payload")
+            atomic_write(previous_path, {"command_id": command["command_id"], "payload_hash": digest, "state": command.get("state", "queued")})
+            return {"command_id": command["command_id"], "state": command.get("state", "queued"), "reused": True}
+        command = canonical_payload(workspace, actor, verb, params, key)
+        command["payload_hash"] = digest
+        atomic_write(commands / f"{command['command_id']}.json", command)
+        atomic_write(previous_path, {"command_id": command["command_id"], "payload_hash": digest, "state": "queued"})
+        return {"command_id": command["command_id"], "state": "queued", "reused": False}
+
+
+def _task_records(root: Path) -> list[dict[str, Any]]:
+    records = []
+    for path in sorted((root / "tasks").glob("*.json")):
+        try:
+            record = read_json(path)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    return records
+
+
+def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
+    verb = command.get("verb")
+    params = command.get("params") if isinstance(command.get("params"), dict) else {}
+    if verb == "status":
+        records = _task_records(root)
+        counts: dict[str, int] = {}
+        for task in records:
+            state = str(task.get("state") or "unknown")
+            counts[state] = counts.get(state, 0) + 1
+        return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts}
+    if verb == "tasks":
+        records = _task_records(root)
+        state = params.get("state")
+        return {"tasks": [task for task in records if not state or task.get("state") == state]}
+    if verb == "task":
+        records = _task_records(root)
+        task_id = safe_id(str(params.get("task_id") or ""), "task_id")
+        for task in records:
+            if task.get("task_id") == task_id:
+                return {"task": task}
+        raise ValueError(f"task does not exist: {task_id}")
+    if verb == "interview":
+        run_id = safe_id(str(params.get("run_id") or command["command_id"]), "run_id")
+        questions = params.get("questions", [])
+        if not isinstance(questions, list) or not all(isinstance(item, str) and item for item in questions):
+            raise ValueError("interview questions must be a list of strings")
+        run = {
+            "run_id": run_id,
+            "workspace": command["workspace"],
+            "operation": "interview",
+            "actor": command["actor"],
+            "providers": params.get("providers", []),
+            "round": 1,
+            "questions": [{"question_id": f"q-{index + 1}", "text": value} for index, value in enumerate(questions)],
+            "answers": [],
+            "state": "awaiting_answer" if questions else "completed",
+            "created_at": now(),
+            "updated_at": now(),
+        }
+        with assignment_lock(root):
+            runs = queue_root(root) / "runs"
+            existing = read_json(runs / f"{run_id}.json")
+            if existing:
+                return {"run": existing, "reused": True}
+            atomic_write(runs / f"{run_id}.json", run)
+        return {"run": run, "reused": False}
+    if verb == "answer":
+        run_id = safe_id(str(params.get("run_id") or ""), "run_id")
+        question_id = safe_id(str(params.get("question_id") or ""), "question_id")
+        value = params.get("value")
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("answer value must be a non-empty string")
+        with assignment_lock(root):
+            run_path = queue_root(root) / "runs" / f"{run_id}.json"
+            run = read_json(run_path)
+            if not run or run.get("workspace") != command["workspace"]:
+                raise ValueError("run does not exist in this workspace")
+            if run.get("round") != params.get("round", run.get("round")):
+                raise ValueError("answer belongs to a stale interview round")
+            if not any(item.get("question_id") == question_id for item in run.get("questions", [])):
+                raise ValueError(f"question does not exist: {question_id}")
+            if not any(item.get("question_id") == question_id for item in run.get("answers", [])):
+                run.setdefault("answers", []).append({"question_id": question_id, "value": value, "actor": command["actor"], "command_id": command["command_id"]})
+            if len(run["answers"]) >= len(run.get("questions", [])):
+                run["state"] = "answered"
+            run["updated_at"] = now()
+            atomic_write(run_path, run)
+        return {"run": run}
+    if verb == "assign":
+        task_id = safe_id(str(params.get("task_id") or ""), "task_id")
+        agent = safe_id(str(params.get("agent") or ""), "agent")
+        completed = subprocess.run(
+            [str(ROOT / "bin/agent-status"), "assign", "--workspace", command["workspace"], "--state-root", str(root), "--task-id", task_id, "--agent", agent],
+            capture_output=True, text=True, check=False,
+        )
+        if completed.returncode != 0:
+            raise ValueError(completed.stderr.strip() or completed.stdout.strip() or "assignment failed")
+        try:
+            return {"assignment": json.loads(completed.stdout)}
+        except json.JSONDecodeError as exc:
+            raise ValueError("assignment returned invalid JSON") from exc
+    raise ValueError(f"unsupported orchestrator command: {verb}")
+
+
+def _expired(command: dict[str, Any]) -> bool:
+    return float(command.get("lease_until", 0)) <= time.time()
+
+
+def process_once(root: Path, expected_workspace: Path | None = None) -> list[dict[str, Any]]:
+    base = queue_root(root)
+    commands = base / "commands"
+    results = base / "results"
+    idempotency = base / "idempotency"
+    processed = []
+    paths = sorted(commands.glob("*.json")) if commands.is_dir() else []
+    for path in paths:
+        command = None
+        with assignment_lock(root):
+            try:
+                command = read_json(path)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                quarantine = base / "quarantine"
+                quarantine.mkdir(parents=True, exist_ok=True)
+                path.rename(quarantine / path.name)
+                continue
+            try:
+                if not isinstance(command, dict):
+                    raise ValueError("command must be an object")
+                command_id = safe_id(str(command.get("command_id") or ""), "command_id")
+                safe_id(str(command.get("idempotency_key") or ""), "idempotency_key")
+                if not isinstance(command.get("workspace"), str) or not isinstance(command.get("actor"), str):
+                    raise ValueError("command requires workspace and actor")
+                safe_id(command["actor"], "actor")
+                if command_id != path.stem or command.get("schema_version") != 1 or command.get("verb") not in COMMANDS:
+                    raise ValueError("malformed command envelope")
+            except (ValueError, TypeError):
+                quarantine = base / "quarantine"
+                quarantine.mkdir(parents=True, exist_ok=True)
+                path.rename(quarantine / path.name)
+                continue
+            if command.get("state") == "processing":
+                if not _expired(command):
+                    continue
+                command["state"] = "queued"
+            if command.get("state") != "queued":
+                continue
+            if expected_workspace is not None and Path(str(command.get("workspace"))).resolve() != expected_workspace.resolve():
+                command["state"] = "failed"
+                command["error"] = "command workspace does not match controller workspace"
+                command["updated_at"] = now()
+                atomic_write(path, command)
+                atomic_write(results / f"{command['command_id']}.json", command)
+                atomic_write(idempotency / f"{command['idempotency_key']}.json", {
+                    "command_id": command["command_id"],
+                    "payload_hash": command.get("payload_hash"),
+                    "state": "failed",
+                    "error": command["error"],
+                })
+                continue
+            command["state"] = "processing"
+            command["processing_at"] = time.time()
+            command["lease_until"] = time.time() + 30
+            command["updated_at"] = now()
+            atomic_write(path, command)
+        try:
+            result = {"state": "succeeded", "result": execute(root, command)}
+        except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+            result = {"state": "failed", "error": str(exc)}
+        with assignment_lock(root):
+            command = read_json(path)
+            command.update(result)
+            command["state"] = result["state"]
+            command.pop("lease_until", None)
+            command["updated_at"] = now()
+            atomic_write(path, command)
+            atomic_write(results / f"{command['command_id']}.json", command)
+            atomic_write(idempotency / f"{command['idempotency_key']}.json", {
+                "command_id": command["command_id"],
+                "payload_hash": command["payload_hash"],
+                "state": command["state"],
+                "result": command.get("result"),
+                "error": command.get("error"),
+            })
+            processed.append(command)
+    return processed
+
+
+def run_controller(root: Path, expected_workspace: Path | None = None, once: bool = False, interval: float = 0.5) -> None:
+    while True:
+        process_once(root, expected_workspace=expected_workspace)
+        if once:
+            return
+        time.sleep(interval)

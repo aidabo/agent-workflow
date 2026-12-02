@@ -1,0 +1,133 @@
+import json
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from agent_workflow.orchestrator_queue import enqueue, process_once
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+
+ADAPTER_LOADER = SourceFileLoader("agent_orchestrator_adapter", str(ROOT / "bin/agent-orchestrator-adapter"))
+ADAPTER_SPEC = spec_from_loader("agent_orchestrator_adapter", ADAPTER_LOADER)
+ADAPTER = module_from_spec(ADAPTER_SPEC)
+assert ADAPTER_SPEC.loader is not None
+ADAPTER_SPEC.loader.exec_module(ADAPTER)
+from agent_workflow.status import state_root
+
+
+class OrchestratorQueueTests(unittest.TestCase):
+    def test_two_agent_inputs_are_durable_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            first = enqueue(workspace, root, "claude", "status", {}, "same-key")
+            retry = enqueue(workspace, root, "claude", "status", {}, "same-key")
+            second = enqueue(workspace, root, "codex", "tasks", {"state": "busy"}, "other-key")
+
+            self.assertFalse(first["reused"])
+            self.assertTrue(retry["reused"])
+            self.assertNotEqual(first["command_id"], second["command_id"])
+            processed = process_once(root)
+            self.assertEqual({item["actor"] for item in processed}, {"claude", "codex"})
+            for item in processed:
+                result = json.loads((root / "orchestrator/results" / f"{item['command_id']}.json").read_text())
+                self.assertEqual(result["state"], "succeeded")
+
+    def test_same_idempotency_key_rejects_changed_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            enqueue(workspace, root, "claude", "status", {}, "same-key")
+            with self.assertRaisesRegex(ValueError, "different payload"):
+                enqueue(workspace, root, "claude", "tasks", {}, "same-key")
+
+    def test_task_command_reads_json_state_without_mutating_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "tasks").mkdir(parents=True)
+            (root / "tasks/task-1.json").write_text(json.dumps({"task_id": "task-1", "state": "busy"}))
+            enqueue(workspace, root, "deepseek", "task", {"task_id": "task-1"}, "task-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["result"]["task"]["task_id"], "task-1")
+            self.assertEqual(json.loads((root / "tasks/task-1.json").read_text())["state"], "busy")
+
+    def test_rebuilds_missing_idempotency_index_and_reclaims_expired_processing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            first = enqueue(workspace, root, "claude", "status", {}, "recover-key")
+            (root / "orchestrator/idempotency/recover-key.json").unlink()
+            recovered = enqueue(workspace, root, "claude", "status", {}, "recover-key")
+            self.assertEqual(first["command_id"], recovered["command_id"])
+            command_path = root / "orchestrator/commands" / f"{first['command_id']}.json"
+            command = json.loads(command_path.read_text())
+            command.update({"state": "processing", "lease_until": time.time() - 1})
+            command_path.write_text(json.dumps(command))
+            processed = process_once(root)
+            self.assertEqual(processed[0]["state"], "succeeded")
+            index = json.loads((root / "orchestrator/idempotency/recover-key.json").read_text())
+            self.assertEqual(index["state"], "succeeded")
+            self.assertIsNotNone(index["result"])
+
+    def test_malformed_command_is_quarantined(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            commands = root / "orchestrator/commands"
+            commands.mkdir(parents=True)
+            (commands / "bad.json").write_text("{")
+            self.assertEqual(process_once(root), [])
+            self.assertTrue((root / "orchestrator/quarantine/bad.json").exists())
+
+    def test_interview_and_answer_mutate_run_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            enqueue(workspace, root, "claude", "interview", {"run_id": "run-1", "questions": ["利用者は誰ですか"]}, "interview-key")
+            run_result = process_once(root)[0]["result"]["run"]
+            self.assertEqual(run_result["state"], "awaiting_answer")
+            enqueue(workspace, root, "codex", "answer", {"run_id": "run-1", "question_id": "q-1", "value": "スタッフ"}, "answer-key")
+            answered = process_once(root)[0]["result"]["run"]
+            self.assertEqual(answered["state"], "answered")
+
+    def test_interview_isolated_from_malformed_task_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "tasks").mkdir(parents=True)
+            (root / "tasks/bad.json").write_text("{")
+            enqueue(workspace, root, "claude", "interview", {"questions": ["Q"]}, "interview-bad-task")
+            result = process_once(root)[0]["result"]["run"]
+            self.assertEqual(result["state"], "awaiting_answer")
+
+    def test_adapter_normalizes_common_provider_commands(self):
+        self.assertEqual(ADAPTER.normalize("@orch status"), ("status", {}))
+        self.assertEqual(ADAPTER.normalize('@orchestrator answer run-1 q-1 "家族"'), ("answer", {"run_id": "run-1", "question_id": "q-1", "value": "家族"}))
+        self.assertEqual(ADAPTER.normalize("@orch assign task-1 codex"), ("assign", {"task_id": "task-1", "agent": "codex"}))
+        self.assertEqual(ADAPTER.normalize('@orch interview claude --question "利用者は誰ですか"'), ("interview", {"providers": ["claude"], "questions": ["利用者は誰ですか"]}))
+
+    def test_assign_mutation_uses_existing_status_gate_and_notification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "status": "approved", "task_ids": ["task-1"]}))
+            (root / "tasks/task-1.json").write_text(json.dumps({
+                "task_id": "task-1", "plan_id": "plan-1", "pipeline_managed": True,
+                "state": "idle", "task_status": "ready", "phase": "docs", "agent": None,
+            }))
+            enqueue(workspace, root, "claude", "assign", {"task_id": "task-1", "agent": "codex"}, "assign-key")
+            result = process_once(root)[0]["result"]["assignment"]["task"]
+            self.assertEqual(result["agent"], "codex")
+            self.assertTrue(list((root / "notifications/codex").glob("*.json")))
+
+
+if __name__ == "__main__":
+    unittest.main()
