@@ -39,3 +39,7 @@ current canonical fallback.
 
 `bin/agent-workflow orchestrator start` composes a controller pane, configured provider panes from `agents.yaml`,
 and a monitor pane. `start-orchestrator` remains the one-pane compatibility command.
+
+The provider-native startup adapter currently supports Claude's appended system prompt and Codex's initial
+prompt. DeepSeek is marked unsupported until its launcher accepts an initial prompt without embedding credentials
+in the launcher script.
