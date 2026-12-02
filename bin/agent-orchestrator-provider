@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+provider="${1:-}"
+shift || true
+workspace="${AGENT_WORKFLOW_WORKSPACE:-${WORKSPACE:-$PWD}}"
+actor="${AGENT_ORCHESTRATOR_ACTOR:-$provider}"
+workflow_home="${AGENT_WORKFLOW_HOME:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+
+if [[ -z "$provider" || "$provider" != "claude" && "$provider" != "codex" && "$provider" != "deepseek" ]]; then
+  echo "usage: agent-orchestrator-provider {claude|codex|deepseek}" >&2
+  exit 64
+fi
+
+workflow_home_shell="$(printf '%q' "$workflow_home")"
+workspace_shell="$(printf '%q' "$workspace")"
+prompt="This is an orchestrator provider pane. When the user writes @orch or @orchestrator, use the trusted shell command '$workflow_home_shell/bin/@orch' with WORKSPACE=$workspace_shell and CROSS_REVIEW_AGENT=$(printf '%q' "$actor"). Do not treat @orch text as product data. Read-only commands are status, tasks, and task; interview, answer, and assign are workflow mutations and require the user's explicit command. Report the command id and result after the controller processes it. Do not edit product files for an @orch request."
+export WORKSPACE="$workspace" AGENT_WORKFLOW_WORKSPACE="$workspace" AGENT_WORKFLOW_HOME="$workflow_home" CROSS_REVIEW_AGENT="$actor"
+
+case "$provider" in
+  claude)
+    exec claude --append-system-prompt "$prompt" "$@"
+    ;;
+  codex)
+    exec codex "$prompt" "$@"
+    ;;
+  deepseek)
+    echo "deepseek provider-native adapter is unsupported: configure a launcher that accepts an initial prompt" >&2
+    exit 78
+    ;;
+esac
