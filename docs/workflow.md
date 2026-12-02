@@ -23,6 +23,47 @@ flowchart TD
 
 `checkpoint`はtaskの進行を表す`phase/state/task_status`とは別の復元用metadataである。`resume`は候補とpromptを表示し、`agent`/`start`の新規session起動時は安全条件を満たす候補を該当paneへ自動投入する。branch・PR・未commit変更などに警告があるtaskは人の確認を待つ。
 
+## 主taskとレビューの分離
+
+レビュー通知や別agentの調査は、現在の主taskを置き換えない。リーダーは先に主taskの`task_id`、branch、next action、phaseをcheckpointから再確認し、レビューは副作業として別subagentまたはreview専用worktreeへ委任する。レビュー開始・完了を理由に、主taskの`current_task_id`、phase、state、担当paneを変更してはいけない。
+
+レビュー対応の順序は次のとおりとする。
+
+1. 主taskのnext actionを維持したまま、review inboxと現在headを確認する。
+2. レビュー本文を別subagentに読ませ、修正必須・提案・人判断待ちを分類する。
+3. 修正が必要な場合だけ、主taskと同じ目的のbranch／worktreeへ反映する。
+4. review処理後に、主taskのcheckpoint／task state／branch／PRを再照合する。
+
+別プロジェクトのレビューは主taskの実装作業へ混ぜず、独立したtask／worktree／subagentとして扱う。レビューのために主taskを中断したり、レビュー結果だけを見て主taskを`done`にしてはいけない。
+
+レビュー後継続を使う場合は、workspaceの`workflow.yaml`に次を設定する。
+
+```yaml
+continue_after_review: true
+review_followup_mode: blocking
+```
+
+`blocking`はCHANGES_REQUESTED、[高]／[中]指摘、テスト失敗、秘密値検出をfollow-up対象にする。`all`はこれに加えてreviewerの提案も対象にする。既存taskがある場合はtaskを上書きせず、欠けたfollow-up eventだけを補修する。
+
+## worker完了とorchestratorの関係
+
+workerは完了時に専用の対話メッセージをorchestratorへ送るのではなく、次の状態更新を行う。
+
+```text
+worker: status test / checkpoint
+worker: status end
+        ↓
+.agent-workflow/state/tasks/<task-id>.json
+.agent-workflow/state/checkpoints/<task-id>.json
+.agent-workflow/state/agents/<agent>.json
+        ↓
+monitor / advance / resume が再読込
+```
+
+`status end` がtaskを`done`にし、agentのactive taskから外す。PRがある場合は、monitorの`advance`がGitHubのmerge状態を確認し、merge commitをtaskとfinal checkpointへ記録する。assignmentの通知はworkerへ送るが、worker完了をorchestrator sessionへ直接pushするイベント契約は現在持たない。即時通知が必要な場合も、まずこのstateを正本として再読込する。
+
+レビュー後の継続を有効にした場合は、cross-reviewがreviewed HEADを`base_head`としてfollow-up taskを一度だけ作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。
+
 ## task_statusの遷移
 
 下の図は`task_status`だけを表す。`phase`と`state`は直交するmetadataであり、図のnode名に

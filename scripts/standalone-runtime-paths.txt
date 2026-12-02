@@ -2,4 +2,5 @@
 # They are excluded from the 10-agent-tools copy-manifest comparison.
 cross-review/merge_gate.py
 cross-review/sync_labels.py
+cross-review/followup.py
 agent-notify/monitor-supervisor.sh
