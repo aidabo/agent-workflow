@@ -286,6 +286,9 @@ assign_ready_tasks
 if [[ "$force_new" != "true" ]] && tmux has-session -t "$session" 2>/dev/null; then
   pane_count="$(tmux list-panes -t "$session" -F '#{pane_id}' 2>/dev/null | wc -l | tr -d ' ')"
   if [[ "$pane_count" == "$expected_panes" ]]; then
+    tmux set-environment -t "$session" AGENT_WORKFLOW_WORKSPACE "$repo_root"
+    tmux set-environment -t "$session" AGENT_WORKFLOW_STATE_ROOT "$workflow_state_root"
+    tmux set-environment -t "$session" AGENT_WORKER_SESSION "$session"
     echo "[start-agents] Session '$session' exists with $pane_count pane(s). Attaching."
     AGENT_WORKFLOW_WORKSPACE="$repo_root" \
     AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS="$configured_auto_assign_agents" \
@@ -446,6 +449,9 @@ send_resume_prompt() {
 # ── Create tmux session ───────────────────────────────────────
 echo "[start-agents] Creating session: $launch_session"
 tmux new-session -d -s "$launch_session" -n agents -c "$repo_root" || cleanup_and_exit "Failed to create session"
+tmux set-environment -t "$launch_session" AGENT_WORKFLOW_WORKSPACE "$repo_root"
+tmux set-environment -t "$launch_session" AGENT_WORKFLOW_STATE_ROOT "$workflow_state_root"
+tmux set-environment -t "$launch_session" AGENT_WORKER_SESSION "$launch_session"
 
 # ── Enable pane status bar showing agent name — role ─────────
 # Shows agent identity as a one-line bar at the top of each pane border.

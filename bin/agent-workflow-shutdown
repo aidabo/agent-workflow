@@ -57,6 +57,8 @@ fi
 worker_session="${explicit_session:-${AGENTS_SESSION:-${session_name_from_config:-$(basename "$workspace" | tr '.:' '__')-agent-workflow-agents}}}"
 current_session="$(tmux display-message -p '#S' 2>/dev/null || true)"
 current_workspace="$(tmux show-environment -t "=${current_session}" -v AGENT_ORCHESTRATOR_WORKSPACE 2>/dev/null || true)"
+current_worker_workspace="$(tmux show-environment -t "=${current_session}" -v AGENT_WORKFLOW_WORKSPACE 2>/dev/null || true)"
+current_worker_session="$(tmux show-environment -t "=${current_session}" -v AGENT_WORKER_SESSION 2>/dev/null || true)"
 monitor_session="${AGENTS_MONITOR_SESSION:-agent-workflow-monitor}"
 declare -a sessions=()
 add_session() {
@@ -66,13 +68,14 @@ add_session() {
   sessions+=("$candidate")
 }
 add_session "$worker_session"
-if [[ "$current_session" == "$worker_session" || "$current_workspace" == "$workspace" ]]; then
+if [[ "$current_session" == "$worker_session" || "$current_workspace" == "$workspace" || "$current_worker_workspace" == "$workspace" ]]; then
   add_session "$current_session"
 fi
 while IFS= read -r candidate; do
   [[ -n "$candidate" ]] || continue
   candidate_workspace="$(tmux show-environment -t "=$candidate" -v AGENT_ORCHESTRATOR_WORKSPACE 2>/dev/null || true)"
-  [[ "$candidate_workspace" == "$workspace" ]] && add_session "$candidate"
+  candidate_worker_workspace="$(tmux show-environment -t "=$candidate" -v AGENT_WORKFLOW_WORKSPACE 2>/dev/null || true)"
+  [[ "$candidate_workspace" == "$workspace" || "$candidate_worker_workspace" == "$workspace" ]] && add_session "$candidate"
 done < <(tmux list-sessions -F '#S' 2>/dev/null || true)
 
 declare -a checkpointed=()
@@ -118,7 +121,9 @@ quoted_root="$(printf '%q' "$root")"
 quoted_workspace="$(printf '%q' "$workspace")"
 quoted_state_root="$(printf '%q' "$state_root")"
 resume_inspect="$quoted_root/bin/agent-workflow resume --workspace $quoted_workspace --state-root $quoted_state_root"
-resume_start="cd $quoted_workspace && AGENT_WORKFLOW_STATE_ROOT=$quoted_state_root $quoted_root/bin/agent-workflow agent"
+resume_worker_session="${current_worker_session:-$worker_session}"
+quoted_worker_session="$(printf '%q' "$resume_worker_session")"
+resume_start="cd $quoted_workspace && AGENT_WORKFLOW_STATE_ROOT=$quoted_state_root $quoted_root/bin/agent-workflow agent $quoted_worker_session"
 resume_orchestrator="$quoted_root/bin/agent-workflow orchestrator start --workspace $quoted_workspace"
 printf '#!/usr/bin/env bash\nset -euo pipefail\n%s\n%s\n# Run this in a separate tmux client when the worker is ready:\n# %s\n' "$resume_inspect" "$resume_start" "$resume_orchestrator" >"$resume_tmp"
 chmod 600 "$resume_tmp"
