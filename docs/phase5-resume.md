@@ -74,6 +74,8 @@ bin/agent-workflow shutdown --terminate --workspace "$WORKSPACE"
 
 画面だけを離れてagentを継続させる場合は`bin/agent-workflow shutdown --detach`を使う。`--terminate`はcheckpoint保存に失敗した場合、sessionを終了せずに停止する。成功時のresume commandは`<state-root>/shutdown/last-resume.sh`へ保存される。monitorは既定では残し、`--include-monitor`を付けた場合だけ終了する。
 
+`last-resume.sh`はworkerのresume確認・起動を行い、orchestratorの起動commandはコメント付きで表示する。workerが起動した後、別のtmux clientで表示されたorchestrator commandを実行する。
+
 `checkpoint`はtaskの現在状態を読み、branch、PR、test、review、next actionを保存する。taskのphaseやstatusを勝手に変更しない。
 `review.head_sha`はレビュー対象のhead、top-level `head_sha`は現在のtask headであり、異なる場合は再レビューが必要である。
 taskのcommitを記録する`status begin/update/test/end --commit`には、`git rev-parse HEAD`で得た完全SHAを渡す。短縮SHAを混ぜると同一commitでも不一致warningになる。

@@ -37,7 +37,6 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$mode" ]] || { usage; exit 64; }
 workspace="$(cd "${workspace:-$(find_workspace)}" && pwd)"
-state_root="$(cd "${state_root:-$workspace/.agent-workflow/state}" && pwd)"
 
 if [[ "$mode" == detach ]]; then
   [[ -n "${TMUX:-}" ]] || { echo "agent-workflow shutdown: not inside tmux; nothing to detach" >&2; exit 0; }
@@ -46,9 +45,14 @@ if [[ "$mode" == detach ]]; then
   exec tmux detach-client -t "$client_tty"
 fi
 
+state_root="${state_root:-$workspace/.agent-workflow/state}"
+mkdir -p "$state_root"
+chmod 700 "$state_root"
+state_root="$(cd "$state_root" && pwd)"
+
 session_name_from_config=""
 if [[ -f "$workspace/agents.yaml" ]]; then
-  session_name_from_config="$(sed -n 's/^[[:space:]]*session:[[:space:]]*//p' "$workspace/agents.yaml" | head -1 | tr -d "\"'")"
+  session_name_from_config="$(sed -n 's/^session:[[:space:]]*//p' "$workspace/agents.yaml" | head -1 | tr -d "\"'")"
 fi
 worker_session="${explicit_session:-${AGENTS_SESSION:-${session_name_from_config:-$(basename "$workspace" | tr '.:' '__')-agent-workflow-agents}}}"
 current_session="$(tmux display-message -p '#S' 2>/dev/null || true)"
@@ -72,6 +76,28 @@ while IFS= read -r candidate; do
 done < <(tmux list-sessions -F '#S' 2>/dev/null || true)
 
 declare -a checkpointed=()
+task_list_tmp="$(mktemp)"
+if ! python3 - "$state_root/tasks" >"$task_list_tmp" <<'PY'
+import json
+import pathlib
+import sys
+for path in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
+    try:
+        task = json.loads(path.read_text())
+    except (OSError, ValueError, TypeError):
+        print(f"cannot read task state: {path}", file=sys.stderr)
+        raise SystemExit(2)
+    if task.get("state") in {"done", "stale"} or task.get("task_status") == "done":
+        continue
+    agent = task.get("agent")
+    if isinstance(agent, str) and agent:
+        print("\t".join((str(task.get("task_id") or path.stem), agent, str(task.get("next_action") or ""))))
+PY
+then
+  rm -f "$task_list_tmp"
+  echo "agent-workflow shutdown: could not enumerate tasks; sessions were not terminated" >&2
+  exit 2
+fi
 while IFS=$'\t' read -r task_id agent next_action; do
   [[ -n "$task_id" && -n "$agent" ]] || continue
   next_action="${next_action:-resume after tmux session termination; verify branch and uncommitted changes}"
@@ -80,22 +106,8 @@ while IFS=$'\t' read -r task_id agent next_action; do
     exit 2
   fi
   checkpointed+=("$task_id")
-done < <(python3 - "$state_root/tasks" <<'PY'
-import json
-import pathlib
-import sys
-for path in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
-    try:
-        task = json.loads(path.read_text())
-    except (OSError, ValueError, TypeError):
-        continue
-    if task.get("state") in {"done", "stale"} or task.get("task_status") == "done":
-        continue
-    agent = task.get("agent")
-    if isinstance(agent, str) and agent:
-        print("\t".join((str(task.get("task_id") or path.stem), agent, str(task.get("next_action") or ""))))
-PY
-)
+done < "$task_list_tmp"
+rm -f "$task_list_tmp"
 
 shutdown_dir="$state_root/shutdown"
 mkdir -p "$shutdown_dir"
@@ -107,20 +119,27 @@ quoted_workspace="$(printf '%q' "$workspace")"
 quoted_state_root="$(printf '%q' "$state_root")"
 resume_inspect="$quoted_root/bin/agent-workflow resume --workspace $quoted_workspace --state-root $quoted_state_root"
 resume_start="cd $quoted_workspace && AGENT_WORKFLOW_STATE_ROOT=$quoted_state_root $quoted_root/bin/agent-workflow agent"
-printf '#!/usr/bin/env bash\nset -euo pipefail\n%s\n%s\n' "$resume_inspect" "$resume_start" >"$resume_tmp"
+resume_orchestrator="$quoted_root/bin/agent-workflow orchestrator start --workspace $quoted_workspace"
+printf '#!/usr/bin/env bash\nset -euo pipefail\n%s\n%s\n# Run this in a separate tmux client when the worker is ready:\n# %s\n' "$resume_inspect" "$resume_start" "$resume_orchestrator" >"$resume_tmp"
 chmod 600 "$resume_tmp"
 mv -f "$resume_tmp" "$resume_file"
 
+terminated=0
 for session in "${sessions[@]}"; do
   [[ "$session" == "$current_session" ]] && continue
-  tmux kill-session -t "=$session" 2>/dev/null || true
+  if tmux has-session -t "=$session" 2>/dev/null; then
+    tmux kill-session -t "=$session" 2>/dev/null || true
+    tmux has-session -t "=$session" 2>/dev/null || terminated=$((terminated + 1))
+  fi
 done
 if [[ "$include_monitor" == true ]]; then tmux kill-session -t "=$monitor_session" 2>/dev/null || true; fi
-echo "agent-workflow shutdown: terminated ${#sessions[@]} session(s)"
+echo "agent-workflow shutdown: terminated $terminated session(s)"
 echo "checkpointed tasks: ${#checkpointed[@]}"
 echo "resume command file: $resume_file"
 echo "resume inspect: $resume_inspect"
 echo "resume start: $resume_start"
+echo "resume orchestrator (separate client): $resume_orchestrator"
 if [[ -n "$current_session" && " ${sessions[*]} " == *" $current_session "* ]]; then
+  tmux has-session -t "=$current_session" 2>/dev/null && terminated=$((terminated + 1))
   tmux run-shell -b "sleep 1; tmux kill-session -t =$(printf '%q' "$current_session")" 2>/dev/null || true
 fi
