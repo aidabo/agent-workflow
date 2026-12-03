@@ -364,8 +364,8 @@ build_identity_export() {
   local pane_index="${target##*.}"
   window_index="${window_index%%.*}"
 
-  printf 'export CLAWHIP_NOTIFY_SESSION=%q CLAWHIP_NOTIFY_PANE_ROLE=%q CLAWHIP_NOTIFY_PANE_TARGET=%q CLAWHIP_NOTIFY_PANE_ID=%q CLAWHIP_NOTIFY_PANE_TITLE=%q CLAWHIP_NOTIFY_WINDOW_INDEX=%q CLAWHIP_NOTIFY_PANE_INDEX=%q CLAWHIP_NOTIFY_STATE_ROOT=%q CLAWHIP_NOTIFY_PROJECT_ROOT=%q AGENT_TOOLS_HOME=%q CROSS_REVIEW_HOME=%q' \
-    "$session_name" "$role" "$target" "$pane_id" "$title" "$window_index" "$pane_index" "$notify_state_root" "$repo_root" "$agent_tools_home" "$cross_review_home"
+  printf 'export CLAWHIP_NOTIFY_SESSION=%q CLAWHIP_NOTIFY_PANE_ROLE=%q CLAWHIP_NOTIFY_PANE_TARGET=%q CLAWHIP_NOTIFY_PANE_ID=%q CLAWHIP_NOTIFY_PANE_TITLE=%q CLAWHIP_NOTIFY_WINDOW_INDEX=%q CLAWHIP_NOTIFY_PANE_INDEX=%q CLAWHIP_NOTIFY_STATE_ROOT=%q CLAWHIP_NOTIFY_PROJECT_ROOT=%q AGENT_TOOLS_HOME=%q CROSS_REVIEW_HOME=%q AGENT_WORKFLOW_HOME=%q AGENT_WORKFLOW_WORKSPACE=%q AGENT_WORKFLOW_STATE_ROOT=%q' \
+    "$session_name" "$role" "$target" "$pane_id" "$title" "$window_index" "$pane_index" "$notify_state_root" "$repo_root" "$agent_tools_home" "$cross_review_home" "$agent_tools_home" "$repo_root" "$workflow_state_root"
 }
 
 # ── Cleanup helper ────────────────────────────────────────────

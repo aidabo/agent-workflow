@@ -11,7 +11,7 @@ usage: bin/agent-workflow <command> [args...]
 
 commands:
   check       validate local tools and cross-review configuration
-  agent       validate configuration and start configured tmux agents (auto-resume eligible checkpoints)
+  agent [orch] validate configuration and start configured tmux agents; orch also starts the orchestrator session
   start       start configured tmux agents (auto-resume eligible checkpoints)
   monitor     open the agent monitor
   start-orchestrator
@@ -76,7 +76,16 @@ shift || true
 case "$command_name" in
   help|-h|--help) usage ;;
   check) check_config full ;;
-  agent) check_config agent; exec "$root/bin/agent-start" "$@" ;;
+  agent)
+    check_config agent
+    if [[ "${1:-}" == "orch" || "${1:-}" == "orchestrator" ]]; then
+      shift
+      if ! "$root/bin/agent-orchestrator-session" --with-agents --with-monitor --detach; then
+        echo "[agent-workflow] WARNING: orchestrator session could not be started; continuing with worker agents only." >&2
+      fi
+    fi
+    exec "$root/bin/agent-start" "$@"
+    ;;
   start) exec "$root/bin/agent-start" "$@" ;;
   start-orchestrator) exec "$root/bin/agent-orchestrator-session" "$@" ;;
   monitor) exec "$root/bin/agent-monitor" "$@" ;;

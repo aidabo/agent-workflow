@@ -54,6 +54,7 @@ REPOS=(
 |---|---|---|
 | `check` | `gh`、`python3`、`flock`、`REPOS`設定を検査する | 初回設定、cron切り分け |
 | `agent` | `check`後にtmuxのagent paneを起動する | 毎日の作業開始 |
+| `agent orch` | workerとorchestratorの両方を起動する（orchestrator失敗時はworkerのみ継続） | 複数agentの作業開始 |
 | `monitor` | agent/task/cross-reviewの監視画面を開く | 作業状況の確認 |
 | `orchestrator start` | controller・複数provider pane・monitorを同じtmux sessionへ起動する | 複数agentからorchestratorを使うとき |
 | `orchestrator command` | agent paneからcanonical commandをqueueへ送る | `status`／`tasks`／`task`の確認 |
@@ -66,6 +67,8 @@ REPOS=(
 | `gate` | 1件のPRをdry-run判定する | 1件の`ELIGIBLE`/`BLOCKED`確認 |
 | `observe` | `automation:auto-merge`ラベル付きopen PRを一括観測する | cron、夜間のdry-run観測 |
 | `cron check` | cross-reviewとobserverのcron登録状態を確認する | 初回設定の確認 |
+
+worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch answer`、`@orch assign`を使います。
 | `cron install` | cross-review watchとobserverをcrontabへ登録する | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
 
