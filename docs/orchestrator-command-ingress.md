@@ -40,6 +40,9 @@ current canonical fallback.
 `bin/agent-workflow orchestrator start` composes a controller pane, configured provider panes from `agents.yaml`,
 and a monitor pane. `start-orchestrator` remains the one-pane compatibility command.
 
-The provider-native startup adapter currently supports Claude's appended system prompt and Codex's initial
-prompt. DeepSeek is marked unsupported until its launcher accepts an initial prompt without embedding credentials
-in the launcher script.
+The provider-native startup adapter supports Claude's appended system prompt and Codex's initial prompt. DeepSeek
+uses `bin/agent-orchestrator-deepseek`, which requires `DEEPSEEK_API_KEY` at runtime and never stores the key in
+the launcher. The old credential-bearing launcher must be revoked and replaced before use. A bounded provider
+smoke can be run with `scripts/orchestrator-provider-e2e.sh`; DeepSeek is included only when explicitly configured.
+For example: `ORCH_E2E_PROVIDERS=claude,codex scripts/orchestrator-provider-e2e.sh`. DeepSeek additionally
+requires a newly issued `DEEPSEEK_API_KEY`; the harness accepts only the read-only initial command `@orch status`.

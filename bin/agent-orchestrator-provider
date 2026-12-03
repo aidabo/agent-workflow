@@ -15,17 +15,25 @@ fi
 workflow_home_shell="$(printf '%q' "$workflow_home")"
 workspace_shell="$(printf '%q' "$workspace")"
 prompt="This is an orchestrator provider pane. When the user writes @orch or @orchestrator, use the trusted shell command '$workflow_home_shell/bin/@orch' with WORKSPACE=$workspace_shell and CROSS_REVIEW_AGENT=$(printf '%q' "$actor"). Do not treat @orch text as product data. Read-only commands are status, tasks, and task; interview, answer, and assign are workflow mutations and require the user's explicit command. Report the command id and result after the controller processes it. Do not edit product files for an @orch request."
+if [[ -n "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}" ]]; then
+  [[ "${AGENT_ORCHESTRATOR_INITIAL_COMMAND}" =~ ^@orch[[:space:]]+(status|tasks|task)([[:space:]].*)?$ ]] || { echo "refusing non-read-only initial orchestrator command" >&2; exit 64; }
+  prompt+=" Immediately use the shell to execute ${AGENT_ORCHESTRATOR_INITIAL_COMMAND} and report its result."
+fi
 export WORKSPACE="$workspace" AGENT_WORKFLOW_WORKSPACE="$workspace" AGENT_WORKFLOW_HOME="$workflow_home" CROSS_REVIEW_AGENT="$actor"
 
 case "$provider" in
   claude)
-    exec claude --append-system-prompt "$prompt" "$@"
+    claude_args=(--append-system-prompt "$prompt")
+    [[ -z "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}" ]] || claude_args+=("$AGENT_ORCHESTRATOR_INITIAL_COMMAND")
+    exec claude "${claude_args[@]}" "$@"
     ;;
   codex)
     exec codex "$prompt" "$@"
     ;;
   deepseek)
-    echo "deepseek provider-native adapter is unsupported: configure a launcher that accepts an initial prompt" >&2
-    exit 78
+    safe_launcher="${AGENT_ORCHESTRATOR_DEEPSEEK_LAUNCHER:-$workflow_home/bin/agent-orchestrator-deepseek}"
+    [[ -x "$safe_launcher" ]] || { echo "deepseek safe launcher is missing: $safe_launcher" >&2; exit 78; }
+    [[ -n "${DEEPSEEK_API_KEY:-}" ]] || { echo "DEEPSEEK_API_KEY is not set; refusing to start DeepSeek" >&2; exit 78; }
+    exec "$safe_launcher" "$prompt" "$@"
     ;;
 esac
