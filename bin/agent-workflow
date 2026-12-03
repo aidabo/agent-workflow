@@ -71,6 +71,24 @@ check_config() {
   fi
 }
 
+find_agent_workspace() {
+  local candidate
+  candidate="${AGENTS_PROJECT_ROOT:-}"
+  if [[ -n "$candidate" ]]; then
+    cd "$candidate" && pwd
+    return 0
+  fi
+  candidate="$(pwd)"
+  while [[ "$candidate" != "/" ]]; do
+    if [[ -f "$candidate/agents.yaml" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+    candidate="$(dirname "$candidate")"
+  done
+  cd "$root/.." && pwd
+}
+
 command_name="${1:-help}"
 shift || true
 case "$command_name" in
@@ -80,7 +98,8 @@ case "$command_name" in
     check_config agent
     if [[ "${1:-}" == "orch" || "${1:-}" == "orchestrator" ]]; then
       shift
-      if ! "$root/bin/agent-orchestrator-session" --with-agents --with-monitor --detach; then
+      agent_workspace="$(find_agent_workspace)"
+      if ! "$root/bin/agent-orchestrator-session" --workspace "$agent_workspace" --with-agents --with-monitor --detach; then
         echo "[agent-workflow] WARNING: orchestrator session could not be started; continuing with worker agents only." >&2
       fi
     fi

@@ -96,7 +96,7 @@ bin/agent-workflow agent orch
 @orch stop    # または @orch down
 ```
 
-`start`/`stop`はqueue commandではなくtmux sessionの起動・停止です。`status`/`tasks`/`task`/`interview`/`answer`/`assign`は従来どおりcontrollerのqueueへ送ります。
+`agent orch`はorchestratorを先にdetach起動し、その後worker sessionを起動します。orchestratorが起動できない場合もworkerは継続します。`start`/`stop`はqueue commandではなくtmux sessionの起動・停止です。`status`/`tasks`/`task`/`interview`/`answer`/`assign`は従来どおりcontrollerのqueueへ送ります。
 
 monitorはrequirement/planの状態、未割当taskと待機理由、割当済み・実行中・完了taskを分けて表示する。
 

@@ -21,8 +21,8 @@ Provider panes also expose the shell adapter as `@orch` (the canonical CLI remai
 
 The lifecycle aliases `@orch start`/`@orch up` and `@orch stop`/`@orch down` operate the dedicated tmux
 orchestrator session locally. They do not enqueue a workflow mutation. `bin/agent-workflow agent orch` starts the
-worker session and then starts the orchestrator detached; if the orchestrator cannot start, the worker startup still
-continues with a warning.
+orchestrator detached first and then starts the worker session; if the orchestrator cannot start, the worker startup
+still continues with a warning.
 
 The command is written under:
 
