@@ -140,11 +140,42 @@ sync_review_label() {
   "${command[@]}" >/dev/null 2>&1 || log "warning: failed to sync workflow review label"
 }
 
+run_workflow_followup() {
+  [[ -f "$here/followup.py" ]] || return 0
+  local -a workflow_followup_args=(
+    python3 "$here/followup.py"
+    --repo "$repo_name"
+    --github-repo "$gh_repo"
+    --pr "$pr"
+    --head "$head_sha"
+    --head-short "$short"
+    --report-dir "$REPORT_DIR"
+    --review-state-dir "$STATE_DIR"
+    --source-worktree "$src"
+    --state-root "${AGENT_WORKFLOW_STATE_ROOT:-}"
+  )
+  if [[ -n "${AGENT_WORKFLOW_CONFIG:-}" ]]; then
+    workflow_followup_args+=(--config "$AGENT_WORKFLOW_CONFIG")
+  fi
+  for reviewer in "${label_reviewers[@]}"; do
+    workflow_followup_args+=(--reviewer "$reviewer")
+  done
+  local followup_result
+  local followup_rc=0
+  followup_result="$("${workflow_followup_args[@]}" 2>&1)" || followup_rc=$?
+  if (( followup_rc != 0 )); then
+    log "review follow-up failed (exit=$followup_rc): $(tr '\n' ' ' <<<"$followup_result")"
+  elif [[ "$followup_result" == *'"created": true'* ]]; then
+    log "review follow-up: $(tr '\n' ' ' <<<"$followup_result")"
+  fi
+}
+
 if [[ "$force" == 1 ]]; then
   rm -f "$STATE_DIR/$repo_name-$pr.limit"
 fi
 
 if [[ ${#pending[@]} -eq 0 ]]; then
+  run_workflow_followup
   sync_review_label
   log "nothing to do"
   exit 0
@@ -451,6 +482,7 @@ for i in "${!pids[@]}"; do
 done
 
 sync_review_label
+run_workflow_followup
 
 # 作者が手すきなら 1 行で知らせる（作業中なら次の watch 巡回で）
 "$here/notify.sh" || true

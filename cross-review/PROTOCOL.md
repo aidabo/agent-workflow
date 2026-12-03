@@ -38,6 +38,7 @@
     **ユーザーへの報告に「レビュアーの提案」として短くまとめて渡す**（採るかどうかはユーザーが決める）。黙って捨てない。
   - 処理したら、その `*.txt` と `*.txt.notified` を消す。
 - **ユーザーの現在の指示を優先する。** 別の作業中に届いたら、区切りで対応する。
+- **主taskをレビューで置き換えない。** review通知は副作業として処理し、作業開始時に主taskの`task_id`・branch・next action・phaseを再確認する。レビューの開始・完了で`current_task_id`、phase/state、担当paneを変更せず、必要ならreview専用subagent/worktreeへ委任する。レビュー後は主taskのcheckpoint／PR／headを再照合する。
 - **秘密の値（`secrets✗`）の指摘は必ず直す。** 値をコードから消すだけでなく、その鍵・パスワードは漏れたものとして
   ユーザーに伝え、無効化と再発行を頼む（git の履歴と公開された PR に残るため）。
 - **全員が APPROVE なら、もう push しない。** 低（[低]）の指摘は直さず、必要なら「後で対応」と PR コメントに書くだけ
@@ -45,8 +46,8 @@
 - merge待ちせず次へ進む設定の場合も、APPROVE済みPRへ追加pushしない。`workflow.yaml`の
   `continue_after_review: true`により継続するときは、レビュー済みHEADをbaseに**別branch・別task**を作る。
   `review_followup_mode`は`none`（作らない）、`blocking`（未解決指摘だけ）、`all`（非blocking提案も含む）
-  から選び、元PRのmerge追跡はそのまま維持する。現在はagentが従う運用契約であり、review report本文から
-  follow-up taskを自動生成するruntime接続は後続実装である。
+  から選び、元PRのmerge追跡はそのまま維持する。runtimeはreview reportと`.done` markerが全件そろった後、
+  reviewed HEADからfollow-up task／worktreeを冪等生成し、既存のassign-ready経路へ渡す。既定は生成しない。
 - **再レビューは前回の続き。** レビュアーは前回の指摘が直ったかと、前回からの差分で壊れたところだけを見る。
 - **回数の上限。** 1 つの PR の自動レビューは `MAX_ROUNDS`（既定 4 = 初回 + 再レビュー 3 回）まで。超えると
   `*-limit.txt` が届く。届いたらその PR への修正・push をやめ、ユーザーの判断を待つ（ポインタは消す）。

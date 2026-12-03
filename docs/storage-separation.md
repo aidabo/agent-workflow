@@ -17,6 +17,12 @@
 
 GitHubのPR・コメント・label・branchは共有される。ローカルreport/state/inbox/worktree/cronだけを分ける。
 
+## 現在の正本ストレージ
+
+現在のworkflowはSQLiteやcontainerを使わず、`<workspace>/.agent-workflow/state/`のJSONファイルを正本にする。task、agent index、checkpoint、assignment notification、plan、review-followup eventを分けて保存し、read-modify-writeは`assignment.lock`と個別ファイルlockで直列化する。orchestrator providerの入出力も検証済みJSON artifactとして保存する。
+
+SQLite／Redisなどのcontainer化は現在の実装ではなく、複数worker・履歴検索・分散実行が実測上必要になった場合の別設計である。導入する場合も、まず既存JSONとの移行・rollback・file lockとの責務分離を決め、現行runtimeを直接置き換えない。
+
 11側のmonitorは、移行前に10側で完了したMERGED/CLOSED PRの履歴だけ、旧report/stateを読み取り専用でfallback表示する。新しいレビューの判定や巡回には旧stateを使わない。旧領域は各workspaceの`.agent-tools/reviews/`をREPOSごとに自動検出し、`LEGACY_STATE_DIR` / `LEGACY_REPORT_DIR`で上書きできる。移行後に旧履歴を表示しない場合は`LEGACY_FALLBACK=0`にする。
 
 ## 切り替え手順
