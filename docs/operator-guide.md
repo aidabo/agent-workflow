@@ -8,8 +8,8 @@
 | 名前 | 役割 |
 |---|---|
 | worker session | Claude／DeepSeek／Codexが実作業をするpane。通常は`agent`で起動 |
-| orchestrator session | controller、provider pane、monitorをまとめたpane。`agent orch`または`@orch up`で起動 |
-| monitor session | task、agent、PR、reviewを見るboard。通常は`agent-workflow-monitor` |
+| orchestrator session | controller、provider pane、monitor paneをまとめたsession。`agent orch`または`@orch up`で起動 |
+| separate monitor session | `bin/agent-workflow monitor`で作る別session。通常は`agent-workflow-monitor` |
 
 workerとorchestratorは別sessionです。provider paneからの`@orch status`や`@orch assign`はqueueへ送られ、worker paneへ直接キー入力はしません。
 
@@ -86,7 +86,7 @@ workflowを変更する操作は明示的に実行します。
 
 ## monitorの見方
 
-- `a`: 現在の割当・進行中taskと、完了を含む全taskを切り替え
+- `a`: 未割当・待機taskを含める／含めないを切り替え（完了taskは常に表示）
 - `j/k` または ↑/↓: task一覧を上下にスクロール
 - `g/G`: task一覧の先頭／末尾
 - `r`: 更新
@@ -113,10 +113,10 @@ bin/agent-workflow shutdown --terminate
 
 1. active taskをcheckpointへ保存
 2. checkpoint失敗時はsessionを終了せず停止
-3. worker／orchestrator sessionを終了
-4. 次回用のresume commandを`<state-root>/shutdown/last-resume.sh`へ保存
+3. 次回用のresume commandを`<state-root>/shutdown/last-resume.sh`へ保存
+4. worker／orchestrator sessionを終了
 
-monitorは既定では残ります。monitorも終了する場合だけ次を使います。
+`agent orch`で起動したorchestrator内のmonitor paneはorchestrator sessionと一緒に終了します。別途`bin/agent-workflow monitor`で起動したseparate monitor sessionは既定では残ります。separate monitor sessionも終了する場合だけ次を使います。
 
 ```bash
 bin/agent-workflow shutdown --terminate --include-monitor
