@@ -18,10 +18,10 @@ agent の作業branchは目的・PR系列単位で作成し、同じ目的の後
 
 ## 2. 最短セットアップ
 
-workspaceを次のようにします。
+workspaceは任意のディレクトリを使えます。以下は、この環境での構成例です。`~/work/legacy`を固定パスとして要求するものではありません。workspace直下に`agents.yaml`を置き、配下に対象repositoryを配置してください。
 
 ```text
-~/work/legacy/
+<your-workspace>/
 ├── agents.yaml
 ├── 01-ghost-front/
 ├── 11-agent-workflow/
@@ -40,6 +40,8 @@ projectごとにagent構成を管理する場合は、workspace直下の`agents.
 10-agent-toolsと11-agent-workflowを同時に使う期間は、`session:`を明示してtmux sessionを分けます。
 
 ### cross-review設定
+
+以下の`~/work/legacy`はパスの例です。実際のworkspaceに置き換えてください。
 
 ```bash
 cd ~/work/legacy/11-agent-workflow
