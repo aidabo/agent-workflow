@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, short_text, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, short_text, task_display_count, task_display_records, task_records, task_summary, truncate_display
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -115,14 +115,12 @@ def color_task_line(line: str, record: dict) -> str:
     return line
 
 
-def color_task_lines(lines: list[str], records: list[dict]) -> list[str]:
-    active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
-    active = [record for record in active if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")]
-    completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
-    visible = iter(active + completed)
+def color_task_lines(lines: list[str], records: list[dict], include_unassigned: bool = False,
+                     include_pending: bool = False, offset: int = 0) -> list[str]:
+    visible = iter(task_display_records(records, include_unassigned, include_pending)[offset:])
     colored = []
     for line in lines:
-        record = next(visible, None) if not line.lstrip().startswith("…") else None
+        record = next(visible, None) if not line.lstrip().startswith(("…", "表示")) else None
         colored.append(color_task_line(line, record) if record else line)
     return colored
 
@@ -454,6 +452,36 @@ ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
 FRAME_FIXED_ROWS = 10
 MIN_REVIEW_ROWS = 2
+LAST_TASK_OFFSET = 0
+
+
+def decode_monitor_key(keys: str) -> str | None:
+    """Normalize one raw monitor key event before single-letter matching."""
+    if "\x1b[A" in keys or "\x1bOA" in keys:
+        return "up"
+    if "\x1b[B" in keys or "\x1bOB" in keys:
+        return "down"
+    if "\x1b[5~" in keys:
+        return "page_up"
+    if "\x1b[6~" in keys:
+        return "page_down"
+    if "\x1b[H" in keys or "\x1bOH" in keys:
+        return "home"
+    if "\x1b[F" in keys or "\x1bOF" in keys:
+        return "end"
+    if any(keys.endswith(prefix) for prefix in ("\x1b", "\x1b[", "\x1b[1", "\x1b[5", "\x1b[6", "\x1bO")):
+        return "pending"
+    if "a" in keys or "A" in keys:
+        return "toggle"
+    if "g" in keys:
+        return "home"
+    if "G" in keys:
+        return "end"
+    if "j" in keys:
+        return "down"
+    if "k" in keys:
+        return "up"
+    return None
 
 
 def review_lines_free() -> int:
@@ -462,7 +490,8 @@ def review_lines_free() -> int:
     return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
 
-def frame(reviews: ReviewStatus) -> str:
+def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
+    global LAST_TASK_OFFSET
     records = task_records()
     agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
@@ -472,8 +501,10 @@ def frame(reviews: ReviewStatus) -> str:
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))
-    tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=False)
-    tasks = color_task_lines(tasks, records)
+    task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
+    LAST_TASK_OFFSET = task_offset
+    tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
+    tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
     review_lines = reviews.render()
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
     review_lines = review_lines[:review_budget]
@@ -481,8 +512,13 @@ def frame(reviews: ReviewStatus) -> str:
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)
     header = [f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []
+    view_label = "全task" if task_view_all else "割当・進行中"
+    header_line = f"{DIM}{datetime.now():%H:%M:%S}   a: {view_label}切替  j/k・↑/↓: taskスクロール  g/G: 先頭/末尾  r: 更新  q: 終了  前のセッション: prefix + L{RESET}"
+    columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
+    if columns:
+        header_line = truncate_ansi(header_line, columns)
     return "\n".join([
-        f"{DIM}{datetime.now():%H:%M:%S}   r: 更新  q: 終了  前のセッションへ: prefix + L{RESET}",
+        header_line,
         *header,
         *review_lines,
         "",
@@ -551,6 +587,9 @@ def main() -> int:
         return 0
 
     reviews = ReviewStatus(args.review_interval)
+    task_view_all = False
+    task_offset = 0
+    key_buffer = ""
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd) if sys.stdin.isatty() else None
     try:
@@ -563,7 +602,8 @@ def main() -> int:
             if time.time() - last_advance >= args.review_interval:
                 advance_merged_tasks()
                 last_advance = time.time()
-            body = "\n".join(line + "\033[K" for line in frame(reviews).split("\n"))
+            body = "\n".join(line + "\033[K" for line in frame(reviews, task_view_all, task_offset).split("\n"))
+            task_offset = LAST_TASK_OFFSET
             sys.stdout.write("\033[H" + body + "\033[J")
             sys.stdout.flush()
             shown_review = reviews.updated
@@ -572,9 +612,30 @@ def main() -> int:
                 ready, _, _ = select.select([sys.stdin] if saved else [], [], [], 0.2)
                 if ready:
                     # os.read, not sys.stdin.read: buffered stdin would keep arrow-key bytes that select can't see
-                    keys = os.read(fd, 1024).decode(errors="ignore")
+                    keys = key_buffer + os.read(fd, 1024).decode(errors="ignore")
+                    key_buffer = ""
                     if "q" in keys or "Q" in keys:
                         return 0
+                    action = decode_monitor_key(keys)
+                    if action == "pending":
+                        key_buffer = keys
+                        continue
+                    if action == "toggle":
+                        task_view_all = not task_view_all
+                        task_offset = 0
+                        break
+                    if action == "home":
+                        task_offset = 0
+                        break
+                    if action == "end":
+                        task_offset = max(0, len(task_records()) - 1)
+                        break
+                    if action in {"down", "page_down"}:
+                        task_offset += 1
+                        break
+                    if action in {"up", "page_up"}:
+                        task_offset = max(0, task_offset - 1)
+                        break
                     if "r" in keys or "R" in keys:
                         reviews.wake.set()
                         break

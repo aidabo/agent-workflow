@@ -32,6 +32,13 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_monitor_key_decoder_prioritizes_arrow_sequences(self):
+        self.assertEqual(STATUS.decode_monitor_key("\x1b[A"), "up")
+        self.assertEqual(STATUS.decode_monitor_key("\x1b[B"), "down")
+        self.assertEqual(STATUS.decode_monitor_key("\x1b"), "pending")
+        self.assertEqual(STATUS.decode_monitor_key("A"), "toggle")
+        self.assertEqual(STATUS.decode_monitor_key("G"), "end")
+
     def test_frame_names_the_review_plan_assignment_and_execution_sections(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \

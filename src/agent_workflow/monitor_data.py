@@ -238,24 +238,27 @@ def task_summary(record: dict, limit: int = 48) -> str:
     return ""
 
 
+def task_display_records(records: list[dict], include_unassigned: bool = True, include_pending: bool = False) -> list[dict]:
+    pending = [record for record in records if record.get("state") != "done" and is_assignment_pending(record)]
+    active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
+    if not include_unassigned:
+        active = [record for record in active if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")]
+    completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
+    return (pending if include_pending else []) + active + completed
+
+
 def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list[dict] | None = None,
-                      include_unassigned: bool = True) -> list[str]:
+                      include_unassigned: bool = True, offset: int = 0, include_pending: bool = False) -> list[str]:
     """Format task rows; max_rows limits visible task records and may be zero."""
     records = records if records is not None else task_records(root)
     if not records:
         return ["  現在の作業task未登録（stateなし）"]
     pending = [record for record in records if record.get("state") != "done" and is_assignment_pending(record)]
-    active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
-    if not include_unassigned:
-        active = [
-            record for record in active
-            if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")
-        ]
-    completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
-    displayable = active + completed
+    displayable = task_display_records(records, include_unassigned, include_pending)
+    offset = min(max(0, offset), max(0, len(displayable) - max(1, max_rows)))
     if max_rows <= 0 and displayable:
         return [f"  … 他 {len(displayable)} task"]
-    visible = displayable[:max_rows]
+    visible = displayable[max(0, offset):max(0, offset) + max_rows]
     lines = []
     width = max(1, shutil.get_terminal_size((120, 24)).columns)
     # Keep the action column last. Fixed columns shrink together on narrow panes.
@@ -361,7 +364,13 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         if unassigned_count and not include_unassigned:
             return [f"  割当済みtaskなし（未割当 {unassigned_count}件）"]
         return [f"  現在の作業task未登録（agentの割当待ち {len(pending)}件）" if pending else "  現在の作業task未登録"]
-    omitted = len(displayable) - len(visible)
-    if omitted:
-        lines.append(f"  … 他 {omitted} task")
+    if offset:
+        lines.append(f"  表示 {offset + 1 if visible else 0}-{offset + len(visible)} / {len(displayable)} task")
+    elif len(displayable) > len(visible):
+        lines.append(f"  … 他 {len(displayable) - len(visible)} task")
     return lines
+
+
+def task_display_count(records: list[dict], include_unassigned: bool = False, include_pending: bool = False) -> int:
+    """Return the number of records eligible for the selected task view."""
+    return len(task_display_records(records, include_unassigned, include_pending))

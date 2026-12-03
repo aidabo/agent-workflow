@@ -372,3 +372,16 @@ class MonitorDataTests(unittest.TestCase):
             (root / "tasks/active.json").write_text(json.dumps({"task_id": "active", "state": "busy", "updated_at": "2025-01-01"}))
             lines = format_task_lines(root)
             self.assertIn("active", lines[0])
+
+    def test_all_task_view_includes_unassigned_completed_and_supports_offset(self):
+        records = [
+            {"task_id": "unassigned", "state": "idle", "task_status": "ready", "assigned": False},
+            {"task_id": "active", "state": "busy", "task_status": "in_progress"},
+            {"task_id": "completed", "state": "done", "task_status": "done"},
+        ]
+        all_lines = format_task_lines(records=records, max_rows=3, include_unassigned=True, include_pending=True)
+        self.assertTrue(any("unassigned" in line for line in all_lines))
+        self.assertTrue(any("completed" in line for line in all_lines))
+        offset_lines = format_task_lines(records=records, max_rows=1, include_unassigned=True, include_pending=True, offset=1)
+        self.assertTrue(any("active" in line for line in offset_lines))
+        self.assertTrue(any("表示 2-2 / 3 task" in line for line in offset_lines))
