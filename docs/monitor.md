@@ -54,6 +54,10 @@ task欄はpane高さから表示行数を計算し、最大8件まで表示す�
 表示位置は`表示 N-M / 全件数 task`として示す。review欄とagent欄は押し出さず、低いpaneではtask欄の
 表示行数を減らす。
 
+monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`または上下矢印は上下移動、`g/G`は端へ移動、
+`r`は更新、`q`は終了、`tmux:prefix+L`は前のtmux sessionへ戻る操作である。標準tmuxではprefixが
+`Ctrl-b`なので、`Ctrl-b`を押してから`Shift-l`を押す。prefixは環境により変更できる。
+
 幅100列以上のtask行は `agent  phase  task  state  内容  次=...` の空白区切り列で表示する。
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。

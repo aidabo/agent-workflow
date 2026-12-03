@@ -513,7 +513,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     TASK_ROWS[0] = len(tasks)
     header = [f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []
     view_label = "全task" if task_view_all else "割当・進行中"
-    header_line = f"{DIM}{datetime.now():%H:%M:%S}   a: {view_label}切替  j/k・↑/↓: taskスクロール  g/G: 先頭/末尾  r: 更新  q: 終了  前のセッション: prefix + L{RESET}"
+    header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}"
     columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
     if columns:
         header_line = truncate_ansi(header_line, columns)
