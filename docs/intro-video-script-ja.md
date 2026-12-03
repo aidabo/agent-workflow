@@ -13,7 +13,7 @@
 - 音声：日本語ナレーション＋短いテロップ
 - 実演workspace：動画専用の一時workspaceを使う
 - provider：Claude／Codex／DeepSeek。DeepSeekは再発行済みkeyをshell環境から読む
-- 撮影前確認：`make check`、3 provider E2E、tmux sessionが既存作業と分離されていること
+- 撮影前確認：`make check`、`ORCH_E2E_PROVIDERS=claude,codex,deepseek scripts/orchestrator-provider-e2e.sh`、tmux sessionが既存作業と分離されていること
 
 ## 構成
 
@@ -35,11 +35,28 @@
 ```bash
 export WORKSPACE=/tmp/agent-workflow-demo
 export WORKFLOW_HOME=/path/to/11-agent-workflow
-export DEEPSEEK_API_KEY='動画撮影環境のshellからのみ設定'
+: "${DEEPSEEK_API_KEY:?shell環境で新しいDeepSeek API keyを設定してから実行してください}"
 
-cd "$WORKFLOW_HOME"
-bin/agent-workflow check
-bin/agent-workflow agent orch
+mkdir -p "$WORKSPACE"
+git -C "$WORKSPACE" init -q
+cat > "$WORKSPACE/agents.yaml" <<EOF
+agents:
+  - name: demo-claude
+    cli: claude
+  - name: demo-deepseek
+    cli: deepseek
+    command: $WORKFLOW_HOME/bin/agent-orchestrator-deepseek
+  - name: demo-codex
+    cli: codex
+EOF
+
+cd "$WORKSPACE"
+export AGENTS_PROJECT_ROOT="$WORKSPACE"
+export AGENTS_YAML="$WORKSPACE/agents.yaml"
+"$WORKFLOW_HOME/bin/agent-workflow" check
+ORCH_E2E_PROVIDERS=claude,codex,deepseek ORCH_E2E_TIMEOUT_SECONDS=180 \
+  "$WORKFLOW_HOME/scripts/orchestrator-provider-e2e.sh"
+"$WORKFLOW_HOME/bin/agent-workflow" agent orch
 ```
 
 worker pane内でorchestratorの確認を行う。
@@ -60,16 +77,16 @@ r       更新
 q       終了
 ```
 
-終了場面は実際の作業taskを使わず、動画用の一時workspaceで行う。
+終了場面は実際の作業taskを使わず、動画用の一時workspaceで行う。起動時と同じ`AGENTS_PROJECT_ROOT`を使う。
 
 ```bash
-bin/agent-workflow shutdown --terminate --workspace "$WORKSPACE"
+"$WORKFLOW_HOME/bin/agent-workflow" shutdown --terminate --workspace "$WORKSPACE"
 ```
 
 画面だけ離れる場面を入れる場合は、terminateとは別カットで次を表示する。
 
 ```bash
-bin/agent-workflow shutdown --detach
+"$WORKFLOW_HOME/bin/agent-workflow" shutdown --detach
 ```
 
 ## ナレーション全文
