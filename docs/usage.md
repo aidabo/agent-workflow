@@ -54,6 +54,7 @@ REPOS=(
 |---|---|---|
 | `check` | `gh`、`python3`、`flock`、`REPOS`設定を検査する | 初回設定、cron切り分け |
 | `agent` | `check`後にtmuxのagent paneを起動する | 毎日の作業開始 |
+| `agent orch` | workerとorchestratorの両方を起動する（orchestrator失敗時はworkerのみ継続） | 複数agentの作業開始 |
 | `monitor` | agent/task/cross-reviewの監視画面を開く | 作業状況の確認 |
 | `orchestrator start` | controller・複数provider pane・monitorを同じtmux sessionへ起動する | 複数agentからorchestratorを使うとき |
 | `orchestrator command` | agent paneからcanonical commandをqueueへ送る | `status`／`tasks`／`task`の確認 |
@@ -68,6 +69,8 @@ REPOS=(
 | `cron check` | cross-reviewとobserverのcron登録状態を確認する | 初回設定の確認 |
 | `cron install` | cross-review watchとobserverをcrontabへ登録する | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
+
+worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch answer`、`@orch assign`を使います。
 
 `agent`と`monitor`は利用者向けの主要commandである。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、exit `2`が通常のBLOCKED、exit `78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
 

@@ -72,17 +72,31 @@ bin/agent-workflow check
 ```bash
 bin/agent-workflow agent
 bin/agent-workflow monitor
+# worker session + orchestrator session
+bin/agent-workflow agent orch
 ```
 
 | command | 意味 |
 |---|---|
 | `agent` | 設定を確認してtmuxのagent paneを起動 |
+| `agent orch` | worker paneとorchestrator（controller/provider/monitor）を起動。orchestrator失敗時はworkerだけ継続 |
 | `monitor` | agent、task、PR、review状態を表示 |
 | `start-orchestrator` | 専用のorchestrator tmux sessionを起動 |
 | `checkpoint` | taskの再開情報を保存 |
 | `checkpoint prune` | 古い完了taskのcheckpointをdry-run確認・整理 |
 | `branch-cleanup` | 完了した目的系列のbranch/worktree cleanup候補をdry-run確認・整理 |
 | `resume` | 未完了taskとresume promptを表示 |
+
+起動済みworker session内の任意paneから、orchestrator sessionだけを操作できます。
+
+```bash
+@orch start   # または @orch up
+@orch status
+@orch tasks
+@orch stop    # または @orch down
+```
+
+`agent orch`はorchestratorを先にdetach起動し、その後worker sessionを起動します。orchestratorが起動できない場合もworkerは継続します。`start`/`stop`はqueue commandではなくtmux sessionの起動・停止です。`status`/`tasks`/`task`/`interview`/`answer`/`assign`は従来どおりcontrollerのqueueへ送ります。
 
 monitorはrequirement/planの状態、未割当taskと待機理由、割当済み・実行中・完了taskを分けて表示する。
 

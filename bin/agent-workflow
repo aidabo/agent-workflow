@@ -11,7 +11,7 @@ usage: bin/agent-workflow <command> [args...]
 
 commands:
   check       validate local tools and cross-review configuration
-  agent       validate configuration and start configured tmux agents (auto-resume eligible checkpoints)
+  agent [orch] validate configuration and start configured tmux agents; orch also starts the orchestrator session
   start       start configured tmux agents (auto-resume eligible checkpoints)
   monitor     open the agent monitor
   start-orchestrator
@@ -71,12 +71,40 @@ check_config() {
   fi
 }
 
+find_agent_workspace() {
+  local candidate
+  candidate="${AGENTS_PROJECT_ROOT:-}"
+  if [[ -n "$candidate" ]]; then
+    cd "$candidate" && pwd
+    return 0
+  fi
+  candidate="$(pwd)"
+  while [[ "$candidate" != "/" ]]; do
+    if [[ -f "$candidate/agents.yaml" && "$candidate" != "$root/agent-notify" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+    candidate="$(dirname "$candidate")"
+  done
+  cd "$root/.." && pwd
+}
+
 command_name="${1:-help}"
 shift || true
 case "$command_name" in
   help|-h|--help) usage ;;
   check) check_config full ;;
-  agent) check_config agent; exec "$root/bin/agent-start" "$@" ;;
+  agent)
+    check_config agent
+    if [[ "${1:-}" == "orch" || "${1:-}" == "orchestrator" ]]; then
+      shift
+      agent_workspace="$(find_agent_workspace)"
+      if ! "$root/bin/agent-orchestrator-session" --workspace "$agent_workspace" --with-agents --with-monitor --detach; then
+        echo "[agent-workflow] WARNING: orchestrator session could not be started; continuing with worker agents only." >&2
+      fi
+    fi
+    exec "$root/bin/agent-start" "$@"
+    ;;
   start) exec "$root/bin/agent-start" "$@" ;;
   start-orchestrator) exec "$root/bin/agent-orchestrator-session" "$@" ;;
   monitor) exec "$root/bin/agent-monitor" "$@" ;;
