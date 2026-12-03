@@ -1,0 +1,158 @@
+# 利用者向け運用ガイド
+
+このページは、agent-workflowを「起動する・確認する・止める・再開する」ための入口です。
+内部設計やtask JSONの仕様は[workflow](workflow.md)、orchestrator commandの詳細は[orchestrator command ingress](orchestrator-command-ingress.md)、checkpointの詳細は[phase 5](phase5-resume.md)を参照してください。
+
+## まず覚えること
+
+| 名前 | 役割 |
+|---|---|
+| worker session | Claude／DeepSeek／Codexが実作業をするpane。通常は`agent`で起動 |
+| orchestrator session | controller、provider pane、monitor paneをまとめたsession。`agent orch`または`@orch up`で起動 |
+| separate monitor session | `bin/agent-workflow monitor`で作る別session。通常は`agent-workflow-monitor` |
+
+workerとorchestratorは別sessionです。provider paneからの`@orch status`や`@orch assign`はqueueへ送られ、worker paneへ直接キー入力はしません。
+
+## 初回設定
+
+```bash
+cd /path/to/11-agent-workflow
+cp cross-review/config.local.example.sh cross-review/config.local.sh
+# config.local.shのREPOSを自分のworkspaceに合わせる
+bin/agent-workflow check
+```
+
+DeepSeekを使う場合は、漏えいしていない新しいキーをshell環境へ設定します。キーをdocsやlauncherへ書きません。
+
+```bash
+export DEEPSEEK_API_KEY='新しいDeepSeek APIキー'
+```
+
+通常は`~/.bashrc`へ設定し、tmux起動前に`source ~/.bashrc`を実行します。
+
+## 起動手順
+
+### workerとorchestratorを一緒に起動する（推奨）
+
+```bash
+source ~/.bashrc
+cd /path/to/11-agent-workflow
+bin/agent-workflow agent orch
+```
+
+これはorchestratorをdetachで起動してからworker sessionへ移ります。orchestratorが起動できなくてもworkerは継続します。その場合はworker paneから`@orch up`で再試行できます。
+
+### workerだけ起動する
+
+```bash
+bin/agent-workflow agent
+```
+
+worker pane内でorchestratorが必要になったら、任意のClaude／DeepSeek／Codex paneで次を実行します。
+
+```bash
+@orch up       # @orch start でも同じ
+@orch status
+@orch tasks
+```
+
+### monitorだけ起動する
+
+```bash
+bin/agent-workflow monitor
+```
+
+通常の入口は`agent orch`とmonitorです。既存sessionへ再接続する場合は、同じworkspaceと`agents.yaml`を使ってください。
+
+## 日常の操作
+
+provider paneからorchestratorへ問い合わせます。
+
+```bash
+@orch status
+@orch tasks
+@orch task task-001
+```
+
+workflowを変更する操作は明示的に実行します。
+
+```bash
+@orch interview claude codex --question "利用者は誰ですか"
+@orch answer run-001 q-1 "自治体の役員です"
+@orch assign task-001 codex
+```
+
+`@orch start`／`up`／`stop`／`down`はsession操作であり、queue commandではありません。
+
+## monitorの見方
+
+- `a`: 未割当・待機taskを含める／含めないを切り替え（完了taskは常に表示）
+- `j/k` または ↑/↓: task一覧を上下にスクロール
+- `g/G`: task一覧の先頭／末尾
+- `r`: 更新
+- `q`: monitor終了
+- `prefix + L`: 前のtmux sessionへ戻る。標準設定は`Ctrl-b`を押してから`Shift-l`
+
+## 画面を離れる／終了する
+
+### agentを動かしたまま画面だけ離れる
+
+```bash
+bin/agent-workflow shutdown --detach
+```
+
+これは現在のtmux clientだけをdetachします。agent、worker session、orchestrator sessionは動き続けます。
+
+### マシン再起動などでagentを終了する
+
+```bash
+bin/agent-workflow shutdown --terminate
+```
+
+この順番で処理します。
+
+1. active taskをcheckpointへ保存
+2. checkpoint失敗時はsessionを終了せず停止
+3. 次回用のresume commandを`<state-root>/shutdown/last-resume.sh`へ保存
+4. worker／orchestrator sessionを終了
+
+`agent orch`で起動したorchestrator内のmonitor paneはorchestrator sessionと一緒に終了します。別途`bin/agent-workflow monitor`で起動したseparate monitor sessionは既定では残ります。separate monitor sessionも終了する場合だけ次を使います。
+
+```bash
+bin/agent-workflow shutdown --terminate --include-monitor
+```
+
+## マシン再起動後の再開
+
+まずcheckpointの候補を確認します。
+
+```bash
+cd /path/to/11-agent-workflow
+bin/agent-workflow resume --workspace /path/to/workspace
+```
+
+terminate時に表示された、または保存されたcommandを使います。
+
+```bash
+bash /path/to/workspace/.agent-workflow/state/shutdown/last-resume.sh
+```
+
+このscriptはworkerのresume確認・起動を行います。コメントで表示されるorchestrator commandは、worker起動後に別のtmux clientまたは別terminalで実行します。`needs_human`、stale、branch／PR不一致のtaskは自動再開されず、`resume`とmonitorを確認してから進めます。
+
+## 困ったとき
+
+```bash
+# session一覧
+tmux list-sessions
+
+# orchestratorが起動しているか
+tmux list-sessions | grep agent-workflow-orchestrator
+
+# 再開候補とwarning
+bin/agent-workflow resume --workspace /path/to/workspace
+
+# checkpointの削除候補だけ確認（削除しない）
+bin/agent-workflow checkpoint prune --workspace /path/to/workspace --older-than 30d
+```
+
+`shutdown --terminate`はcheckpointを保存できない場合にsessionを終了しません。原因を直してから再実行してください。

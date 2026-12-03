@@ -49,5 +49,7 @@ The provider-native startup adapter supports Claude's appended system prompt and
 uses `bin/agent-orchestrator-deepseek`, which requires `DEEPSEEK_API_KEY` at runtime and never stores the key in
 the launcher. The old credential-bearing launcher must be revoked and replaced before use. A bounded provider
 smoke can be run with `scripts/orchestrator-provider-e2e.sh`; DeepSeek is included only when explicitly configured.
-For example: `ORCH_E2E_PROVIDERS=claude,codex scripts/orchestrator-provider-e2e.sh`. DeepSeek additionally
-requires a newly issued `DEEPSEEK_API_KEY`; the harness accepts only the read-only initial command `@orch status`.
+For example: `ORCH_E2E_PROVIDERS=claude,codex scripts/orchestrator-provider-e2e.sh`. A full local smoke uses
+`ORCH_E2E_PROVIDERS=claude,codex,deepseek scripts/orchestrator-provider-e2e.sh` and requires a newly issued
+`DEEPSEEK_API_KEY`; the harness accepts only the read-only initial command `@orch status`. User-facing startup and
+shutdown steps are collected in [the operator guide](operator-guide.md).

@@ -3,6 +3,8 @@
 `11-agent-workflow`を各アプリケーションrepositoryから呼び出す入口は、
 `bin/agent-workflow`である。実体を各アプリrepositoryへcopyせず、絶対パスで呼び出す。
 
+起動・終了・再起動の利用者向け手順は[operator guide](operator-guide.md)を正本にする。このページは全commandの一覧と詳細操作を扱う。
+
 ## 初回設定
 
 ```bash
@@ -46,7 +48,7 @@ REPOS=(
 "$WORKFLOW" review jibunsee-react 123
 ```
 
-利用者が通常使う入口は`agent`と`monitor`の2つである。`agent`は設定確認後にtmux agentを起動し、`monitor`は監視画面を開く。`status`、`review`、`gate`、`observe`は個別操作やcron用の上級者向け入口として残している。
+利用者が通常使う入口は`agent orch`と`monitor`である。`agent`はworkerだけを起動し、`agent orch`はworkerとorchestratorをまとめて起動する。`status`、`review`、`gate`、`observe`は個別操作やcron用の上級者向け入口として残している。
 
 ## command一覧
 
@@ -74,9 +76,9 @@ REPOS=(
 
 worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch answer`、`@orch assign`を使います。
 
-`agent`と`monitor`は利用者向けの主要commandである。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、exit `2`が通常のBLOCKED、exit `78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
+`agent orch`と`monitor`は利用者向けの主要commandである。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、exit `2`が通常のBLOCKED、exit `78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
 
-`shutdown --detach`はagentを停止せず、現在のtmux clientだけを切断します。`shutdown --terminate`はactive taskをcheckpoint保存してからworker／orchestrator sessionを終了し、次回のresume確認・起動commandを表示して`<state-root>/shutdown/last-resume.sh`へ保存します。checkpoint保存に失敗した場合はsessionを終了しません。monitorは既定では終了せず、必要なときだけ`--include-monitor`を指定します。
+`shutdown --detach`はagentを停止せず、現在のtmux clientだけを切断します。`shutdown --terminate`はactive taskをcheckpoint保存してからworker／orchestrator sessionを終了し、次回のresume確認・起動commandを表示して`<state-root>/shutdown/last-resume.sh`へ保存します。orchestrator内のmonitor paneは同時に終了し、別途起動した`agent-workflow-monitor` sessionは既定では残ります。checkpoint保存に失敗した場合はsessionを終了しません。別monitor sessionも終了する場合だけ`--include-monitor`を指定します。
 
 詳細commandの例：
 

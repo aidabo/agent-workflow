@@ -67,7 +67,7 @@ bin/agent-workflow check
 
 ## 3. 普段使うcommand
 
-通常利用はこの2つです。
+利用者向けの起動・終了手順は[docs/operator-guide.md](docs/operator-guide.md)を正本にします。通常利用は次の起動です。
 
 ```bash
 bin/agent-workflow agent
@@ -306,6 +306,7 @@ bin/agent-workflow cron uninstall
 
 ## 8. 詳細資料
 
+- [docs/operator-guide.md](docs/operator-guide.md)：利用者向けの起動・操作・終了・再開手順
 - [docs/usage.md](docs/usage.md)：command・設定・cronの詳細
 - [docs/workflow.md](docs/workflow.md)：task state machine
 - [docs/architecture.md](docs/architecture.md)：構成とrepository境界
