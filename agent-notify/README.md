@@ -39,7 +39,7 @@ A separate tmux session, `agent-workflow-monitor`, shows the cross-review status
 - board and review-live restart after a nonzero process exit (starting at 3 seconds); `q` exits cleanly without a restart
 - below that, one line per session with each AI pane (claude / codex / deepseek, found from the pane's processes): 作業中 / 確認待ち (dialog or permission prompt) / 入力途中 / 待機
 - `python3 status.py --once` prints the board once; `AGENTS_MONITOR_SESSION` changes the session name
-- task section: `a` toggles assigned/current compatibility view and all-task history (including completed tasks); `j`/`k` or Up/Down scrolls, and `g`/`G` jumps to the beginning/end
+- task section: `a` toggles whether unassigned/pending tasks are included (completed tasks remain visible); `j`/`k` or Up/Down scrolls, and `g`/`G` jumps to the beginning/end
 
 ## Turning Discord off / on
 
