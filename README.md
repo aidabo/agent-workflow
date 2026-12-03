@@ -1,15 +1,15 @@
 # agent-workflow
 
-`11-agent-workflow`は、Claude・Codex・DeepSeekなどのagentをtmuxで動かし、task、test、PR、cross-review、heartbeatを一つのmonitorで確認するためのstandalone runtimeです。
+`11-agent-workflow`は、特定の製品やworkspaceに固定されない、一般的な開発workflow基盤です。Claude・Codex・DeepSeekなどのagentをtmuxで動かし、task、test、PR、cross-review、heartbeatを一つのmonitorで確認できます。
 
-旧`10-agent-tools`の後継ですが、移行中は両方を混ぜずに使い分けます。
+旧`10-agent-tools`との移行・rollback経路も持ちますが、通常はこのruntimeだけで任意の開発workspaceを運用できます。
 
 ## 1. repositoryの役割
 
 | repository | 役割 |
 |---|---|
 | `10-agent-tools` | 旧runtime。移行中のrollback用に保持 |
-| `11-agent-workflow` | 新runtime。task状態、monitor、cross-review、storage分離 |
+| `11-agent-workflow` | 一般用途の開発workflow runtime。task状態、monitor、cross-review、storage分離 |
 | application repository | 製品コード、docs、実装PR、test |
 
 新runtimeへの切り替え後も、旧runtimeのcron、report、state、inbox、worktreeは削除しません。

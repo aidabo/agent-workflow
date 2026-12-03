@@ -1,7 +1,7 @@
 # プロジェクトからの利用方法
 
 `11-agent-workflow`を各アプリケーションrepositoryから呼び出す入口は、
-`bin/agent-workflow`である。実体を各アプリrepositoryへcopyせず、絶対パスで呼び出す。
+`bin/agent-workflow`である。実体を各開発repositoryへcopyせず、workflow repositoryの絶対パスから呼び出す。
 
 起動・終了・再起動の利用者向け手順は[operator guide](operator-guide.md)を正本にする。このページは全commandの一覧と詳細操作を扱う。
 
