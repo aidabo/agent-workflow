@@ -1,5 +1,9 @@
 # アーキテクチャ
 
+## 目的
+
+agent-workflowは、任意の開発workspaceで複数のAI agentをtmuxから協調実行するための一般runtimeである。製品repository、workspaceの絶対パス、providerの組み合わせは設定で差し替え、task・checkpoint・review・monitorの安全な境界だけを共通化する。
+
 ## 全体構成
 
 ### 運用全体
