@@ -50,6 +50,11 @@ PY
 done
 echo "provider E2E failed: expected $expected_count results, got $result_count" >&2
 find "$workspace/.agent-workflow/state/orchestrator" -maxdepth 3 -type f -print >&2 || true
+for result in "$workspace/.agent-workflow/state/orchestrator/results"/*.json; do
+  [[ -f "$result" ]] || continue
+  echo "--- result: $result ---" >&2
+  cat "$result" >&2
+done
 while IFS=$'\t' read -r pane_id provider; do
   case "$provider" in
     *claude*|*codex*|*deepseek*) echo "--- $provider ($pane_id) ---" >&2; tmux capture-pane -p -t "$pane_id" -S -20 2>/dev/null >&2 || true ;;
