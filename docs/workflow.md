@@ -1,4 +1,4 @@
-# Workflow state machine
+# workflowの状態機械
 
 ## workflow全体
 
@@ -111,7 +111,7 @@ stateDiagram-v2
 `in_progress`へ戻す。表にないphase/state/task_statusの組み合わせはschemaで拒否する。
 `idle`は未割当の`planned`/`ready` taskに使い、`blocked`/`stale`は他のphase/statusへ重畳する。
 
-## stale
+## stale状態
 
 初期設定:
 

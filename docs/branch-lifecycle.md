@@ -1,4 +1,4 @@
-# Agent branch lifecycle
+# agent branchのライフサイクル
 
 agent は、作業対象の main/default branch を直接変更せず、目的・PR系列ごとに専用 branch を作成して作業する。
 

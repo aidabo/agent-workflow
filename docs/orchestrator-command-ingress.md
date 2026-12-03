@@ -1,7 +1,7 @@
-# Orchestrator command ingress
+# Orchestrator commandの入口
 
-The first multi-agent tmux slice keeps the existing JSON workflow state as the source of truth.
-Each provider pane may submit a canonical command without writing another agent's pane:
+最初の複数agent tmux構成では、既存のJSON workflow stateを正本として使う。
+各provider paneは、他のagent paneへ直接書き込まず、正規commandを送信できる。
 
 ```bash
 agent-workflow orchestrator command \
@@ -9,7 +9,7 @@ agent-workflow orchestrator command \
   --idempotency-key "codex-$(date +%s%N)" --verb status
 ```
 
-Provider panes also expose the shell adapter as `@orch` (the canonical CLI remains the fallback):
+provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackとして残る）。
 
 ```bash
 @orch status
@@ -19,12 +19,10 @@ Provider panes also expose the shell adapter as `@orch` (the canonical CLI remai
 @orch assign task-001 codex
 ```
 
-The lifecycle aliases `@orch start`/`@orch up` and `@orch stop`/`@orch down` operate the dedicated tmux
-orchestrator session locally. They do not enqueue a workflow mutation. `bin/agent-workflow agent orch` starts the
-orchestrator detached first and then starts the worker session; if the orchestrator cannot start, the worker startup
-still continues with a warning.
+`@orch start`／`@orch up`と`@orch stop`／`@orch down`は専用tmux orchestrator sessionをローカル操作する。
+workflow mutationをqueueへ送るcommandではない。`bin/agent-workflow agent orch`はorchestratorをdetach起動してからworker sessionを起動し、orchestratorを起動できない場合もwarningを出してworkerの起動を続ける。
 
-The command is written under:
+commandは次の場所へ保存される。
 
 ```text
 <workspace>/.agent-workflow/state/orchestrator/
@@ -33,23 +31,11 @@ The command is written under:
   results/<command-id>.json
 ```
 
-`agent-orchestrator-controller` processes queued commands. Retrying the same idempotency key and payload
-returns the original command ID; reusing it with a different payload is rejected. Multiple panes can enqueue
-commands concurrently because the existing assignment lock serializes the JSON mutation.
+`agent-orchestrator-controller`がqueue内のcommandを処理する。同じidempotency keyとpayloadで再実行すると元のcommand IDを返し、異なるpayloadで同じkeyを再利用すると拒否する。既存のassignment lockがJSON mutationを直列化するため、複数paneから同時にqueueへ送信できる。
 
-The read commands are `status`, `tasks`, and `task`. `interview` and `answer` mutate the file-backed interview
-run record, while `assign` delegates to the existing status/plan/dependency/notification gates. SQLite and
-provider-native hooks inside the provider UI remain later control-plane work; the `@orch` shell adapter is the
-current canonical fallback.
+読み取りcommandは`status`、`tasks`、`task`である。`interview`と`answer`はfile-based interview run recordを変更し、`assign`は既存のstatus／plan／dependency／notification gateへ委譲する。SQLite化とprovider UI内のnative hookは後段のcontrol-plane課題であり、現在の正規fallbackは`@orch` shell adapterである。
 
-`bin/agent-workflow orchestrator start` composes a controller pane, configured provider panes from `agents.yaml`,
-and a monitor pane. `start-orchestrator` remains the one-pane compatibility command.
+`bin/agent-workflow orchestrator start`はcontroller pane、`agents.yaml`で設定したprovider pane、monitor paneを構成する。`start-orchestrator`は1 paneの互換commandとして残る。
 
-The provider-native startup adapter supports Claude's appended system prompt and Codex's initial prompt. DeepSeek
-uses `bin/agent-orchestrator-deepseek`, which requires `DEEPSEEK_API_KEY` at runtime and never stores the key in
-the launcher. The old credential-bearing launcher must be revoked and replaced before use. A bounded provider
-smoke can be run with `scripts/orchestrator-provider-e2e.sh`; DeepSeek is included only when explicitly configured.
-For example: `ORCH_E2E_PROVIDERS=claude,codex scripts/orchestrator-provider-e2e.sh`. A full local smoke uses
-`ORCH_E2E_PROVIDERS=claude,codex,deepseek scripts/orchestrator-provider-e2e.sh` and requires a newly issued
-`DEEPSEEK_API_KEY`; the harness accepts only the read-only initial command `@orch status`. User-facing startup and
-shutdown steps are collected in [the operator guide](operator-guide.md).
+provider-native startup adapterはClaudeの追加system promptとCodexのinitial promptに対応する。DeepSeekは`bin/agent-orchestrator-deepseek`を使い、実行時に`DEEPSEEK_API_KEY`を必須とし、launcherへkeyを保存しない。旧credential入りlauncherは無効化してから置き換える。限定的なprovider smokeは`scripts/orchestrator-provider-e2e.sh`で実行でき、DeepSeekは明示指定時だけ含まれる。
+例：`ORCH_E2E_PROVIDERS=claude,codex scripts/orchestrator-provider-e2e.sh`。完全なlocal smokeは`ORCH_E2E_PROVIDERS=claude,codex,deepseek scripts/orchestrator-provider-e2e.sh`で実行し、新規発行した`DEEPSEEK_API_KEY`を必要とする。harnessが初期commandとして受け付けるのは読み取り専用の`@orch status`だけである。利用者向けの起動・終了手順は[operator guide](operator-guide.md)にまとめる。

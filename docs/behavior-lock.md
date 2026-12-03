@@ -1,4 +1,4 @@
-# Behavior lock
+# 動作固定（behavior lock）
 
 移行段階1では、10-agent-toolsを停止・変更せず、同じ入力を旧runtimeとstandalone runtimeへ
 与えて、表示とreview状態が一致することを確認する。

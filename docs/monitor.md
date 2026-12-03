@@ -1,4 +1,4 @@
-# Monitor design
+# monitor設計
 
 ## 画面構成
 
@@ -79,7 +79,7 @@ agent行には、同じagentのpaneが1つで、`state/agents/<agent>.json`の`c
 取得失敗は`unknown`と表示し、推測で`done`にしない。GitHub APIが遅くてもpane stateの更新を
 止めない。
 
-## Orchestrator状態表示
+## orchestrator状態表示
 
 monitorはlocal workflow stateから次を別セクションで表示する。
 

@@ -1,4 +1,4 @@
-# Phase 2 live smoke
+# Phase 2 live smoke検証
 
 ## 目的
 

@@ -1,4 +1,4 @@
-# Orchestrator / Work session workflow企画書
+# orchestrator／work session workflow企画書
 
 ## 1. 結論
 
@@ -124,7 +124,7 @@ oh-my-codex / oh-my-claudeのinterview式は、orchestratorの対話方式とし
 
 ## 5. Plan / Task / PRのcross-review
 
-### Plan review
+### plan review（計画レビュー）
 
 確認対象:
 
@@ -133,7 +133,7 @@ oh-my-codex / oh-my-claudeのinterview式は、orchestratorの対話方式とし
 - non-goalsとリスクが抜けていないか
 - 既存architectureと矛盾しないか
 
-### Task contract review
+### task contract review（task契約レビュー）
 
 確認対象:
 
@@ -143,7 +143,7 @@ oh-my-codex / oh-my-claudeのinterview式は、orchestratorの対話方式とし
 - acceptance criteriaとtest/evidenceが対応しているか
 - taskの重複・抜け・循環依存がないか
 
-### Code review
+### code review（コードレビュー）
 
 既存cross-reviewをそのまま使う。plan/task reviewとcode reviewは別の判定単位にする。
 planがAPPROVEでも、code PRは別にreviewする。
@@ -203,21 +203,21 @@ pipeline管理task（`pipeline_managed=true`）は、人のassign承認なしに
 - task contract schema
 - plan/task docs PRをcross-reviewへ出すCLI/手順
 
-### Phase 1: Orchestratorのdraft生成
+### Phase 1：orchestratorのdraft生成
 
 - interview成果物の保存
 - plan draft生成
 - task list生成
 - 人の承認前はassign不可
 
-### Phase 2: Assign / reconcile
+### Phase 2：assign／reconcile
 
 - `agent-status assign/unassign/reconcile`
 - task JSONとagent indexのlock/atomic更新
 - done/staleのassign拒否
 - 片側更新の検出・修復
 
-### Phase 3: Work session接続
+### Phase 3：work session接続
 
 - assigned taskのbegin/heartbeat/test/end
 - current taskの一意表示
@@ -225,7 +225,7 @@ pipeline管理task（`pipeline_managed=true`）は、人のassign承認なしに
 - task evidenceとacceptance criteriaの記録
 - pipeline taskのassign必須、legacy taskのassignなしbegin互換、別task heartbeatによるcurrent task上書き禁止、既存テスト更新
 
-### Phase 4: Revision loop
+### Phase 4：revision loop
 
 - `revision-create`でfailure reasonとprevious evidenceを残したrevision taskを作成
 - verification failedの記録
