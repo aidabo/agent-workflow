@@ -124,7 +124,7 @@ resume_inspect="$quoted_root/bin/agent-workflow resume --workspace $quoted_works
 resume_worker_session="${current_worker_session:-$worker_session}"
 quoted_worker_session="$(printf '%q' "$resume_worker_session")"
 resume_start="cd $quoted_workspace && AGENT_WORKFLOW_STATE_ROOT=$quoted_state_root $quoted_root/bin/agent-workflow agent $quoted_worker_session"
-resume_orchestrator="$quoted_root/bin/agent-workflow orchestrator start --workspace $quoted_workspace"
+resume_orchestrator="AGENT_WORKFLOW_STATE_ROOT=$quoted_state_root $quoted_root/bin/agent-workflow orchestrator start --workspace $quoted_workspace"
 printf '#!/usr/bin/env bash\nset -euo pipefail\n%s\n%s\n# Run this in a separate tmux client when the worker is ready:\n# %s\n' "$resume_inspect" "$resume_start" "$resume_orchestrator" >"$resume_tmp"
 chmod 600 "$resume_tmp"
 mv -f "$resume_tmp" "$resume_file"
@@ -138,13 +138,17 @@ for session in "${sessions[@]}"; do
   fi
 done
 if [[ "$include_monitor" == true ]]; then tmux kill-session -t "=$monitor_session" 2>/dev/null || true; fi
+current_scheduled=false
+if [[ -n "$current_session" && " ${sessions[*]} " == *" $current_session "* ]] && tmux has-session -t "=$current_session" 2>/dev/null; then
+  terminated=$((terminated + 1))
+  current_scheduled=true
+fi
 echo "agent-workflow shutdown: terminated $terminated session(s)"
 echo "checkpointed tasks: ${#checkpointed[@]}"
 echo "resume command file: $resume_file"
 echo "resume inspect: $resume_inspect"
 echo "resume start: $resume_start"
 echo "resume orchestrator (separate client): $resume_orchestrator"
-if [[ -n "$current_session" && " ${sessions[*]} " == *" $current_session "* ]]; then
-  tmux has-session -t "=$current_session" 2>/dev/null && terminated=$((terminated + 1))
+if [[ "$current_scheduled" == true ]]; then
   tmux run-shell -b "sleep 1; tmux kill-session -t =$(printf '%q' "$current_session")" 2>/dev/null || true
 fi
