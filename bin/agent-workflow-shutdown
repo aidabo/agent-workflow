@@ -53,7 +53,6 @@ fi
 worker_session="${explicit_session:-${AGENTS_SESSION:-${session_name_from_config:-$(basename "$workspace" | tr '.:' '__')-agent-workflow-agents}}}"
 current_session="$(tmux display-message -p '#S' 2>/dev/null || true)"
 current_workspace="$(tmux show-environment -t "=${current_session}" -v AGENT_ORCHESTRATOR_WORKSPACE 2>/dev/null || true)"
-current_path="$(tmux display-message -p '#{pane_current_path}' 2>/dev/null || true)"
 monitor_session="${AGENTS_MONITOR_SESSION:-agent-workflow-monitor}"
 declare -a sessions=()
 add_session() {
@@ -63,7 +62,7 @@ add_session() {
   sessions+=("$candidate")
 }
 add_session "$worker_session"
-if [[ "$current_session" == "$worker_session" || "$current_workspace" == "$workspace" || "$current_path" == "$workspace" || "$current_path" == "$workspace"/* ]]; then
+if [[ "$current_session" == "$worker_session" || "$current_workspace" == "$workspace" ]]; then
   add_session "$current_session"
 fi
 while IFS= read -r candidate; do
@@ -103,16 +102,25 @@ mkdir -p "$shutdown_dir"
 chmod 700 "$shutdown_dir"
 resume_file="$shutdown_dir/last-resume.sh"
 resume_tmp="$(mktemp "$shutdown_dir/.last-resume.XXXXXX")"
-resume_inspect="$root/bin/agent-workflow resume --workspace $(printf '%q' "$workspace")"
-resume_start="cd $(printf '%q' "$workspace") && $root/bin/agent-workflow agent orch"
+quoted_root="$(printf '%q' "$root")"
+quoted_workspace="$(printf '%q' "$workspace")"
+quoted_state_root="$(printf '%q' "$state_root")"
+resume_inspect="$quoted_root/bin/agent-workflow resume --workspace $quoted_workspace --state-root $quoted_state_root"
+resume_start="cd $quoted_workspace && AGENT_WORKFLOW_STATE_ROOT=$quoted_state_root $quoted_root/bin/agent-workflow agent"
 printf '#!/usr/bin/env bash\nset -euo pipefail\n%s\n%s\n' "$resume_inspect" "$resume_start" >"$resume_tmp"
 chmod 600 "$resume_tmp"
 mv -f "$resume_tmp" "$resume_file"
 
-for session in "${sessions[@]}"; do tmux kill-session -t "=$session" 2>/dev/null || true; done
+for session in "${sessions[@]}"; do
+  [[ "$session" == "$current_session" ]] && continue
+  tmux kill-session -t "=$session" 2>/dev/null || true
+done
 if [[ "$include_monitor" == true ]]; then tmux kill-session -t "=$monitor_session" 2>/dev/null || true; fi
 echo "agent-workflow shutdown: terminated ${#sessions[@]} session(s)"
 echo "checkpointed tasks: ${#checkpointed[@]}"
 echo "resume command file: $resume_file"
 echo "resume inspect: $resume_inspect"
 echo "resume start: $resume_start"
+if [[ -n "$current_session" && " ${sessions[*]} " == *" $current_session "* ]]; then
+  tmux run-shell -b "sleep 1; tmux kill-session -t =$(printf '%q' "$current_session")" 2>/dev/null || true
+fi
