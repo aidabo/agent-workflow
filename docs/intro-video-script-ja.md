@@ -13,7 +13,7 @@
 - 音声：日本語ナレーション＋短いテロップ
 - 実演workspace：動画専用の一時workspaceを使う
 - provider：Claude／Codex／DeepSeek。DeepSeekは再発行済みkeyをshell環境から読む
-- 撮影前確認：`make check`、`ORCH_E2E_PROVIDERS=claude,codex,deepseek scripts/orchestrator-provider-e2e.sh`、tmux sessionが既存作業と分離されていること
+- 撮影前確認：録画しない別workspaceで`ORCH_E2E_PROVIDERS=claude,codex,deepseek scripts/orchestrator-provider-e2e.sh`を実行し、tmux sessionが既存作業と分離されていること
 
 ## 構成
 
@@ -36,6 +36,9 @@
 export WORKSPACE=/tmp/agent-workflow-demo
 export WORKFLOW_HOME=/path/to/11-agent-workflow
 : "${DEEPSEEK_API_KEY:?shell環境で新しいDeepSeek API keyを設定してから実行してください}"
+export DEEPSEEK_LAUNCHER="$WORKFLOW_HOME/bin/agent-orchestrator-deepseek"
+
+[[ ! -e "$WORKSPACE" ]] || { echo "既に存在するworkspaceなので中止します: $WORKSPACE" >&2; exit 1; }
 
 mkdir -p "$WORKSPACE"
 git -C "$WORKSPACE" init -q
@@ -45,7 +48,6 @@ agents:
     cli: claude
   - name: demo-deepseek
     cli: deepseek
-    command: $WORKFLOW_HOME/bin/agent-orchestrator-deepseek
   - name: demo-codex
     cli: codex
 EOF
@@ -87,6 +89,13 @@ q       終了
 
 ```bash
 "$WORKFLOW_HOME/bin/agent-workflow" shutdown --detach
+```
+
+撮影終了後、sessionを終了して内容を確認してから、動画専用workspaceだけを削除する。
+
+```bash
+"$WORKFLOW_HOME/bin/agent-workflow" shutdown --terminate --workspace "$WORKSPACE"
+rm -rf -- "$WORKSPACE"
 ```
 
 ## ナレーション全文
