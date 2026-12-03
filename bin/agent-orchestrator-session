@@ -23,6 +23,16 @@ if [[ -z "$workspace" ]]; then
 fi
 workspace="$(cd "${workspace:-$(pwd)}" && pwd)"
 
+remember_session() {
+  local current_tmux_session
+  if [[ -n "${TMUX:-}" ]]; then
+    current_tmux_session="$(tmux display-message -p '#S' 2>/dev/null || true)"
+    if [[ -n "$current_tmux_session" ]]; then
+      tmux set-environment -t "=$current_tmux_session" AGENT_ORCHESTRATOR_SESSION "$session" 2>/dev/null || true
+    fi
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --workspace)
@@ -76,6 +86,7 @@ if tmux has-session -t "=$session" 2>/dev/null; then
       fi
     fi
     if [[ "$detach" == true ]]; then
+      remember_session
       echo "agent-orchestrator-session: session '$session' is already running"
       exit 0
     fi
@@ -91,6 +102,7 @@ printf -v command_line '%q ' "${command[@]}"
 pane="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -c "$workspace")"
 tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_WORKSPACE "$workspace"
 tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_COMPOSITION "agents=$with_agents,monitor=$with_monitor"
+tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_SESSION "$session"
 if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then
   tmux set-environment -t "=$session" DEEPSEEK_API_KEY "$DEEPSEEK_API_KEY"
 fi
@@ -168,6 +180,7 @@ else
   tmux send-keys -t "$pane" "$command_line" C-m
 fi
 if [[ "$detach" == true ]]; then
+  remember_session
   echo "agent-orchestrator-session: started '$session' detached"
   exit 0
 fi

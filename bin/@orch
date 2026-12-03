@@ -4,7 +4,14 @@ here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 actor="${CROSS_REVIEW_AGENT:-${AGENT_NAME:-unknown}}"
 workspace="${WORKSPACE:-${AGENT_WORKFLOW_WORKSPACE:-$PWD}}"
 key="${ORCH_IDEMPOTENCY_KEY:-$actor-$(date +%s%N)}"
-session="${AGENT_ORCHESTRATOR_SESSION:-$(basename "$workspace" | tr '.:' '__')-agent-workflow-orchestrator}"
+session="${AGENT_ORCHESTRATOR_SESSION:-}"
+if [[ -z "$session" && -n "${TMUX:-}" ]]; then
+  current_tmux_session="$(tmux display-message -p '#S' 2>/dev/null || true)"
+  if [[ -n "$current_tmux_session" ]]; then
+    session="$(tmux show-environment -t "=$current_tmux_session" -v AGENT_ORCHESTRATOR_SESSION 2>/dev/null || true)"
+  fi
+fi
+session="${session:-$(basename "$workspace" | tr '.:' '__')-agent-workflow-orchestrator}"
 case "${1:-}" in
   start|up)
     shift
