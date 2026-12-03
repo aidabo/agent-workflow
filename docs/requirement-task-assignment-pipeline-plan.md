@@ -192,14 +192,14 @@ agent-status task-show --task task-001
 
 ## 8. 実装フェーズ
 
-### Phase 1: 契約と読み取り
+### Phase 1：契約と読み取り
 
 - plan/taskのschemaとvalidation
 - task list表示
 - agent indexとの整合性チェック
 - monitorでsummary / goal / next_actionを表示
 
-### Phase 2: 明示割り当て
+### Phase 2：明示割り当て
 
 - `plan-approve`で人の承認をplan.statusへ記録
 - `assign` / `unassign` CLI
@@ -208,7 +208,7 @@ agent-status task-show --task task-001
 - 重複割り当て・done/stale割り当て拒否
 - `reconcile`（task/index片側更新の修復、何度実行しても同じ結果）
 
-### Phase 3: agent実行との接続
+### Phase 3：agent実行との接続
 
 - `begin`がassigned taskのphaseをassignedからcodingへ遷移
 - assignなしのbeginは既存互換でcurrent taskに設定し、assign済み別taskのbeginは拒否する
@@ -216,7 +216,7 @@ agent-status task-show --task task-001
 - heartbeat/test/endとplan acceptance criteriaの連携
 - resume候補にplan/taskの内容を表示
 
-### Phase 4: review連携
+### Phase 4：review連携
 
 - `revision-create`でverification failedから元taskを上書きせずrevision taskを作成
 - taskのPR/headを記録

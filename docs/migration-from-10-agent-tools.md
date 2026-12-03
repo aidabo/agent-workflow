@@ -1,4 +1,4 @@
-# Migration from 10-agent-tools
+# 10-agent-toolsからの移行
 
 `10-agent-tools`は現在安定している移行元であり、`11-agent-workflow`完成後は旧repositoryを
 運用から外す。移行は一度に切り替えず、behaviorを比較しながら行う。
@@ -106,7 +106,7 @@ target-only差分をtracked file listで比較し、差分が無いことを確�
 - `10-agent-tools`のcronとworkspace参照を停止
 - READMEに移行先を記録してread-only archiveにする
 
-## rollback
+## 切り戻し（rollback）
 
 問題があればworkspace設定を旧`10-agent-tools`へ戻し、旧cronとmonitorを再起動する。
 runtime stateをcopyして戻すのではなく、GitHub PRとinboxの未処理状態を確認してから再開する。

@@ -1,4 +1,4 @@
-# Auto-merge gate（Phase 4 dry-run）
+# 自動merge gate（Phase 4 dry-run）
 
 ## 目的
 

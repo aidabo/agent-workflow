@@ -1,4 +1,4 @@
-# AI Orchestrator Phase plan
+# AI orchestrator phase計画
 
 この文書は既存の`orchestrator-interview-workflow-plan.md`と`requirement-task-assignment-pipeline-plan.md`を置き換えず、AI sessionとprovider adapterの追加契約を定義する。既存のtask/plan CLI契約は後者、利用者向け手順はrunbookを正本とする。
 
@@ -26,7 +26,7 @@ flowchart LR
 
 ## session責務
 
-### orchestrator session
+### orchestrator sessionの責務
 
 - interviewを始める前に、対象workspaceのgit/source構成、`docs/**`の一覧・見出し、既存のrequirement/plan/task状態を読み取る
 - 背景、利用者、困りごと、期待結果、対象外、制約、完了条件を一問ずつ確認する
@@ -34,14 +34,14 @@ flowchart LR
 - 仮定と人の承認状態を保存する
 - 会話ログを正本にせず、clarified requirement artifactを正本にする
 
-### planner / critic / verifier
+### planner／critic／verifier
 
 - planner: clarified requirementからplan/taskのdraftを生成する
 - critic: scope漏れ、循環依存、過大task、危険な仮定を指摘する
 - verifier: acceptance criteria、test/evidence、revision条件を検証する
 - いずれもtaskを実行せず、paneへ入力せず、assignしない
 
-### Provider role routingとprovider数
+### provider role routingとprovider数
 
 `orchestrator run`の基本単位は1 providerである。providerを増やす場合は、operationごとに役割を分ける。
 
@@ -54,7 +54,7 @@ flowchart LR
 
 複数providerのresultは`orchestrator fanout`でprovider名・operation・request head（preflightの`git.head`）を付けたfindings schemaへ集約する。resultが一致しない、providerが失敗する、workspaceのHEADが変わる場合は`needs_human`へ止め、findingsを直接taskやassignへ進めない。単純な多数決で要件や安全条件を上書きせず、並列実行はread-only reviewに限り、同じstateやproduct codeを同時に書き換えない。
 
-## clarified requirement schema
+## clarified requirementのschema
 
 保存先: `<state-root>/requirements/<requirement_id>.json`
 

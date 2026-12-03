@@ -1,4 +1,4 @@
-# Implementation plan
+# 実装計画
 
 ## 技術選択
 
@@ -51,7 +51,7 @@ review待ちの外部APIがcoding/test更新をブロックしない。
 
 自動deploy・自動task割当はこのrepositoryの初期範囲に含めない。
 
-## test plan
+## test計画
 
 - status schema、enum、atomic write
 - heartbeat 599/600秒境界

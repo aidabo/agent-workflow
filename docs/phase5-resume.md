@@ -1,4 +1,4 @@
-# Phase 5: checkpoint / resume
+# Phase 5：checkpoint／resume
 
 checkpoint保存、resume候補表示、再起動時の安全なpane再開、完了taskのcheckpoint pruneを提供する。checkpoint履歴の自動pruneは行わない。
 
