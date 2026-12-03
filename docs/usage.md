@@ -3,6 +3,8 @@
 `11-agent-workflow`を各アプリケーションrepositoryから呼び出す入口は、
 `bin/agent-workflow`である。実体を各アプリrepositoryへcopyせず、絶対パスで呼び出す。
 
+起動・終了・再起動の利用者向け手順は[operator guide](operator-guide.md)を正本にする。このページは全commandの一覧と詳細操作を扱う。
+
 ## 初回設定
 
 ```bash
@@ -46,7 +48,7 @@ REPOS=(
 "$WORKFLOW" review jibunsee-react 123
 ```
 
-利用者が通常使う入口は`agent`と`monitor`の2つである。`agent`は設定確認後にtmux agentを起動し、`monitor`は監視画面を開く。`status`、`review`、`gate`、`observe`は個別操作やcron用の上級者向け入口として残している。
+利用者が通常使う入口は`agent orch`と`monitor`である。`agent`はworkerだけを起動し、`agent orch`はworkerとorchestratorをまとめて起動する。`status`、`review`、`gate`、`observe`は個別操作やcron用の上級者向け入口として残している。
 
 ## command一覧
 
