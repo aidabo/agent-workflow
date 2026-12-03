@@ -34,6 +34,8 @@ commands:
   checkpoint prune  list/delete old completed-task checkpoints (--older-than 30d [--apply])
   branch-cleanup  list safe completed branch/worktree cleanup candidates (--apply for local deletion)
   resume      list unfinished tasks and resume prompts
+  shutdown    detach or checkpoint-and-terminate agent sessions
+  stop        alias for shutdown
   review      review one PR: <repo-name> <pr-number>
   gate        dry-run one PR: --repo=<name> --pr=<number>
   observe     dry-run all open PRs with automation:auto-merge
@@ -147,6 +149,7 @@ case "$command_name" in
     exec "$root/bin/agent-branch-cleanup" --workspace "$workspace" --state-root "$state_root" "$@"
     ;;
   resume) exec "$root/bin/agent-status" resume "$@" ;;
+  shutdown|stop) exec "$root/bin/agent-workflow-shutdown" "$@" ;;
   review) exec "$root/bin/cross-review" "$@" ;;
   gate) check_config gate; exec "$root/bin/agent-merge-gate" "$@" ;;
   observe) check_config observe; exec "$root/bin/agent-merge-observe" "$@" ;;
