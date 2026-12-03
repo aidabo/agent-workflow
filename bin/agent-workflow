@@ -80,7 +80,7 @@ find_agent_workspace() {
   fi
   candidate="$(pwd)"
   while [[ "$candidate" != "/" ]]; do
-    if [[ -f "$candidate/agents.yaml" ]]; then
+    if [[ -f "$candidate/agents.yaml" && "$candidate" != "$root/agent-notify" ]]; then
       echo "$candidate"
       return 0
     fi
