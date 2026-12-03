@@ -5,7 +5,7 @@
 
 ## 1. copy manifest
 
-workspaceで次を実行する。
+workspaceで次を実行する。`~/work/legacy`はパスの例なので、実際の`11-agent-workflow`の場所に置き換える。
 
 ```bash
 cd ~/work/legacy/11-agent-workflow
