@@ -62,6 +62,8 @@ REPOS=(
 | `checkpoint` | taskの再開情報（review結果を含む）を保存する | 作業中の重要イベント、停止前 |
 | `checkpoint prune` | 古い完了taskのcheckpoint候補を表示・削除する | サイズ整理（既定dry-run） |
 | `resume` | 未完了taskとresume promptをJSONで表示する | tmux/マシン再起動後 |
+| `shutdown --detach` | 現在のtmux clientだけ切断する | 作業を裏で継続するとき |
+| `shutdown --terminate` | checkpoint後にworker／orchestrator sessionを終了する | マシン再起動前 |
 | `review` | standalone cross-review wrapperを呼び出す | 1件のPRを手動でレビューするとき |
 | `gate` | 1件のPRをdry-run判定する | 1件の`ELIGIBLE`/`BLOCKED`確認 |
 | `observe` | `automation:auto-merge`ラベル付きopen PRを一括観測する | cron、夜間のdry-run観測 |
@@ -70,6 +72,8 @@ REPOS=(
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
 
 `agent`と`monitor`は利用者向けの主要commandである。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、exit `2`が通常のBLOCKED、exit `78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
+
+`shutdown --detach`はagentを停止せず、現在のtmux clientだけを切断します。`shutdown --terminate`はactive taskをcheckpoint保存してからworker／orchestrator sessionを終了し、次回のresume確認・起動commandを表示して`<state-root>/shutdown/last-resume.sh`へ保存します。checkpoint保存に失敗した場合はsessionを終了しません。monitorは既定では終了せず、必要なときだけ`--include-monitor`を指定します。
 
 詳細commandの例：
 

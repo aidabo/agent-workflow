@@ -83,8 +83,12 @@ bin/agent-workflow monitor
 | `checkpoint prune` | 古い完了taskのcheckpointをdry-run確認・整理 |
 | `branch-cleanup` | 完了した目的系列のbranch/worktree cleanup候補をdry-run確認・整理 |
 | `resume` | 未完了taskとresume promptを表示 |
+| `shutdown --detach` | 現在のtmux clientだけ切断し、agentは動かし続ける |
+| `shutdown --terminate` | active taskをcheckpoint保存してworker／orchestrator sessionを終了 |
 
 monitorはrequirement/planの状態、未割当taskと待機理由、割当済み・実行中・完了taskを分けて表示する。
+
+画面だけを離れる場合は`bin/agent-workflow shutdown --detach`、マシン再起動前などagentを終了する場合は`bin/agent-workflow shutdown --terminate`を使います。terminateはcheckpoint保存に失敗した場合sessionを終了せず、成功時は次回用のresume確認・起動commandを表示し、`<state-root>/shutdown/last-resume.sh`にも保存します。monitorは既定では残し、必要な場合だけ`--include-monitor`を付けます。
 
 ### workflow.yaml
 
