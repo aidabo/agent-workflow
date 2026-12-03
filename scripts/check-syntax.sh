@@ -5,7 +5,7 @@ while IFS= read -r -d '' file; do
   bash -n "$file"
 done < <(find agent-notify cross-review scripts -type f -name '*.sh' -print0)
 
-for file in bin/@orch bin/agent-orchestrator-provider bin/agent-start bin/agent-monitor bin/cross-review bin/agent-merge-gate bin/agent-merge-observe bin/agent-workflow bin/agent-orchestrator-session; do
+for file in bin/@orch bin/agent-orchestrator-provider bin/agent-orchestrator-deepseek bin/agent-start bin/agent-monitor bin/cross-review bin/agent-merge-gate bin/agent-merge-observe bin/agent-workflow bin/agent-orchestrator-session; do
   bash -n "$file"
 done
 

@@ -85,6 +85,9 @@ printf -v command_line '%q ' "${command[@]}"
 pane="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -c "$workspace")"
 tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_WORKSPACE "$workspace"
 tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_COMPOSITION "agents=$with_agents,monitor=$with_monitor"
+if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then
+  tmux set-environment -t "=$session" DEEPSEEK_API_KEY "$DEEPSEEK_API_KEY"
+fi
 tmux select-pane -t "$pane" -T orchestrator
 tmux set-option -p -t "$pane" @aw_role orchestrator
 if [[ "$with_agents" == true ]]; then
@@ -102,7 +105,7 @@ if [[ "$with_agents" == true ]]; then
       *) echo "[agent-orchestrator-session] refusing unknown cli '$cli' for '$name'" >&2; continue ;;
     esac
     launch_command=""
-    if [[ -z "$custom_command" && "$cli" != "deepseek" ]]; then
+  if [[ -z "$custom_command" ]]; then
       launch_command="$(printf '%q' "$workflow_root/bin/agent-orchestrator-provider") $(printf '%q' "$cli")"
     else
       [[ -n "$custom_command" ]] || custom_command="$cli"
@@ -117,7 +120,7 @@ if [[ "$with_agents" == true ]]; then
     tmux select-pane -t "$provider_pane" -T "$name — $cli"
     tmux set-option -p -t "$provider_pane" @aw_role provider
     tmux set-option -p -t "$provider_pane" @aw_provider "$name — $cli"
-    tmux send-keys -t "$provider_pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session") CROSS_REVIEW_AGENT=$(printf '%q' "$cli"); $launch_command" C-m
+    tmux send-keys -t "$provider_pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session") CROSS_REVIEW_AGENT=$(printf '%q' "$cli") AGENT_ORCHESTRATOR_INITIAL_COMMAND=$(printf '%q' "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}"); $launch_command" C-m
   done < <(python3 - "$agents_yaml" <<'PY'
 import sys
 from pathlib import Path
