@@ -131,10 +131,13 @@ colors=(white 0xaed6ff 0xcde7ff 0x9ff0c0 0xffe4a6 0xd9c2ff)
 sizes=(58 42 38 36 34 34)
 ys=(250 230 220 200 170 180)
 current=stage0
+underline_y=875
 for i in 0 1 2 3 4 5; do
   start="${boundaries[$i]}"
   end="${boundaries[$((i+1))]}"
-  filter+=";[$current]drawbox=x=220:y=$((ys[$i] + 120)):w=1200:h=5:color=${colors[$i]}:t=fill:enable='gte(t,$start)*lt(t,$end)'[withline$i]"
+  # Keep the decorative underline below the variable-length text block.
+  # It is intentionally fixed within the panel; the title itself carries the motion.
+  filter+=";[$current]drawbox=x=220:y=${underline_y}:w=1200:h=5:color=${colors[$i]}:t=fill:enable='gte(t,$start)*lt(t,$end)'[withline$i]"
   filter+=";[withline$i]drawtext=fontfile='$font':textfile='$tmp/visual-$i.txt':fontcolor=${colors[$i]}:fontsize=${sizes[$i]}:line_spacing=20:x='220+18*sin((t-$start)*2)':y='${ys[$i]}+12*cos((t-$start)*1.5)':enable='gte(t,$start)*lt(t,$end)'[scene$i]"
   current="scene$i"
 done
