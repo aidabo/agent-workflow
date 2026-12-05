@@ -124,18 +124,21 @@ for i in 0 1 2 3 4 5; do
   printf 'scene %d: %s-%s seconds\n' "$i" "${boundaries[$i]}" "${boundaries[$((i+1))]}"
 done
 filter="[0:v]drawbox=x=0:y=0:w=1920:h=1080:color=0x08111fff:t=fill"
-filter+=" ,drawbox=x=120:y=160:w=1680:h=760:color=0x101d32ff:t=fill"
-filter+=" ,drawbox=x=0:y=0:w='1920*t/${duration}':h=8:color=0x7ee7ffff:t=fill"
+filter+=" ,drawbox=x=120:y=160:w=1680:h=760:color=0x101d32ff:t=fill[base]"
+filter+=";color=c=0x7ee7ff:s=1920x8:r=30:d=${duration}[progress]"
+filter+=";[base][progress]overlay=x='-1920+1920*t/${duration}':y=0:shortest=1[stage0]"
 colors=(white 0xaed6ff 0xcde7ff 0x9ff0c0 0xffe4a6 0xd9c2ff)
 sizes=(58 42 38 36 34 34)
 ys=(250 230 220 200 170 180)
+current=stage0
 for i in 0 1 2 3 4 5; do
   start="${boundaries[$i]}"
   end="${boundaries[$((i+1))]}"
-  filter+=" ,drawbox=x=220:y=$((ys[$i] + 120)):w='min(1200\\,(t-$start)*800)':h=5:color=${colors[$i]}:t=fill:enable='gte(t,$start)*lt(t,$end)'"
-  filter+=" ,drawtext=fontfile='$font':textfile='$tmp/visual-$i.txt':fontcolor=${colors[$i]}:fontsize=${sizes[$i]}:line_spacing=20:x='220+18*sin((t-$start)*2)':y='${ys[$i]}+12*cos((t-$start)*1.5)':enable='gte(t,$start)*lt(t,$end)'"
+  filter+=";[$current]drawbox=x=220:y=$((ys[$i] + 120)):w=1200:h=5:color=${colors[$i]}:t=fill:enable='gte(t,$start)*lt(t,$end)'[withline$i]"
+  filter+=";[withline$i]drawtext=fontfile='$font':textfile='$tmp/visual-$i.txt':fontcolor=${colors[$i]}:fontsize=${sizes[$i]}:line_spacing=20:x='220+18*sin((t-$start)*2)':y='${ys[$i]}+12*cos((t-$start)*1.5)':enable='gte(t,$start)*lt(t,$end)'[scene$i]"
+  current="scene$i"
 done
-filter+=" ,format=yuv420p[v]"
+filter+=";[$current]format=yuv420p[v]"
 
 ffmpeg -hide_banner -loglevel error -y \
   -f lavfi -i "color=c=0x08111f:s=1920x1080:r=30:d=${duration}" \
