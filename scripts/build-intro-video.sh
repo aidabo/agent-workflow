@@ -13,6 +13,10 @@ for command in curl ffmpeg ffprobe fc-match; do
   command -v "$command" >/dev/null || { echo "missing command: $command" >&2; exit 2; }
 done
 [[ -f "$font" ]] || { echo "Japanese font not found: $font" >&2; exit 2; }
+if [[ -z "${AGENT_WORKFLOW_VIDEO_FONT:-}" ]] && ! fc-list :lang=ja family | grep -Fq 'Noto Sans CJK JP'; then
+  echo "Noto Sans CJK JP is required for the default Japanese video font; set AGENT_WORKFLOW_VIDEO_FONT to another Japanese font" >&2
+  exit 2
+fi
 curl -fsS "$voicevox_url/version" >/dev/null || { echo "VOICEVOX is not reachable: $voicevox_url" >&2; exit 2; }
 
 mkdir -p "$(dirname "$output")"
@@ -65,8 +69,10 @@ DeepSeek                Claude | DeepSeek | Codex
 Codex                   monitor
 EOF
 cat >"$tmp/visual-3.txt" <<'EOF'
+$ 表示例（要約）
 $ @orch status
-{ state: succeeded, task_count: 13 }
+{ command_id: "…", state: "queued" }
+controller result: task_count=13, done=13
 
 $ @orch tasks
 done  task-001   coding
@@ -83,11 +89,11 @@ task-003   done   done   次=なし
 EOF
 cat >"$tmp/visual-5.txt" <<'EOF'
 $ shutdown --terminate
-checkpoint: task-002 saved
+checkpointed tasks: 1
 resume command file: .agent-workflow/state/shutdown/last-resume.sh
 
 $ resume
-resume_candidates: 1
+{ resume_candidates: 1, errors: [] }
 EOF
 
 duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$tmp/narration.wav")"
