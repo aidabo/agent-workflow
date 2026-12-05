@@ -10,11 +10,11 @@ const port = process.env.REMOTION_PORT ? Number(process.env.REMOTION_PORT) : und
 if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
   throw new Error(`REMOTION_PORT must be an integer between 1 and 65535: ${process.env.REMOTION_PORT}`);
 }
-const narration = path.join(root, "public/narration.wav");
+const narration = path.join(root, "public/mix.wav");
 try {
   await access(narration);
 } catch {
-  throw new Error(`Missing ${narration}; create it from the README before rendering`);
+  throw new Error(`Missing ${narration}; run scripts/generate-narration.sh before rendering`);
 }
 try {
   const families = execFileSync("fc-list", [":lang=ja", "family"], {encoding: "utf8"});

@@ -7,9 +7,9 @@ const scenes = [
   {frames: 317, accent: C.mint, kicker: "02 / THE WHOLE SYSTEM", title: "まず全体を見渡す", body: "workspace → worker → orchestrator → monitor → checkpoint", type: "overview"},
   {frames: 329, accent: C.blue, kicker: "03 / WORKSPACE", title: "入口は、任意のworkspace", body: "agents.yaml で役割を定義し、agent orch で起動", type: "workspace"},
   {frames: 279, accent: C.mint, kicker: "04 / WORKERS", title: "workerは実作業を担当", body: "Claude · DeepSeek · Codex", type: "workers"},
-  {frames: 316, accent: C.amber, kicker: "05 / ORCHESTRATOR", title: "orchestratorは司令塔", body: "interview → answer → assign → report", type: "orch"},
-  {frames: 307, accent: C.blue, kicker: "06 / MONITOR", title: "状態を一つの画面で観測", body: "未割当 · 実行中 · レビュー · 完了", type: "monitor"},
-  {frames: 261, accent: C.purple, kicker: "07 / CHECKPOINT", title: "止めても、続きから戻れる", body: "detach / terminate → checkpoint → resume", type: "resume"},
+  {frames: 363, accent: C.amber, kicker: "05 / ORCHESTRATOR", title: "orchestratorは司令塔", body: "interview → answer → assign → report", type: "orch"},
+  {frames: 390, accent: C.blue, kicker: "06 / MONITOR", title: "状態を一つの画面で観測", body: "未割当 · 実行中 · cross-review · 完了", type: "monitor"},
+  {frames: 301, accent: C.purple, kicker: "07 / CHECKPOINT", title: "止めても、続きから戻れる", body: "detach / terminate → checkpoint → resume", type: "resume"},
   {frames: 313, accent: C.mint, kicker: "08 / THE LOOP", title: "全体へ戻り、次の部品へ", body: "起動・実行・確認・停止・再開", type: "closing"},
 ];
 const totalFrames = scenes.reduce((sum, scene) => sum + scene.frames, 0);
@@ -55,5 +55,5 @@ const Scene: React.FC<{scene: (typeof scenes)[number]}> = ({scene}) => {
   return <AbsoluteFill style={{background: C.bg, color: C.ink, fontFamily: "'Noto Sans CJK JP', sans-serif", overflow: "hidden"}}><div style={{position: "absolute", inset: 38, border: `1px solid ${scene.accent}44`, borderRadius: 28}} /><div style={{position: "absolute", left: x, top: 90, color: scene.accent, fontFamily: "monospace", fontSize: 22, letterSpacing: 4, opacity: enter}}>{scene.kicker}</div><div style={{position: "absolute", left: x, top: 135, fontSize: 58, fontWeight: 700, letterSpacing: 1, opacity: enter, transform: `scale(${0.97 + enter * 0.03})`}}>{scene.title}</div><div style={{position: "absolute", left: x, top: 225, color: C.muted, fontFamily: "monospace", fontSize: 25, opacity: enter}}>{scene.body}</div><SceneVisual type={scene.type} accent={scene.accent} frame={frame} /><div style={{position: "absolute", right: 90, bottom: 62, color: `${scene.accent}bb`, fontFamily: "monospace", fontSize: 20}}>agent-workflow / cinematic overview</div></AbsoluteFill>;
 };
 
-export const WorkflowIntro: React.FC = () => { let from = 0; return <AbsoluteFill><Audio src={staticFile("narration.wav")} /><Audio src={staticFile("bgm.mp3")} volume={0.12} loop />{scenes.map((scene) => { const start = from; from += scene.frames; return <Sequence key={scene.kicker} from={start} durationInFrames={scene.frames}><Scene scene={scene} /></Sequence>; })}</AbsoluteFill>; };
+export const WorkflowIntro: React.FC = () => { let from = 0; return <AbsoluteFill><Audio src={staticFile("mix.wav")} />{scenes.map((scene) => { const start = from; from += scene.frames; return <Sequence key={scene.kicker} from={start} durationInFrames={scene.frames}><Scene scene={scene} /></Sequence>; })}</AbsoluteFill>; };
 export const RemotionRoot: React.FC = () => <Composition id="WorkflowIntro" component={WorkflowIntro} durationInFrames={totalFrames} fps={30} width={1920} height={1080} />;

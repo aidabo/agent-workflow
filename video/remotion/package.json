@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "generate-narration": "bash scripts/generate-narration.sh",
     "render": "node render.mjs"
   },
   "dependencies": {
