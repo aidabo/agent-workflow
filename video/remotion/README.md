@@ -5,10 +5,14 @@
 ```bash
 npm install
 mkdir -p public
-ffmpeg -i /mnt/c/temp/workflow/agent-workflow-intro-male-v5.mp4 -vn -acodec pcm_s16le public/narration.wav
+# Generate the source narration with the repository's local Voicevox renderer.
+bash ../../scripts/build-intro-video.sh .artifacts/agent-workflow-intro-ja.mp4
+ffmpeg -i .artifacts/agent-workflow-intro-ja.mp4 -vn -acodec pcm_s16le public/narration.wav
 npm run render
 ```
 
 出力は`out/workflow-intro-remotion.mp4`です。
 
 実際のtmux／monitor／cross-review画面を使う場合は、private pathやcredentialを除去したdemo captureを`public/`へ置き、`Scene`のpanelを`<Img>`または`<OffthreadVideo>`へ差し替えます。
+
+この比較版は、既存のffmpeg版とClaude側のvideo runnerから独立しています。Remotionの依存バージョンは`package.json`で固定し、レンダリング成果物と音声はgit管理しません。

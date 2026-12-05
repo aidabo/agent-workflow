@@ -9,6 +9,7 @@ const scenes = [
   {frames: 300, color: colors.amber, kicker: "04 / MONITOR", title: "全体を一つの画面で見る", lines: ["PR・コードレビュー", "実装・割り当て", "task-002   test   busy"]},
   {frames: 606, color: colors.purple, kicker: "05 / RESUME", title: "止めても、続きから戻れる", lines: ["checkpointed tasks: 1", "last-resume.sh", "resume_candidates: 1"]},
 ];
+const totalFrames = scenes.reduce((total, scene) => total + scene.frames, 0);
 
 const Scene: React.FC<{scene: (typeof scenes)[number]}> = ({scene}) => {
   const frame = useCurrentFrame();
@@ -42,4 +43,4 @@ export const WorkflowIntro: React.FC = () => {
   </AbsoluteFill>;
 };
 
-export const RemotionRoot: React.FC = () => <Composition id="WorkflowIntro" component={WorkflowIntro} durationInFrames={1866} fps={30} width={1920} height={1080} />;
+export const RemotionRoot: React.FC = () => <Composition id="WorkflowIntro" component={WorkflowIntro} durationInFrames={totalFrames} fps={30} width={1920} height={1080} />;
