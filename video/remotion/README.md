@@ -7,9 +7,11 @@ npm install
 mkdir -p public
 # Generate the source narration with the repository's local Voicevox renderer.
 bash ../../scripts/build-intro-video.sh .artifacts/agent-workflow-intro-ja.mp4
-ffmpeg -i .artifacts/agent-workflow-intro-ja.mp4 -vn -acodec pcm_s16le public/narration.wav
+ffmpeg -y -i .artifacts/agent-workflow-intro-ja.mp4 -vn -acodec pcm_s16le public/narration.wav
 npm run render
 ```
+
+Node.js 20以上、ffmpeg/ffprobe、`Noto Sans CJK JP`、およびRemotionのブラウザ実行環境が必要です。
 
 出力は`out/workflow-intro-remotion.mp4`です。
 
