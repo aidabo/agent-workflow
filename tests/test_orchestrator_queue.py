@@ -128,14 +128,32 @@ class OrchestratorQueueTests(unittest.TestCase):
             enqueue(workspace, root, "codex", "interview", {"action": "ask", "run_id": run_id, "text": "開催時期はいつですか"}, "ask-2-key")
             continued = process_once(root)[0]["result"]["run"]
             self.assertEqual(len(continued["questions"]), 2)
-            enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run_id, "text": "確定仕様の要約"}, "close-key")
+            summary = json.dumps({"background": "背景", "users": ["旅行者"], "problem": "課題", "desired_outcome": "成果", "scope": ["ページ"], "non_goals": [], "constraints": [], "acceptance_criteria": ["公開できる"], "open_questions": [], "assumptions": [], "risk_level": "medium"}, ensure_ascii=False)
+            enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run_id, "text": summary}, "close-key")
             closed = process_once(root)[0]["result"]["run"]
             self.assertEqual(closed["state"], "completed")
-            self.assertEqual(closed["summary"], "確定仕様の要約")
+            self.assertEqual(closed["spec"]["desired_outcome"], "成果")
+            self.assertTrue(list((root / "requirements").glob("interview-*.json")))
+            requirement = json.loads(next((root / "requirements").glob("interview-*.json")).read_text())
+            self.assertEqual(requirement["status"], "clarified")
+            self.assertEqual(requirement["interview"]["run_id"], run_id)
             enqueue(workspace, root, "codex", "answer", {"run_id": run_id, "question_id": "q-1", "value": "再回答"}, "answer-after-close")
             rejected = process_once(root)[0]
             self.assertEqual(rejected["state"], "failed")
             self.assertIn("already closed", rejected["error"])
+
+    def test_interview_close_rejects_invalid_summary_without_closing_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            enqueue(workspace, root, "codex", "interview", {"providers": ["codex"], "questions": [], "interactive": True}, "summary-key")
+            run = process_once(root)[0]["result"]["run"]
+            bad = json.dumps({"background": "", "status": "approved", "open_questions": [], "acceptance_criteria": ["ok"]})
+            enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run["run_id"], "text": bad}, "bad-close-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "failed")
+            stored = json.loads((root / "orchestrator/runs" / f"{run['run_id']}.json").read_text())
+            self.assertEqual(stored["state"], "interactive")
 
     def test_adapter_normalizes_common_provider_commands(self):
         self.assertEqual(ADAPTER.normalize("@orch status"), ("status", {}))

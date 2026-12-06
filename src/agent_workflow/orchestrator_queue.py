@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .status import assignment_lock, atomic_write, now, read_json, safe_id, state_root
+from .status import assignment_lock, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
 COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "explain-video"}
@@ -153,11 +153,44 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                         raise ValueError("only interactive interviews can be closed")
                     if run.get("state") == "completed":
                         return {"run": run, "reused": True}
+                    if not text:
+                        raise ValueError("interview close requires a structured JSON summary")
+                    try:
+                        spec = json.loads(text)
+                    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                        raise ValueError("interview close summary must be a JSON object") from exc
+                    if not isinstance(spec, dict):
+                        raise ValueError("interview close summary must be a JSON object")
+                    required = ("background", "users", "problem", "desired_outcome", "scope", "non_goals", "constraints", "acceptance_criteria", "open_questions", "assumptions", "risk_level")
+                    missing = [field for field in required if field not in spec]
+                    if missing or spec.get("open_questions") or not spec.get("acceptance_criteria"):
+                        raise ValueError("interview summary is not finalized; require all fields, no open_questions, and acceptance_criteria")
+                    for field in ("background", "problem", "desired_outcome"):
+                        if not isinstance(spec[field], str) or not spec[field].strip():
+                            raise ValueError(f"interview summary {field} must be a non-empty string")
+                    for field in ("users", "scope", "non_goals", "constraints", "acceptance_criteria", "open_questions", "assumptions"):
+                        if not isinstance(spec[field], list) or not all(isinstance(item, str) and item.strip() for item in spec[field]):
+                            raise ValueError(f"interview summary {field} must be a list of non-empty strings")
+                    if spec.get("risk_level") not in {"low", "medium", "high"}:
+                        raise ValueError("interview summary risk_level must be low, medium, or high")
+                    for field in required:
+                        reject_secret_values(spec[field], field)
+                    requirement_id = f"interview-{safe_id(run_id, 'run_id')}"
+                    requirement_path = root / "requirements" / f"{requirement_id}.json"
+                    existing_requirement = read_json(requirement_path)
+                    existing_run_id = existing_requirement.get("interview", {}).get("run_id") if isinstance(existing_requirement, dict) and isinstance(existing_requirement.get("interview"), dict) else None
+                    if isinstance(existing_requirement, dict) and existing_requirement.get("status") in {"clarified", "approved"} and existing_run_id != run_id:
+                        raise ValueError(f"requirement already finalized: {requirement_id}")
+                    clean_spec = {field: spec[field] for field in required}
+                    requirement = {"requirement_id": requirement_id, "status": "clarified", **clean_spec, "interview": {"run_id": run_id, "completed_at": now()}, "created_at": now(), "updated_at": now()}
+                    atomic_write(requirement_path, requirement)
                     if text:
                         messages = run.setdefault("messages", [])
                         if not any(message.get("command_id") == command["command_id"] for message in messages):
                             messages.append({"role": "agent", "kind": "summary", "text": text, "actor": command["actor"], "command_id": command["command_id"], "created_at": now()})
                         run["summary"] = text
+                    run["spec"] = requirement
+                    run["requirement_id"] = requirement_id
                     run["state"] = "completed"
                     run["closed_at"] = now()
                     run["updated_at"] = now()
