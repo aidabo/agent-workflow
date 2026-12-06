@@ -165,13 +165,24 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                     missing = [field for field in required if field not in spec]
                     if missing or spec.get("open_questions") or not spec.get("acceptance_criteria"):
                         raise ValueError("interview summary is not finalized; require all fields, no open_questions, and acceptance_criteria")
+                    for field in ("background", "problem", "desired_outcome"):
+                        if not isinstance(spec[field], str) or not spec[field].strip():
+                            raise ValueError(f"interview summary {field} must be a non-empty string")
+                    for field in ("users", "scope", "non_goals", "constraints", "acceptance_criteria", "open_questions", "assumptions"):
+                        if not isinstance(spec[field], list) or not all(isinstance(item, str) and item.strip() for item in spec[field]):
+                            raise ValueError(f"interview summary {field} must be a list of non-empty strings")
                     if spec.get("risk_level") not in {"low", "medium", "high"}:
                         raise ValueError("interview summary risk_level must be low, medium, or high")
                     for field in required:
                         reject_secret_values(spec[field], field)
                     requirement_id = f"interview-{safe_id(run_id, 'run_id')}"
-                    requirement = {"requirement_id": requirement_id, "status": "clarified", **spec, "interview": {"run_id": run_id, "completed_at": now()}, "created_at": now(), "updated_at": now()}
-                    atomic_write(root / "requirements" / f"{requirement_id}.json", requirement)
+                    requirement_path = root / "requirements" / f"{requirement_id}.json"
+                    existing_requirement = read_json(requirement_path)
+                    if isinstance(existing_requirement, dict) and existing_requirement.get("status") in {"clarified", "approved"}:
+                        raise ValueError(f"requirement already finalized: {requirement_id}")
+                    clean_spec = {field: spec[field] for field in required}
+                    requirement = {"requirement_id": requirement_id, "status": "clarified", **clean_spec, "interview": {"run_id": run_id, "completed_at": now()}, "created_at": now(), "updated_at": now()}
+                    atomic_write(requirement_path, requirement)
                     if text:
                         messages = run.setdefault("messages", [])
                         if not any(message.get("command_id") == command["command_id"] for message in messages):

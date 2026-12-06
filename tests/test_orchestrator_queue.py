@@ -139,6 +139,19 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(rejected["state"], "failed")
             self.assertIn("already closed", rejected["error"])
 
+    def test_interview_close_rejects_invalid_summary_without_closing_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            enqueue(workspace, root, "codex", "interview", {"providers": ["codex"], "questions": [], "interactive": True}, "summary-key")
+            run = process_once(root)[0]["result"]["run"]
+            bad = json.dumps({"background": "", "status": "approved", "open_questions": [], "acceptance_criteria": ["ok"]})
+            enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run["run_id"], "text": bad}, "bad-close-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "failed")
+            stored = json.loads((root / "orchestrator/runs" / f"{run['run_id']}.json").read_text())
+            self.assertEqual(stored["state"], "interactive")
+
     def test_adapter_normalizes_common_provider_commands(self):
         self.assertEqual(ADAPTER.normalize("@orch status"), ("status", {}))
         self.assertEqual(ADAPTER.normalize('@orchestrator answer run-1 q-1 "家族"'), ("answer", {"run_id": "run-1", "question_id": "q-1", "value": "家族"}))
