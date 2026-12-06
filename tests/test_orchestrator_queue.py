@@ -131,6 +131,10 @@ class OrchestratorQueueTests(unittest.TestCase):
             enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run_id}, "close-key")
             closed = process_once(root)[0]["result"]["run"]
             self.assertEqual(closed["state"], "completed")
+            enqueue(workspace, root, "codex", "answer", {"run_id": run_id, "question_id": "q-1", "value": "再回答"}, "answer-after-close")
+            rejected = process_once(root)[0]
+            self.assertEqual(rejected["state"], "failed")
+            self.assertIn("already closed", rejected["error"])
 
     def test_adapter_normalizes_common_provider_commands(self):
         self.assertEqual(ADAPTER.normalize("@orch status"), ("status", {}))

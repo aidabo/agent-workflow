@@ -24,6 +24,7 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 
 内部ではinteractive run、質問、回答、自由発言をfile-backed stateへ保存する。これらの内部command形式は利用者向けAPIではない。
 interactive runは回答後も継続し、agentが次の質問を追加できる。仕様が固まった時点でagentが内部closeを実行して`completed`にする。
+状態遷移は`interactive ⇄ awaiting_answer → completed（close）`。close後のask／note／answerは受け付けない。
 
 `tasks --state STATE`はtask一覧を絞り込む。`status`は全体集計専用で、引数なしで使う。引数なしの`@orch`はhelpをstderrへ表示して終了コード2で終了する。
 

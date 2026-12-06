@@ -148,6 +148,10 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 if not run or run.get("workspace") != command["workspace"]:
                     raise ValueError("run does not exist in this workspace")
                 if action == "close":
+                    if not run.get("interactive"):
+                        raise ValueError("only interactive interviews can be closed")
+                    if run.get("state") == "completed":
+                        return {"run": run, "reused": True}
                     run["state"] = "completed"
                     run["closed_at"] = now()
                     run["updated_at"] = now()
@@ -203,6 +207,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             run = read_json(run_path)
             if not run or run.get("workspace") != command["workspace"]:
                 raise ValueError("run does not exist in this workspace")
+            if run.get("state") in {"completed", "clarified"}:
+                raise ValueError("interview is already closed")
             if run.get("round") != params.get("round", run.get("round")):
                 raise ValueError("answer belongs to a stale interview round")
             if not any(item.get("question_id") == question_id for item in run.get("questions", [])):
