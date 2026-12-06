@@ -112,6 +112,12 @@ class OrchestratorQueueTests(unittest.TestCase):
         self.assertEqual(ADAPTER.normalize("@orch assign task-1 codex"), ("assign", {"task_id": "task-1", "agent": "codex"}))
         self.assertEqual(ADAPTER.normalize('@orch interview claude --question "利用者は誰ですか"'), ("interview", {"providers": ["claude"], "questions": ["利用者は誰ですか"]}))
 
+    def test_adapter_normalizes_interview_for_multiple_providers(self):
+        self.assertEqual(
+            ADAPTER.normalize('@orch interview claude codex --question "両方へ確認"'),
+            ("interview", {"providers": ["claude", "codex"], "questions": ["両方へ確認"]}),
+        )
+
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

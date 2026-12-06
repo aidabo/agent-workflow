@@ -12,12 +12,16 @@ agent-workflow orchestrator command \
 provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackとして残る）。
 
 ```bash
+@orch help
 @orch status
 @orch tasks --state busy
-@orch interview claude codex --question "利用者は誰ですか"
+@orch interview codex --question "利用者は誰ですか"
+@orch interview claude codex --question "両方のproviderへ同じ質問"
 @orch answer run-001 q-1 "利用者はスタッフ"
 @orch assign task-001 codex
 ```
+
+`interview`はprovider名を1つ以上指定し、少なくとも1つの`--question`を付ける。`codex`だけ、`claude`だけ、または`claude codex`のように複数providerへ同じ質問を送れる。`@orch help`はqueueへ登録せず、利用可能な形式を表示する。
 
 `@orch start`／`@orch up`と`@orch stop`／`@orch down`は専用tmux orchestrator sessionをローカル操作する。
 workflow mutationをqueueへ送るcommandではない。`bin/agent-workflow agent orch`はorchestratorをdetach起動してからworker sessionを起動し、orchestratorを起動できない場合もwarningを出してworkerの起動を続ける。

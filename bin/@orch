@@ -12,7 +12,37 @@ if [[ -z "$session" && -n "${TMUX:-}" ]]; then
   fi
 fi
 session="${session:-$(basename "$workspace" | tr '.:' '__')-agent-workflow-orchestrator}"
+show_help() {
+  cat <<'EOF'
+@orch command
+
+読み取り:
+  @orch status
+  @orch tasks [--state STATE]
+  @orch task TASK_ID
+
+interview（質問が必須。providerは1つ以上）:
+  @orch interview codex --question "質問"
+  @orch interview claude --question "質問"
+  @orch interview claude codex --question "両方へ同じ質問"
+
+その他の変更:
+  @orch answer RUN_ID QUESTION_ID VALUE
+  @orch assign TASK_ID AGENT
+
+orchestrator session:
+  @orch up|start      起動
+  @orch down|stop     停止
+  @orch help          この一覧
+
+注意: interview、answer、assignはworkflow stateを変更します。
+EOF
+}
 case "${1:-}" in
+  help|-h|--help)
+    show_help
+    exit 0
+    ;;
   start|up)
     shift
     exec "$here/agent-orchestrator-session" --workspace "$workspace" --session "$session" --with-agents --with-monitor --detach "$@"
