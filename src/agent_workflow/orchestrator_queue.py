@@ -324,18 +324,20 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         existing_task = read_json(root / "tasks" / f"{task_id}.json")
         if isinstance(existing_task, dict) and existing_task:
             if all(existing_task.get(key) == params[key] for key in ("plan_id", "summary", "goal", "next_action")) and existing_task.get("acceptance_criteria", []) == acceptance:
-                plan = read_json(root / "plans" / f"{plan_id}.json")
-                task_ids = plan.get("task_ids") if isinstance(plan, dict) else None
-                if not isinstance(task_ids, list):
-                    raise ValueError(f"plan {plan_id} has invalid task_ids")
-                if task_id not in task_ids:
-                    if plan.get("status") != "draft":
-                        raise ValueError(f"task {task_id} is not linked to non-draft plan {plan_id}")
-                    with assignment_lock(root):
+                plan_repaired = False
+                with assignment_lock(root):
+                    plan = read_json(root / "plans" / f"{plan_id}.json")
+                    task_ids = plan.get("task_ids") if isinstance(plan, dict) else None
+                    if not isinstance(task_ids, list):
+                        raise ValueError(f"plan {plan_id} has invalid task_ids")
+                    if task_id not in task_ids:
+                        if plan.get("status") != "draft":
+                            raise ValueError(f"task {task_id} is not linked to non-draft plan {plan_id}; operator must repair the approved plan")
                         plan["task_ids"] = [*task_ids, task_id]
                         plan["updated_at"] = now()
                         atomic_write(root / "plans" / f"{plan_id}.json", plan)
-                return {"task": existing_task, "plan_id": plan_id, "reused": True}
+                        plan_repaired = True
+                return {"task": existing_task, "plan_id": plan_id, "reused": True, "plan_repaired": plan_repaired}
         args = [str(ROOT / "bin/agent-status"), "task-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--task-id", task_id, "--summary", params["summary"], "--goal", params["goal"], "--next-action", params["next_action"]]
         for item in acceptance:
             args.extend(["--acceptance-criteria", item])
