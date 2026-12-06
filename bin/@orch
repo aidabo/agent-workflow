@@ -34,7 +34,7 @@ orchestrator session:
   @orch down|stop     停止
   @orch help          この一覧
 
-注意: interview、answer、assign、explain-videoはworkflow stateを変更します。
+注意: interview、answer、assign、plan、explain-videoはworkflow stateを変更します。
 interviewの会話操作（質問・回答・履歴保存）はagentが内部処理します。利用者は自然文で回答してください。
 EOF
 }

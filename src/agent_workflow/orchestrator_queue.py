@@ -279,8 +279,11 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         requirements_dir = root / "requirements"
         candidates = []
         for path in sorted(requirements_dir.glob("*.json")) if requirements_dir.is_dir() else []:
-            item = read_json(path)
-            if isinstance(item, dict) and item.get("status") == "clarified" and (not requirement_id or item.get("requirement_id") == requirement_id):
+            try:
+                item = read_json(path)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(item, dict) and item.get("status") == "clarified" and isinstance(item.get("requirement_id"), str) and (not requirement_id or item.get("requirement_id") == requirement_id):
                 candidates.append(item)
         if not requirement_id and len(candidates) > 1:
             raise ValueError("plan requires --requirement-id when multiple clarified requirements exist")
