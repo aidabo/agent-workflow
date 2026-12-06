@@ -147,30 +147,35 @@ class OrchestratorQueueTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("@orch command", result.stderr)
 
-    def test_explain_video_requires_finalized_spec_and_approved_plan(self):
+    def test_explain_video_requires_approved_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root = state_root(workspace, None)
             enqueue(workspace, root, "codex", "explain-video", {}, "video-key")
             result = process_once(root)[0]
             self.assertEqual(result["state"], "failed")
-            self.assertIn("finalized interview spec", result["error"])
+            self.assertIn("approved plan", result["error"])
 
     def test_explain_video_writes_manifest_from_spec_plan_and_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root = state_root(workspace, None)
-            run_dir = root / "orchestrator/runs"
-            run_dir.mkdir(parents=True)
-            (run_dir / "run-1.json").write_text(json.dumps({"run_id": "run-1", "state": "clarified", "spec": {"goal": "demo"}, "updated_at": "2026-12-06T00:00:00Z"}))
+            requirements = root / "requirements"
+            requirements.mkdir(parents=True)
+            (requirements / "req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified", "desired_outcome": "demo"}))
             plans = root / "plans"
             plans.mkdir(parents=True)
-            (plans / "plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "status": "approved", "task_ids": []}))
-            enqueue(workspace, root, "codex", "explain-video", {"run_id": "run-1", "language": "ja"}, "video-key")
+            (plans / "plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "requirement_id": "req-1", "status": "approved", "task_ids": ["task-in"]}))
+            tasks = root / "tasks"
+            tasks.mkdir(parents=True)
+            (tasks / "task-in.json").write_text(json.dumps({"task_id": "task-in", "plan_id": "plan-1"}))
+            (tasks / "task-out.json").write_text(json.dumps({"task_id": "task-out", "plan_id": "other"}))
+            enqueue(workspace, root, "codex", "explain-video", {"plan_id": "plan-1", "language": "ja"}, "video-key")
             result = process_once(root)[0]
             self.assertEqual(result["state"], "succeeded")
             request = result["result"]["video_request"]
-            self.assertEqual(request["spec"]["goal"], "demo")
+            self.assertEqual(request["spec"]["desired_outcome"], "demo")
+            self.assertEqual([task["task_id"] for task in request["tasks"]], ["task-in"])
             self.assertTrue(list((root / "orchestrator/video-requests").glob("*.json")))
 
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):

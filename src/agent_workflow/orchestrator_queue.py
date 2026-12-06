@@ -191,23 +191,36 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         except json.JSONDecodeError as exc:
             raise ValueError("assignment returned invalid JSON") from exc
     if verb == "explain-video":
-        run = _latest_interview(root, params.get("run_id"))
-        if not run or run.get("state") not in {"clarified", "completed", "answered"} or not run.get("spec"):
-            raise ValueError("explain-video requires a finalized interview spec; complete @orch interview first")
-        plans = [read_json(path) for path in (root / "plans").glob("*.json")]
-        plan = next((item for item in plans if isinstance(item, dict) and item.get("status") == "approved"), None)
+        plan_id = params.get("plan_id")
+        plan_paths = sorted((root / "plans").glob("*.json")) if (root / "plans").is_dir() else []
+        plans = []
+        for path in plan_paths:
+            try:
+                item = read_json(path)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(item, dict) and item.get("status") == "approved" and (not plan_id or item.get("plan_id") == plan_id):
+                plans.append(item)
+        plan = max(plans, key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""), default=None)
         if not plan:
             raise ValueError("explain-video requires an approved plan; create and approve the plan first")
-        tasks = _task_records(root)
+        requirement_id = plan.get("requirement_id")
+        if not isinstance(requirement_id, str) or not requirement_id:
+            raise ValueError("explain-video requires an approved plan linked to a clarified requirement")
+        requirement = read_json(root / "requirements" / f"{safe_id(requirement_id, 'requirement_id')}.json")
+        if not isinstance(requirement, dict) or requirement.get("status") != "clarified":
+            raise ValueError(f"explain-video requires clarified requirement: {requirement_id}")
+        task_ids = set(plan.get("task_ids", []))
+        tasks = [task for task in _task_records(root) if task.get("task_id") in task_ids]
         request = {
             "schema_version": 1,
             "request_id": command["command_id"],
             "workspace": command["workspace"],
-            "source": {"interview_run_id": run["run_id"], "plan_id": plan.get("plan_id")},
+            "source": {"requirement_id": requirement_id, "plan_id": plan.get("plan_id")},
             "language": params.get("language", "ja"),
             "voice": params.get("voice"),
             "bgm": params.get("bgm"),
-            "spec": run["spec"],
+            "spec": requirement,
             "plan": plan,
             "tasks": tasks,
             "state": "queued",

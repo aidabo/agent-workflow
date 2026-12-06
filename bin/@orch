@@ -31,7 +31,7 @@ interview（質問が必須。省略時は現在のpaneのprovider）:
 その他の変更:
   @orch answer RUN_ID QUESTION_ID VALUE
   @orch assign TASK_ID AGENT
-  @orch explain-video [--run-id ID] [--lang LANG] [--voice VOICE] [--bgm PATH]
+  @orch explain-video [--plan-id ID] [--lang LANG] [--voice VOICE] [--bgm PATH]
 
 orchestrator session:
   @orch up|start      起動

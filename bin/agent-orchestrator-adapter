@@ -44,15 +44,15 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
     if verb == "explain-video":
         params = {}
         index = 0
-        options = {"--run-id": "run_id", "--lang": "language", "--voice": "voice", "--bgm": "bgm"}
+        options = {"--plan-id": "plan_id", "--lang": "language", "--voice": "voice", "--bgm": "bgm"}
         while index < len(tokens):
             key = options.get(tokens[index])
             if not key or index + 1 >= len(tokens):
-                raise ValueError("explain-video accepts --run-id ID, --lang LANG, --voice VOICE, and --bgm PATH")
+                raise ValueError("explain-video accepts --plan-id ID, --lang LANG, --voice VOICE, and --bgm PATH")
             params[key] = tokens[index + 1]
             index += 2
-        if "run_id" in params:
-            params["run_id"] = safe_id(params["run_id"], "run_id")
+        if "plan_id" in params:
+            params["plan_id"] = safe_id(params["plan_id"], "plan_id")
         return verb, params
     if verb == "interview":
         providers = []
