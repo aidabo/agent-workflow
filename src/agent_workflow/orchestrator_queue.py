@@ -15,7 +15,7 @@ from typing import Any
 from .status import assignment_lock, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
-COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "explain-video"}
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "explain-video"}
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -274,6 +274,29 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             return {"assignment": json.loads(completed.stdout)}
         except json.JSONDecodeError as exc:
             raise ValueError("assignment returned invalid JSON") from exc
+    if verb == "plan":
+        requirement_id = params.get("requirement_id")
+        requirements_dir = root / "requirements"
+        candidates = []
+        for path in sorted(requirements_dir.glob("*.json")) if requirements_dir.is_dir() else []:
+            item = read_json(path)
+            if isinstance(item, dict) and item.get("status") == "clarified" and (not requirement_id or item.get("requirement_id") == requirement_id):
+                candidates.append(item)
+        requirement = max(candidates, key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""), default=None)
+        if not requirement:
+            raise ValueError("plan requires a clarified requirement; complete @orch interview first")
+        plan_id = safe_id(str(params.get("plan_id") or f"plan-{command['command_id']}"), "plan_id")
+        title = str(params.get("title") or requirement.get("desired_outcome") or "workflow plan")
+        completed = subprocess.run(
+            [str(ROOT / "bin/agent-status"), "plan-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--requirement-id", str(requirement["requirement_id"]), "--title", title],
+            capture_output=True, text=True, check=False,
+        )
+        if completed.returncode != 0:
+            raise ValueError(completed.stderr.strip() or completed.stdout.strip() or "plan creation failed")
+        try:
+            return {"plan": json.loads(completed.stdout), "requirement_id": requirement["requirement_id"]}
+        except json.JSONDecodeError as exc:
+            raise ValueError("plan-create returned invalid JSON") from exc
     if verb == "explain-video":
         language = params.get("language", "ja")
         if language not in VIDEO_LANGUAGES:
