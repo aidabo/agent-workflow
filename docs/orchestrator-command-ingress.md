@@ -17,7 +17,7 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 @orch tasks --state busy
 @orch interview
 @orch assign task-001 codex
-@orch plan --title "仕様から実装計画を作成"
+@orch plan --requirement-id req-001 --title "仕様から実装計画を作成"
 @orch explain-video --lang ja --voice voicevox:84
 ```
 
