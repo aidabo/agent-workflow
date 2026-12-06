@@ -30,9 +30,10 @@ def main() -> int:
     parser.add_argument("--lang")
     parser.add_argument("--voice")
     parser.add_argument("--bgm")
+    parser.add_argument("--plan-id")
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
-    params = {key: value for key, value in (("task_id", args.task_id), ("agent", args.agent), ("run_id", args.run_id), ("question_id", args.question_id), ("value", args.value), ("round", args.round), ("state", args.state), ("language", args.lang), ("voice", args.voice), ("bgm", args.bgm)) if value is not None}
+    params = {key: value for key, value in (("task_id", args.task_id), ("agent", args.agent), ("run_id", args.run_id), ("question_id", args.question_id), ("value", args.value), ("round", args.round), ("state", args.state), ("language", args.lang), ("voice", args.voice), ("bgm", args.bgm), ("plan_id", args.plan_id)) if value is not None}
     if args.provider:
         params["providers"] = args.provider
     if args.question:
