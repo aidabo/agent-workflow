@@ -122,6 +122,15 @@ class OrchestratorQueueTests(unittest.TestCase):
             enqueue(workspace, root, "codex", "interview", {"action": "note", "run_id": run_id, "text": "人間からの補足"}, "note-key")
             noted = process_once(root)[0]["result"]["run"]
             self.assertEqual([message["role"] for message in noted["messages"]], ["agent", "human"])
+            enqueue(workspace, root, "codex", "answer", {"run_id": run_id, "question_id": "q-1", "value": "旅行者"}, "answer-key")
+            answered = process_once(root)[0]["result"]["run"]
+            self.assertEqual(answered["state"], "interactive")
+            enqueue(workspace, root, "codex", "interview", {"action": "ask", "run_id": run_id, "text": "開催時期はいつですか"}, "ask-2-key")
+            continued = process_once(root)[0]["result"]["run"]
+            self.assertEqual(len(continued["questions"]), 2)
+            enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run_id}, "close-key")
+            closed = process_once(root)[0]["result"]["run"]
+            self.assertEqual(closed["state"], "completed")
 
     def test_adapter_normalizes_common_provider_commands(self):
         self.assertEqual(ADAPTER.normalize("@orch status"), ("status", {}))

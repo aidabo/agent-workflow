@@ -23,6 +23,7 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 `interview`はproviderを省略すると、開いているpaneの`CROSS_REVIEW_AGENT`／agent名をdefaultとして使う。利用者向けの入口は`@orch interview`だけとし、その後の質問・回答・履歴保存はprovider agentが内部処理する。利用者はrun IDやquestion IDを入力せず、自然文で回答する。`@orch help`はqueueへ登録せず、利用可能な形式を表示する。
 
 内部ではinteractive run、質問、回答、自由発言をfile-backed stateへ保存する。これらの内部command形式は利用者向けAPIではない。
+interactive runは回答後も継続し、agentが次の質問を追加できる。仕様が固まった時点でagentが内部closeを実行して`completed`にする。
 
 `tasks --state STATE`はtask一覧を絞り込む。`status`は全体集計専用で、引数なしで使う。引数なしの`@orch`はhelpをstderrへ表示して終了コード2で終了する。
 
