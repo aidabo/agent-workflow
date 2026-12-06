@@ -10,7 +10,7 @@ agentを2種類のsessionに分離する。
 orchestratorはproduct codeを編集しない。work agentは未承認の要件を勝手にtask化しない。
 plan、task、PR、実行確認の各段階をcross-reviewで確認できるようにする。
 
-基準点は`v0.2.0`。この企画はpipeline実装前の設計であり、実装は別branchで行う。
+基準点は`v0.2.0`。interactive interviewのstate保存とclarified requirement handoffは実装済みであり、plan/task自動生成とprovider-driven質問は次の実装段階である。
 
 ## 2. 全体フロー
 
@@ -205,7 +205,8 @@ pipeline管理task（`pipeline_managed=true`）は、人のassign承認なしに
 
 ### Phase 1：orchestratorのdraft生成
 
-- interview成果物の保存
+- `@orch interview`によるinteractive runと会話履歴の保存（実装済み）
+- close時の構造化summaryからclarified requirementを生成（実装済み）
 - plan draft生成
 - task list生成
 - 人の承認前はassign不可
