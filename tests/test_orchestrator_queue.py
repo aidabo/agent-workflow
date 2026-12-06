@@ -288,6 +288,32 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], "succeeded")
             self.assertTrue(result["result"]["approved"])
 
+    def test_interview_requirement_plan_task_approve_flow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            requirements = root / "requirements"
+            requirements.mkdir(parents=True)
+            requirement = {
+                "requirement_id": "interview-run-1", "status": "clarified", "background": "背景",
+                "users": ["利用者"], "problem": "課題", "desired_outcome": "成果",
+                "scope": ["画面"], "non_goals": [], "constraints": [],
+                "acceptance_criteria": ["テストが通る"], "open_questions": [],
+                "assumptions": [], "risk_level": "medium",
+            }
+            (requirements / "interview-run-1.json").write_text(json.dumps(requirement, ensure_ascii=False))
+            enqueue(workspace, root, "codex", "plan", {"requirement_id": "interview-run-1"}, "flow-plan-key")
+            planned = process_once(root)[0]
+            self.assertEqual(planned["state"], "succeeded")
+            plan_id = planned["result"]["plan"]["plan_id"]
+            enqueue(workspace, root, "codex", "task-draft", {"plan_id": plan_id, "task_id": "task-flow-1", "summary": "実装", "goal": "成果を実現", "next_action": "実装を開始", "acceptance_criteria": ["テストが通る"]}, "flow-task-key")
+            drafted = process_once(root)[0]
+            self.assertEqual(drafted["state"], "succeeded")
+            enqueue(workspace, root, "codex", "plan", {"action": "approve", "plan_id": plan_id}, "flow-approve-key")
+            approved = process_once(root)[0]
+            self.assertEqual(approved["state"], "succeeded")
+            self.assertEqual(json.loads((root / "plans" / f"{plan_id}.json").read_text())["status"], "approved")
+
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
