@@ -68,6 +68,23 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
             if key in params:
                 params[key] = safe_id(params[key], key)
         return verb, params
+    if verb == "task-draft":
+        params = {}
+        index = 0
+        options = {"--plan-id": "plan_id", "--task-id": "task_id", "--summary": "summary", "--goal": "goal", "--next-action": "next_action", "--acceptance-criteria": "acceptance_criteria"}
+        while index < len(tokens):
+            key = options.get(tokens[index])
+            if not key or index + 1 >= len(tokens):
+                raise ValueError("task-draft accepts --plan-id, --task-id, --summary, --goal, --next-action, and repeated --acceptance-criteria")
+            if key == "acceptance_criteria":
+                params.setdefault(key, []).append(tokens[index + 1])
+            else:
+                params[key] = tokens[index + 1]
+            index += 2
+        for key in ("plan_id", "task_id"):
+            if key in params:
+                params[key] = safe_id(params[key], key)
+        return verb, params
     if verb == "interview":
         providers = []
         questions = []
@@ -96,7 +113,7 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
                 raise ValueError(f"interview requires a provider or a recognized current pane provider: {', '.join(PROVIDERS)}")
             providers.append(default_provider)
         return verb, {"providers": providers, "questions": questions, "interactive": not bool(questions)}
-    raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, plan, explain-video; see @orch help")
+    raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, plan, task-draft, explain-video; see @orch help")
 
 
 def main() -> int:
