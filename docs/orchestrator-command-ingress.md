@@ -15,19 +15,14 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 @orch help
 @orch status
 @orch tasks --state busy
-@orch interview --question "現在のproviderへ質問"
 @orch interview
-@orch interview codex --question "利用者は誰ですか"
-@orch interview deepseek --question "DeepSeekを候補providerとして記録"
-@orch interview claude codex --question "provider候補を記録"
-@orch answer run-001 q-1 "利用者はスタッフ"
 @orch assign task-001 codex
 @orch explain-video --lang ja --voice voicevox:84
 ```
 
-`interview`はproviderを省略すると、開いているpaneの`CROSS_REVIEW_AGENT`／agent名をdefaultとして使う。初回質問を指定する場合は`--question`を付け、質問を省略するとinteractive runを開始する。`codex`、`claude`、または`claude codex`のように明示したprovider候補はrun recordへ記録できる。現状は複数providerへ質問を自動配送するfan-outではない。`@orch help`はqueueへ登録せず、利用可能な形式を表示する。
+`interview`はproviderを省略すると、開いているpaneの`CROSS_REVIEW_AGENT`／agent名をdefaultとして使う。利用者向けの入口は`@orch interview`だけとし、その後の質問・回答・履歴保存はprovider agentが内部処理する。利用者はrun IDやquestion IDを入力せず、自然文で回答する。`@orch help`はqueueへ登録せず、利用可能な形式を表示する。
 
-`@orch interview`は質問なしでinteractive runを開始する。agentは`@orch interview ask RUN_ID "質問"`で質問と履歴を追加し、人間側の補足や質問は`@orch interview note RUN_ID "内容"`で保存する。回答は既存の`@orch answer RUN_ID QUESTION_ID VALUE`を使う。
+内部ではinteractive run、質問、回答、自由発言をfile-backed stateへ保存する。これらの内部command形式は利用者向けAPIではない。
 
 `tasks --state STATE`はtask一覧を絞り込む。`status`は全体集計専用で、引数なしで使う。引数なしの`@orch`はhelpをstderrへ表示して終了コード2で終了する。
 

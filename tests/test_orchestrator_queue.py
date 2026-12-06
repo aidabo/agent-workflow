@@ -153,7 +153,8 @@ class OrchestratorQueueTests(unittest.TestCase):
                 text=True,
                 check=True,
             )
-            self.assertIn("@orch interview deepseek", result.stdout)
+            self.assertIn("@orch interview", result.stdout)
+            self.assertNotIn("RUN_ID", result.stdout)
             self.assertIn("@orch status", result.stdout)
             self.assertFalse((Path(tmp) / ".agent-workflow/state/orchestrator/commands").exists())
 
