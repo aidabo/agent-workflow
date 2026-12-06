@@ -108,22 +108,37 @@ class OrchestratorQueueTests(unittest.TestCase):
             result = process_once(root)[0]["result"]["run"]
             self.assertEqual(result["state"], "awaiting_answer")
 
+    def test_interview_without_question_starts_interactive_and_records_dialogue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            first = enqueue(workspace, root, "codex", "interview", {"providers": ["codex"], "questions": [], "interactive": True}, "interactive-key")
+            run = process_once(root)[0]["result"]["run"]
+            self.assertEqual(run["state"], "interactive")
+            run_id = run["run_id"]
+            enqueue(workspace, root, "codex", "interview", {"action": "ask", "run_id": run_id, "text": "目的は何ですか"}, "ask-key")
+            asked = process_once(root)[0]["result"]["run"]
+            self.assertEqual(asked["state"], "awaiting_answer")
+            enqueue(workspace, root, "codex", "interview", {"action": "note", "run_id": run_id, "text": "人間からの補足"}, "note-key")
+            noted = process_once(root)[0]["result"]["run"]
+            self.assertEqual([message["role"] for message in noted["messages"]], ["agent", "human"])
+
     def test_adapter_normalizes_common_provider_commands(self):
         self.assertEqual(ADAPTER.normalize("@orch status"), ("status", {}))
         self.assertEqual(ADAPTER.normalize('@orchestrator answer run-1 q-1 "家族"'), ("answer", {"run_id": "run-1", "question_id": "q-1", "value": "家族"}))
         self.assertEqual(ADAPTER.normalize("@orch assign task-1 codex"), ("assign", {"task_id": "task-1", "agent": "codex"}))
-        self.assertEqual(ADAPTER.normalize('@orch interview claude --question "利用者は誰ですか"'), ("interview", {"providers": ["claude"], "questions": ["利用者は誰ですか"]}))
+        self.assertEqual(ADAPTER.normalize('@orch interview claude --question "利用者は誰ですか"'), ("interview", {"providers": ["claude"], "questions": ["利用者は誰ですか"], "interactive": False}))
 
     def test_adapter_normalizes_interview_for_multiple_providers(self):
         self.assertEqual(
             ADAPTER.normalize('@orch interview claude codex --question "両方へ確認"'),
-            ("interview", {"providers": ["claude", "codex"], "questions": ["両方へ確認"]}),
+            ("interview", {"providers": ["claude", "codex"], "questions": ["両方へ確認"], "interactive": False}),
         )
 
     def test_adapter_rejects_interview_without_provider(self):
         self.assertEqual(
             ADAPTER.normalize('@orch interview --question "質問"', "codex"),
-            ("interview", {"providers": ["codex"], "questions": ["質問"]}),
+            ("interview", {"providers": ["codex"], "questions": ["質問"], "interactive": False}),
         )
         with self.assertRaisesRegex(ValueError, "recognized current pane provider"):
             ADAPTER.normalize('@orch interview --question "質問"', "unknown")

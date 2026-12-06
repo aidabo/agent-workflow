@@ -21,12 +21,15 @@ show_help() {
   @orch tasks [--state STATE]
   @orch task TASK_ID
 
-interview（質問が必須。省略時は現在のpaneのprovider）:
+interview（引数なしでinteractive開始。省略時は現在のpaneのprovider）:
+  @orch interview
   @orch interview --question "現在のproviderへ質問"
   @orch interview codex --question "質問"
   @orch interview claude --question "質問"
   @orch interview deepseek --question "質問"
   @orch interview claude codex --question "provider候補を記録する質問"
+  @orch interview ask RUN_ID "agentから次の質問を追加"
+  @orch interview note RUN_ID "人間から補足や質問を追加"
 
 その他の変更:
   @orch answer RUN_ID QUESTION_ID VALUE

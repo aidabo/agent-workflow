@@ -134,6 +134,27 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 return {"task": task}
         raise ValueError(f"task does not exist: {task_id}")
     if verb == "interview":
+        action = params.get("action")
+        if action in {"ask", "note"}:
+            run_id = safe_id(str(params.get("run_id") or ""), "run_id")
+            text = params.get("text")
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("interview message must be non-empty")
+            with assignment_lock(root):
+                run_path = queue_root(root) / "runs" / f"{run_id}.json"
+                run = read_json(run_path)
+                if not run or run.get("workspace") != command["workspace"]:
+                    raise ValueError("run does not exist in this workspace")
+                if run.get("state") in {"answered", "completed", "clarified"}:
+                    raise ValueError("interview is already closed")
+                run.setdefault("messages", []).append({"role": "agent" if action == "ask" else "human", "text": text, "actor": command["actor"], "command_id": command["command_id"]})
+                if action == "ask":
+                    questions = run.setdefault("questions", [])
+                    questions.append({"question_id": f"q-{len(questions) + 1}", "text": text})
+                    run["state"] = "awaiting_answer"
+                run["updated_at"] = now()
+                atomic_write(run_path, run)
+            return {"run": run}
         run_id = safe_id(str(params.get("run_id") or command["command_id"]), "run_id")
         questions = params.get("questions", [])
         if not isinstance(questions, list) or not all(isinstance(item, str) and item for item in questions):
@@ -147,7 +168,9 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             "round": 1,
             "questions": [{"question_id": f"q-{index + 1}", "text": value} for index, value in enumerate(questions)],
             "answers": [],
-            "state": "awaiting_answer" if questions else "completed",
+            "interactive": bool(params.get("interactive")),
+            "messages": [],
+            "state": "awaiting_answer" if questions else "interactive",
             "created_at": now(),
             "updated_at": now(),
         }
