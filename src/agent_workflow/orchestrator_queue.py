@@ -283,14 +283,14 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 item = read_json(path)
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 continue
-            if isinstance(item, dict) and item.get("status") == "clarified" and isinstance(item.get("requirement_id"), str) and (not requirement_id or item.get("requirement_id") == requirement_id):
+            if isinstance(item, dict) and item.get("status") == "clarified" and path.stem == item.get("requirement_id") and isinstance(item.get("requirement_id"), str) and (not requirement_id or item.get("requirement_id") == requirement_id):
                 candidates.append(item)
         if not requirement_id and len(candidates) > 1:
             raise ValueError("plan requires --requirement-id when multiple clarified requirements exist")
         requirement = candidates[0] if candidates else None
         if not requirement:
             raise ValueError("plan requires a clarified requirement; complete @orch interview first")
-        plan_id = safe_id(str(params.get("plan_id") or f"plan-{command['command_id']}"), "plan_id")
+        plan_id = safe_id(str(params.get("plan_id") or f"plan-{requirement['requirement_id']}"), "plan_id")
         title = str(params.get("title") or requirement.get("desired_outcome") or "workflow plan")
         existing_plan = read_json(root / "plans" / f"{plan_id}.json")
         if isinstance(existing_plan, dict) and existing_plan:
@@ -298,6 +298,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError(f"plan already exists for another requirement: {plan_id}")
             if existing_plan.get("status") in {"draft", "approved"}:
                 return {"plan": existing_plan, "requirement_id": requirement["requirement_id"], "reused": True}
+            raise ValueError(f"plan ID cannot be reused while plan has status {existing_plan.get('status')}: {plan_id}")
         completed = subprocess.run(
             [str(ROOT / "bin/agent-status"), "plan-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--requirement-id", str(requirement["requirement_id"]), "--title", title],
             capture_output=True, text=True, check=False,
