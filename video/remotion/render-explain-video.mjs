@@ -1,6 +1,7 @@
 import {bundle} from "@remotion/bundler";
 import {renderMedia, selectComposition} from "@remotion/renderer";
 import {readFile} from "node:fs/promises";
+import {existsSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 
@@ -19,7 +20,8 @@ try {
   throw new Error(`Japanese font check failed; install Noto Sans CJK JP before rendering: ${error.message}`);
 }
 const serveUrl = await bundle({entryPoint: path.join(root, "src/explain-video-index.ts"), publicDir: path.join(root, "public")});
-const common = {serveUrl, id: "ExplainVideo", inputProps: manifest, port};
+const browserExecutable = process.env.REMOTION_BROWSER || (existsSync("/usr/bin/google-chrome") ? "/usr/bin/google-chrome" : undefined);
+const common = {serveUrl, id: "ExplainVideo", inputProps: manifest, port, browserExecutable};
 const composition = await selectComposition(common);
 await renderMedia({composition, ...common, codec: "h264", outputLocation: path.resolve(output), concurrency: 2, crf: 18});
 console.log(`rendered ${composition.durationInFrames / composition.fps}s: ${path.resolve(output)}`);

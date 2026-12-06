@@ -17,6 +17,8 @@ npm run render
 npm run render-explain-video -- /path/to/video-request.json out/explain-video.mp4
 ```
 
+既存のChromeを使う場合は`REMOTION_BROWSER=/usr/bin/google-chrome`を指定できます。未指定でChromeが見つからない場合はRemotionがHeadless Shellを取得します。
+
 このrunnerはmanifestを検証して、目的・対象範囲・plan・taskを4シーン（各6秒、合計24秒）で説明します。taskや配列が多い場合は画面内に要約し、残件数を表示します。`language`／`voice`／`bgm`はmanifestに保存されますが、この無音runnerでは音声・BGMの選択には使いません。音声とBGMは別途mixしてから追加します。
 
 Node.js 20以上、ffmpeg/ffprobe、`Noto Sans CJK JP`、およびRemotionのブラウザ実行環境が必要です。
