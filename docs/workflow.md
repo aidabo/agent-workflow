@@ -22,12 +22,12 @@ flowchart TD
   CP -->|再起動後| RS[resume prompt]
   RS --> C
   P -->|approved| V[仕様説明video request]
-  P --> V
   TL --> V
   V --> REM[Remotion runner]
 ```
 
 仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
+図の動画線は、実線を「承認済みplanから生成開始」、点線を「spec／plan／taskを説明材料として参照」とする。
 
 `checkpoint`はtaskの進行を表す`phase/state/task_status`とは別の復元用metadataである。`resume`は候補とpromptを表示し、`agent`/`start`の新規session起動時は安全条件を満たす候補を該当paneへ自動投入する。branch・PR・未commit変更などに警告があるtaskは人の確認を待つ。
 
