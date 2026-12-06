@@ -15,7 +15,7 @@ flowchart LR
   PA --> T[plan所属task生成]
   T --> AS[人がassign承認]
   AS --> W[worker実行]
-  R --> V[@orch explain-video]
+  PA -. spec／planを説明材料として参照 .-> V[@orch explain-video]
   P --> V
   T --> V
   V --> M[video request manifest]
@@ -64,10 +64,10 @@ close時のsummaryは次の項目を持つJSONとして内部保存する。
 interview終了後、plan作成・承認・task割り当てを行う。確定した仕様を説明する場合だけ、明示的に動画requestを作る。
 
 ```bash
-@orch explain-video --plan-id plan-001 --lang ja --voice voicevox:84 --bgm assets/bgm.mp3
+@orch explain-video --lang ja --voice voicevox:84 --bgm assets/bgm.mp3
 ```
 
-動画は仕様・plan・plan所属taskを説明するためのもので、未確定仕様からは作らない。実際のRemotionレンダリングはvideo runnerの責務であり、workflow controllerはmanifestを作成する。
+`--plan-id`は任意で、省略時は最新のapproved planが使われる。動画は仕様・plan・plan所属taskを説明するためのもので、未確定仕様や未承認planからは作らない。実際のRemotionレンダリングはvideo runnerの責務であり、workflow controllerはmanifestを作成する。plan作成・承認・task割り当ての詳細は[Phase 1 runbook](orchestrator-phase1-runbook.md)を参照する。
 
 ## レビュー後の継続
 

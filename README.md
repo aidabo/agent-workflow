@@ -312,6 +312,7 @@ bin/agent-workflow cron uninstall
 - [docs/operator-guide.md](docs/operator-guide.md)：利用者向けの起動・操作・終了・再開手順
 - [docs/usage.md](docs/usage.md)：command・設定・cronの詳細
 - [docs/workflow.md](docs/workflow.md)：task state machine
+- [docs/interview-plan-task-video.md](docs/interview-plan-task-video.md)：interviewから仕様・plan・task・動画までの全体図とsequence
 - [docs/architecture.md](docs/architecture.md)：構成とrepository境界
 - [docs/context-and-references.md](docs/context-and-references.md)：screenshot/reference設定
 - [docs/monitor.md](docs/monitor.md)：monitor設計
