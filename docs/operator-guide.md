@@ -55,6 +55,7 @@ worker pane内でorchestratorが必要になったら、任意のClaude／DeepSe
 @orch help
 @orch status
 @orch tasks
+@orch interview
 ```
 
 ### monitorだけ起動する
@@ -79,10 +80,12 @@ provider paneからorchestratorへ問い合わせます。
 workflowを変更する操作は明示的に実行します。
 
 ```bash
-@orch interview claude codex --question "利用者は誰ですか"
-@orch answer run-001 q-1 "自治体の役員です"
+@orch interview
 @orch assign task-001 codex
+@orch explain-video --plan-id plan-001 --lang ja --voice voicevox:84 --bgm assets/bgm.mp3
 ```
+
+`@orch interview`を入力するとinteractive modeに入り、agentが自然文で1問ずつ質問する。利用者は自然文で回答し、run IDやquestion IDを入力しない。agentが構造化summaryを作成してcloseすると、clarified requirementが保存される。plan承認後は`@orch explain-video`で仕様・plan・taskを説明する動画requestを作成できる。
 
 `@orch start`／`up`／`stop`／`down`はsession操作であり、queue commandではありません。
 

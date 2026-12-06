@@ -4,7 +4,9 @@
 
 ```mermaid
 flowchart TD
-  R[要件・目的] --> P[plan/docs]
+  R[人の要望] --> I[interactive interview]
+  I --> S[clarified requirement]
+  S --> P[plan/docs]
   P --> D[docs review]
   D --> DH[人のdocs確認・merge]
   DH --> S[task分割・割り当て]
@@ -19,7 +21,13 @@ flowchart TD
   C -.重要イベント.-> CP[checkpoint]
   CP -->|再起動後| RS[resume prompt]
   RS --> C
+  S --> V[仕様説明video request]
+  P --> V
+  TL --> V
+  V --> REM[Remotion runner]
 ```
+
+仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
 
 `checkpoint`はtaskの進行を表す`phase/state/task_status`とは別の復元用metadataである。`resume`は候補とpromptを表示し、`agent`/`start`の新規session起動時は安全条件を満たす候補を該当paneへ自動投入する。branch・PR・未commit変更などに警告があるtaskは人の確認を待つ。
 

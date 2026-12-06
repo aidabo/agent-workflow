@@ -74,7 +74,7 @@ REPOS=(
 | `cron install` | cross-review watchとobserverをcrontabへ登録する | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
 
-worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch answer`、`@orch assign`を使います。
+worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
 
 `agent orch`と`monitor`は利用者向けの主要commandである。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、exit `2`が通常のBLOCKED、exit `78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
 

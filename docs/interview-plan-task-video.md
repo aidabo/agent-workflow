@@ -1,0 +1,74 @@
+# interviewから仕様・plan・task・動画まで
+
+利用者は内部IDやqueue形式を入力しない。開始commandは`@orch interview`だけである。
+
+```mermaid
+flowchart LR
+  U[人: 要望を自然文で入力] --> I[@orch interview]
+  I --> Q[agentが1問ずつ質問]
+  Q --> A[人が自然文で回答]
+  A --> Q
+  Q -->|目的・範囲・非対象・制約・完了条件が確定| S[構造化summary]
+  S --> R[requirements/<id>.json<br/>status=clarified]
+  R --> P[plan draft]
+  P --> PA[人がplan承認]
+  PA --> T[plan所属task生成]
+  T --> AS[人がassign承認]
+  AS --> W[worker実行]
+  R --> V[@orch explain-video]
+  P --> V
+  T --> V
+  V --> M[video request manifest]
+  M --> REM[Remotion runner]
+```
+
+## interactive interviewの状態
+
+```mermaid
+stateDiagram-v2
+  [*] --> interactive: @orch interview
+  interactive --> awaiting_answer: agentが質問
+  awaiting_answer --> interactive: 人が回答
+  interactive --> awaiting_answer: 次の質問
+  interactive --> completed: agentがsummaryを保存してclose
+  awaiting_answer --> completed: agentがsummaryを保存してclose
+  completed --> [*]
+```
+
+close時のsummaryは次の項目を持つJSONとして内部保存する。
+
+```json
+{
+  "background": "なぜ必要か",
+  "users": ["誰が使うか"],
+  "problem": "現在の困りごと",
+  "desired_outcome": "成功した状態",
+  "scope": ["今回含めるもの"],
+  "non_goals": ["今回含めないもの"],
+  "constraints": ["守る条件"],
+  "acceptance_criteria": ["検証できる完了条件"],
+  "open_questions": [],
+  "assumptions": [],
+  "risk_level": "low|medium|high"
+}
+```
+
+`open_questions`が空で、`acceptance_criteria`が1件以上ある場合だけ`clarified`になる。未確定の場合はplan／task／動画へ進めない。
+
+## 利用者が使うcommand
+
+```bash
+@orch interview
+```
+
+interview終了後、plan作成・承認・task割り当てを行う。確定した仕様を説明する場合だけ、明示的に動画requestを作る。
+
+```bash
+@orch explain-video --plan-id plan-001 --lang ja --voice voicevox:84 --bgm assets/bgm.mp3
+```
+
+動画は仕様・plan・plan所属taskを説明するためのもので、未確定仕様からは作らない。実際のRemotionレンダリングはvideo runnerの責務であり、workflow controllerはmanifestを作成する。
+
+## レビュー後の継続
+
+plan／docs／codeのPRレビューがAPPROVEになった場合、mergeを待つ必要がない後続taskは、レビュー済みHEADをbaseに別task／別worktreeで進める。元PRへ追加pushはしない。CHANGES_REQUESTED、review上限、テスト失敗、秘密値指摘がある場合は、該当PRの修正を優先して停止境界を守る。
