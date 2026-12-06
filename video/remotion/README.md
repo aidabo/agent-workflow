@@ -21,7 +21,7 @@ npm run render-explain-video -- /path/to/video-request.json out/explain-video.mp
 
 Node.js 20以上、ffmpeg/ffprobe、`Noto Sans CJK JP`、およびRemotionのブラウザ実行環境が必要です。
 
-出力は`out/workflow-intro-remotion.mp4`です。
+通常のworkflow紹介動画の出力は`out/workflow-intro-remotion.mp4`、manifest説明動画の出力は`out/explain-video.mp4`です。
 
 実際のtmux／monitor／cross-review画面を使う場合は、private pathやcredentialを除去したdemo captureを`public/`へ置き、`Scene`のpanelを`<Img>`または`<OffthreadVideo>`へ差し替えます。
 
