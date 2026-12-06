@@ -21,15 +21,10 @@ show_help() {
   @orch tasks [--state STATE]
   @orch task TASK_ID
 
-interview（質問が必須。省略時は現在のpaneのprovider）:
-  @orch interview --question "現在のproviderへ質問"
-  @orch interview codex --question "質問"
-  @orch interview claude --question "質問"
-  @orch interview deepseek --question "質問"
-  @orch interview claude codex --question "provider候補を記録する質問"
+interview（引数なしでinteractive開始。省略時は現在のpaneのprovider）:
+  @orch interview
 
 その他の変更:
-  @orch answer RUN_ID QUESTION_ID VALUE
   @orch assign TASK_ID AGENT
   @orch explain-video [--plan-id ID] [--lang LANG] [--voice VOICE] [--bgm PATH]
 
@@ -38,8 +33,8 @@ orchestrator session:
   @orch down|stop     停止
   @orch help          この一覧
 
-注意: interview、answer、assignはworkflow stateを変更します。
-interviewのprovidersは実行記録のメタデータです。現状、質問を複数providerへ自動配送する機能ではありません。
+注意: interview、answer、assign、explain-videoはworkflow stateを変更します。
+interviewの会話操作（質問・回答・履歴保存）はagentが内部処理します。利用者は自然文で回答してください。
 EOF
 }
 case "${1:-}" in

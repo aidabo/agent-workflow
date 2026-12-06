@@ -134,10 +134,54 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 return {"task": task}
         raise ValueError(f"task does not exist: {task_id}")
     if verb == "interview":
+        action = params.get("action")
+        if action in {"ask", "note", "close"}:
+            run_id = safe_id(str(params.get("run_id") or ""), "run_id")
+            text = params.get("text")
+            if action == "close":
+                if text is not None and (not isinstance(text, str) or not text.strip()):
+                    raise ValueError("interview summary must be non-empty")
+            elif not isinstance(text, str) or not text.strip():
+                raise ValueError("interview message must be non-empty")
+            with assignment_lock(root):
+                run_path = queue_root(root) / "runs" / f"{run_id}.json"
+                run = read_json(run_path)
+                if not run or run.get("workspace") != command["workspace"]:
+                    raise ValueError("run does not exist in this workspace")
+                if action == "close":
+                    if not run.get("interactive"):
+                        raise ValueError("only interactive interviews can be closed")
+                    if run.get("state") == "completed":
+                        return {"run": run, "reused": True}
+                    if text:
+                        messages = run.setdefault("messages", [])
+                        if not any(message.get("command_id") == command["command_id"] for message in messages):
+                            messages.append({"role": "agent", "kind": "summary", "text": text, "actor": command["actor"], "command_id": command["command_id"], "created_at": now()})
+                        run["summary"] = text
+                    run["state"] = "completed"
+                    run["closed_at"] = now()
+                    run["updated_at"] = now()
+                    atomic_write(run_path, run)
+                    return {"run": run}
+                if not run.get("interactive") or run.get("state") in {"completed", "clarified"}:
+                    raise ValueError("interview is already closed")
+                messages = run.setdefault("messages", [])
+                if any(message.get("command_id") == command["command_id"] for message in messages):
+                    return {"run": run, "reused": True}
+                messages.append({"role": "agent" if action == "ask" else "human", "text": text, "actor": command["actor"], "command_id": command["command_id"], "created_at": now()})
+                if action == "ask":
+                    questions = run.setdefault("questions", [])
+                    questions.append({"question_id": f"q-{len(questions) + 1}", "text": text})
+                    run["state"] = "awaiting_answer"
+                run["updated_at"] = now()
+                atomic_write(run_path, run)
+            return {"run": run}
         run_id = safe_id(str(params.get("run_id") or command["command_id"]), "run_id")
         questions = params.get("questions", [])
         if not isinstance(questions, list) or not all(isinstance(item, str) and item for item in questions):
             raise ValueError("interview questions must be a list of strings")
+        if not questions and not params.get("interactive"):
+            raise ValueError("interview requires a question or interactive mode")
         run = {
             "run_id": run_id,
             "workspace": command["workspace"],
@@ -147,7 +191,9 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             "round": 1,
             "questions": [{"question_id": f"q-{index + 1}", "text": value} for index, value in enumerate(questions)],
             "answers": [],
-            "state": "awaiting_answer" if questions else "completed",
+            "interactive": bool(params.get("interactive")),
+            "messages": [],
+            "state": "awaiting_answer" if questions else ("interactive" if params.get("interactive") else "completed"),
             "created_at": now(),
             "updated_at": now(),
         }
@@ -169,6 +215,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             run = read_json(run_path)
             if not run or run.get("workspace") != command["workspace"]:
                 raise ValueError("run does not exist in this workspace")
+            if run.get("state") in {"completed", "clarified"}:
+                raise ValueError("interview is already closed")
             if run.get("round") != params.get("round", run.get("round")):
                 raise ValueError("answer belongs to a stale interview round")
             if not any(item.get("question_id") == question_id for item in run.get("questions", [])):
@@ -176,7 +224,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             if not any(item.get("question_id") == question_id for item in run.get("answers", [])):
                 run.setdefault("answers", []).append({"question_id": question_id, "value": value, "actor": command["actor"], "command_id": command["command_id"]})
             if len(run["answers"]) >= len(run.get("questions", [])):
-                run["state"] = "answered"
+                run["state"] = "interactive" if run.get("interactive") else "answered"
             run["updated_at"] = now()
             atomic_write(run_path, run)
         return {"run": run}

@@ -58,6 +58,15 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
         providers = []
         questions = []
         index = 0
+        if tokens and tokens[0] in {"ask", "note", "close"}:
+            action = tokens.pop(0)
+            if action == "close":
+                if len(tokens) < 1:
+                    raise ValueError("interview close requires RUN_ID and optional SUMMARY")
+                return verb, {"action": action, "run_id": safe_id(tokens[0], "run_id"), "text": " ".join(tokens[1:])}
+            if len(tokens) < 2:
+                raise ValueError(f"interview {action} requires RUN_ID and TEXT")
+            return verb, {"action": action, "run_id": safe_id(tokens[0], "run_id"), "text": " ".join(tokens[1:])}
         while index < len(tokens):
             token = tokens[index]
             if token in PROVIDERS:
@@ -68,13 +77,11 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
             else:
                 raise ValueError("interview accepts provider names and --question TEXT")
             index += 1
-        if not questions:
-            raise ValueError("interview requires at least one --question TEXT")
         if not providers:
             if default_provider not in PROVIDERS:
                 raise ValueError(f"interview requires a provider or a recognized current pane provider: {', '.join(PROVIDERS)}")
             providers.append(default_provider)
-        return verb, {"providers": providers, "questions": questions}
+        return verb, {"providers": providers, "questions": questions, "interactive": not bool(questions)}
     raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, explain-video; see @orch help")
 
 
