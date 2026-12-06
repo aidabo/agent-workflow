@@ -52,6 +52,7 @@ worker pane内でorchestratorが必要になったら、任意のClaude／DeepSe
 
 ```bash
 @orch up       # @orch start でも同じ
+@orch help
 @orch status
 @orch tasks
 ```
@@ -69,6 +70,7 @@ bin/agent-workflow monitor
 provider paneからorchestratorへ問い合わせます。
 
 ```bash
+@orch help
 @orch status
 @orch tasks
 @orch task task-001

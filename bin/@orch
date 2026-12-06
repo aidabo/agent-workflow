@@ -17,14 +17,15 @@ show_help() {
 @orch command
 
 読み取り:
-  @orch status
+  @orch status [--state STATE]
   @orch tasks [--state STATE]
   @orch task TASK_ID
 
 interview（質問が必須。providerは1つ以上）:
   @orch interview codex --question "質問"
   @orch interview claude --question "質問"
-  @orch interview claude codex --question "両方へ同じ質問"
+  @orch interview deepseek --question "質問"
+  @orch interview claude codex --question "provider候補を記録する質問"
 
 その他の変更:
   @orch answer RUN_ID QUESTION_ID VALUE
@@ -36,9 +37,14 @@ orchestrator session:
   @orch help          この一覧
 
 注意: interview、answer、assignはworkflow stateを変更します。
+interviewのprovidersは実行記録のメタデータです。現状、質問を複数providerへ自動配送する機能ではありません。
 EOF
 }
 case "${1:-}" in
+  "")
+    show_help >&2
+    exit 2
+    ;;
   help|-h|--help)
     show_help
     exit 0

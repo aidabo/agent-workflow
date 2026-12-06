@@ -51,8 +51,10 @@ def normalize(text: str | list[str]) -> tuple[str, dict]:
             index += 1
         if not questions:
             raise ValueError("interview requires at least one --question TEXT")
+        if not providers:
+            raise ValueError("interview requires at least one provider: claude, codex, or deepseek")
         return verb, {"providers": providers, "questions": questions}
-    raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT")
+    raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT; see @orch help")
 
 
 def main() -> int:

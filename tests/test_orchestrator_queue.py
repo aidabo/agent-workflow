@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -117,6 +119,24 @@ class OrchestratorQueueTests(unittest.TestCase):
             ADAPTER.normalize('@orch interview claude codex --question "両方へ確認"'),
             ("interview", {"providers": ["claude", "codex"], "questions": ["両方へ確認"]}),
         )
+
+    def test_adapter_rejects_interview_without_provider(self):
+        with self.assertRaisesRegex(ValueError, "at least one provider"):
+            ADAPTER.normalize('@orch interview --question "質問"')
+
+    def test_orch_help_is_local_and_does_not_enqueue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [str(ROOT / "bin/@orch"), "help"],
+                cwd=tmp,
+                env={**os.environ, "WORKSPACE": tmp},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("@orch interview deepseek", result.stdout)
+            self.assertIn("@orch status", result.stdout)
+            self.assertFalse((Path(tmp) / ".agent-workflow/state/orchestrator/commands").exists())
 
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:

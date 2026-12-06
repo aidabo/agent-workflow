@@ -95,6 +95,7 @@ bin/agent-workflow agent orch
 
 ```bash
 @orch start   # または @orch up
+@orch help
 @orch status
 @orch tasks
 @orch stop    # または @orch down
