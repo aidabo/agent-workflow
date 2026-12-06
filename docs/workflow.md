@@ -13,10 +13,10 @@ flowchart TD
   TL --> C[coding]
   C --> T[test]
   T --> PR[code PR]
-  PR --> CR[cross-review]
-  CR -->|APPROVE| CH[人のcode確認・merge]
-  CR -->|CHANGES_REQUESTED| C
-  CR -->|NEEDS YOU / max rounds| H[人の判断]
+  PR --> REV[cross-review]
+  REV -->|APPROVE| CH[人のcode確認・merge]
+  REV -->|CHANGES_REQUESTED| C
+  REV -->|NEEDS YOU / max rounds| H[人の判断]
   H -->|再開| C
   C -.重要イベント.-> CP[checkpoint]
   CP -->|再起動後| RS[resume prompt]
