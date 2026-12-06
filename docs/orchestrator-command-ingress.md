@@ -21,11 +21,14 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 @orch interview claude codex --question "provider候補を記録"
 @orch answer run-001 q-1 "利用者はスタッフ"
 @orch assign task-001 codex
+@orch explain-video --lang ja --voice voicevox:84
 ```
 
 `interview`は少なくとも1つの`--question`を付ける。providerを省略すると、開いているpaneの`CROSS_REVIEW_AGENT`／agent名をdefaultとして使う。`codex`、`claude`、または`claude codex`のように明示したprovider候補はrun recordへ記録できる。現状は複数providerへ質問を自動配送するfan-outではない。`@orch help`はqueueへ登録せず、利用可能な形式を表示する。
 
 `tasks --state STATE`はtask一覧を絞り込む。`status`は全体集計専用で、引数なしで使う。引数なしの`@orch`はhelpをstderrへ表示して終了コード2で終了する。
+
+`explain-video`は、`requirements/<requirement_id>.json`が`status: clarified`で、`requirement_id`に紐づくapproved planが存在する場合だけ、spec／plan／plan所属taskをまとめたvideo request manifestを作成する。`--plan-id`でplanを指定でき、省略時は最新のapproved planを使う。`--lang`は`ja`／`en`／`zh`／`zh-TW`、`--voice`は`voicevox:84`のような形式、`--bgm`はworkspace相対の公開済みassetだけを指定する。出力は`.agent-workflow/state/orchestrator/video-requests/<command-id>.json`。動画runnerの実行は別境界で行い、未確定仕様から動画を生成しない。
 
 `@orch start`／`@orch up`と`@orch stop`／`@orch down`は専用tmux orchestrator sessionをローカル操作する。
 workflow mutationをqueueへ送るcommandではない。`bin/agent-workflow agent orch`はorchestratorをdetach起動してからworker sessionを起動し、orchestratorを起動できない場合もwarningを出してworkerの起動を続ける。

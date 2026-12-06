@@ -8,14 +8,17 @@ import subprocess
 import sys
 import time
 import uuid
+import re
 from pathlib import Path
 from typing import Any
 
 from .status import assignment_lock, atomic_write, now, read_json, safe_id, state_root
 
 
-COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign"}
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "explain-video"}
 ROOT = Path(__file__).resolve().parents[2]
+VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
+VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 
 
 def queue_root(root: Path) -> Path:
@@ -95,6 +98,18 @@ def _task_records(root: Path) -> list[dict[str, Any]]:
         if isinstance(record, dict):
             records.append(record)
     return records
+
+
+def _latest_interview(root: Path, run_id: str | None = None) -> dict[str, Any] | None:
+    runs_dir = queue_root(root) / "runs"
+    runs = []
+    for path in sorted(runs_dir.glob("*.json")) if runs_dir.is_dir() else []:
+        run = read_json(path)
+        if isinstance(run, dict) and (not run_id or run.get("run_id") == run_id):
+            runs.append(run)
+    if not runs:
+        return None
+    return max(runs, key=lambda run: str(run.get("updated_at") or run.get("created_at") or ""))
 
 
 def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
@@ -178,6 +193,61 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             return {"assignment": json.loads(completed.stdout)}
         except json.JSONDecodeError as exc:
             raise ValueError("assignment returned invalid JSON") from exc
+    if verb == "explain-video":
+        language = params.get("language", "ja")
+        if language not in VIDEO_LANGUAGES:
+            raise ValueError(f"unsupported video language: {language}")
+        voice = params.get("voice")
+        if voice is not None and (not isinstance(voice, str) or not VIDEO_VALUE.fullmatch(voice)):
+            raise ValueError("video voice must use a safe provider:id value")
+        bgm = params.get("bgm")
+        if bgm is not None:
+            bgm_path = Path(str(bgm))
+            if bgm_path.is_absolute() or any(part.startswith(".") for part in bgm_path.parts):
+                raise ValueError("video bgm must be a workspace-relative public asset")
+            resolved_bgm = (Path(str(command["workspace"])) / bgm_path).resolve()
+            if Path(str(command["workspace"])).resolve() not in resolved_bgm.parents:
+                raise ValueError("video bgm must remain inside the workspace")
+            bgm = bgm_path.as_posix()
+        plan_id = params.get("plan_id")
+        plan_paths = sorted((root / "plans").glob("*.json")) if (root / "plans").is_dir() else []
+        plans = []
+        for path in plan_paths:
+            try:
+                item = read_json(path)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(item, dict) and item.get("status") == "approved" and (not plan_id or item.get("plan_id") == plan_id):
+                plans.append(item)
+        plan = max(plans, key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""), default=None)
+        if not plan:
+            raise ValueError("explain-video requires an approved plan; create and approve the plan first")
+        requirement_id = plan.get("requirement_id")
+        if not isinstance(requirement_id, str) or not requirement_id:
+            raise ValueError("explain-video requires an approved plan linked to a clarified requirement")
+        requirement = read_json(root / "requirements" / f"{safe_id(requirement_id, 'requirement_id')}.json")
+        if not isinstance(requirement, dict) or requirement.get("status") != "clarified":
+            raise ValueError(f"explain-video requires clarified requirement: {requirement_id}")
+        task_ids = set(plan.get("task_ids", []))
+        tasks = [task for task in _task_records(root) if task.get("task_id") in task_ids]
+        request = {
+            "schema_version": 1,
+            "request_id": command["command_id"],
+            "workspace": command["workspace"],
+            "source": {"requirement_id": requirement_id, "plan_id": plan.get("plan_id")},
+            "language": language,
+            "voice": voice,
+            "bgm": bgm,
+            "spec": requirement,
+            "plan": plan,
+            "tasks": tasks,
+            "state": "queued",
+            "created_at": now(),
+        }
+        request_path = queue_root(root) / "video-requests" / f"{command['command_id']}.json"
+        with assignment_lock(root):
+            atomic_write(request_path, request)
+        return {"video_request": request}
     raise ValueError(f"unsupported orchestrator command: {verb}")
 
 

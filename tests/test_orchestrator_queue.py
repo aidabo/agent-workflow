@@ -147,6 +147,46 @@ class OrchestratorQueueTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("@orch command", result.stderr)
 
+    def test_explain_video_requires_approved_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            enqueue(workspace, root, "codex", "explain-video", {}, "video-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "failed")
+            self.assertIn("approved plan", result["error"])
+
+    def test_explain_video_writes_manifest_from_spec_plan_and_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            requirements = root / "requirements"
+            requirements.mkdir(parents=True)
+            (requirements / "req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified", "desired_outcome": "demo"}))
+            plans = root / "plans"
+            plans.mkdir(parents=True)
+            (plans / "plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "requirement_id": "req-1", "status": "approved", "task_ids": ["task-in"]}))
+            tasks = root / "tasks"
+            tasks.mkdir(parents=True)
+            (tasks / "task-in.json").write_text(json.dumps({"task_id": "task-in", "plan_id": "plan-1"}))
+            (tasks / "task-out.json").write_text(json.dumps({"task_id": "task-out", "plan_id": "other"}))
+            enqueue(workspace, root, "codex", "explain-video", {"plan_id": "plan-1", "language": "ja"}, "video-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "succeeded")
+            request = result["result"]["video_request"]
+            self.assertEqual(request["spec"]["desired_outcome"], "demo")
+            self.assertEqual([task["task_id"] for task in request["tasks"]], ["task-in"])
+            self.assertTrue(list((root / "orchestrator/video-requests").glob("*.json")))
+
+    def test_explain_video_rejects_workspace_external_bgm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            enqueue(workspace, root, "codex", "explain-video", {"bgm": "../secret.mp3"}, "video-path-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "failed")
+            self.assertIn("workspace-relative", result["error"])
+
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
