@@ -5,8 +5,8 @@
 ```mermaid
 flowchart TD
   R[人の要望] --> I[interactive interview]
-  I --> CR[clarified requirement]
-  CR --> P[plan/docs]
+  I --> REQ[clarified requirement]
+  REQ --> P[plan/docs]
   P --> D[docs review]
   D --> DH[人のdocs確認・merge]
   DH --> TL[task分割・割り当て]
@@ -21,7 +21,7 @@ flowchart TD
   C -.重要イベント.-> CP[checkpoint]
   CP -->|再起動後| RS[resume prompt]
   RS --> C
-  CR --> V[仕様説明video request]
+  P -->|approved| V[仕様説明video request]
   P --> V
   TL --> V
   V --> REM[Remotion runner]

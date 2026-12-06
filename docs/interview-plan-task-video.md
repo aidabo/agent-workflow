@@ -16,8 +16,8 @@ flowchart LR
   T --> AS[人がassign承認]
   AS --> W[worker実行]
   PA -. spec／planを説明材料として参照 .-> V[@orch explain-video]
-  P --> V
-  T --> V
+  P -. 説明材料 .-> V
+  T -. 説明材料 .-> V
   V --> M[video request manifest]
   M --> REM[Remotion runner]
 ```
