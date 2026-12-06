@@ -36,6 +36,8 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 
 `plan`はclarified requirementからdraft planを作成する。clarified requirementが複数ある場合は`--requirement-id`が必須で、黙って選択しない。plan IDを省略すると`plan-<command_id>`が使われ、同じ`plan_id`・同じrequirementの既存draft／approved planは再利用する。別のrequirementに同じplan IDを使う場合は拒否する。planはdraftのまま生成され、人の承認（plan-approve）まではtask assignや実装へ進まない。
 
+plan draftへのtask追加はagent内部の`task-draft` handoffで行う。taskはplanがdraftの間だけ作成され、plan approve後に人がassignする。
+
 `@orch start`／`@orch up`と`@orch stop`／`@orch down`は専用tmux orchestrator sessionをローカル操作する。
 workflow mutationをqueueへ送るcommandではない。`bin/agent-workflow agent orch`はorchestratorをdetach起動してからworker sessionを起動し、orchestratorを起動できない場合もwarningを出してworkerの起動を続ける。
 

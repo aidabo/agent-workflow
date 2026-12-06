@@ -15,7 +15,7 @@ from typing import Any
 from .status import assignment_lock, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
-COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "explain-video"}
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "explain-video"}
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -308,6 +308,25 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             return {"plan": json.loads(completed.stdout), "requirement_id": requirement["requirement_id"]}
         except json.JSONDecodeError as exc:
             raise ValueError("plan-create returned invalid JSON") from exc
+    if verb == "task-draft":
+        plan_id = safe_id(str(params.get("plan_id") or ""), "plan_id")
+        required_text = ("task_id", "summary", "goal", "next_action")
+        missing = [field for field in required_text if not isinstance(params.get(field), str) or not params[field].strip()]
+        if missing:
+            raise ValueError(f"task-draft requires non-empty fields: {', '.join(missing)}")
+        acceptance = params.get("acceptance_criteria", [])
+        if not isinstance(acceptance, list) or not all(isinstance(item, str) and item.strip() for item in acceptance):
+            raise ValueError("task-draft acceptance_criteria must be a list of non-empty strings")
+        args = [str(ROOT / "bin/agent-status"), "task-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--task-id", safe_id(params["task_id"], "task_id"), "--summary", params["summary"], "--goal", params["goal"], "--next-action", params["next_action"]]
+        for item in acceptance:
+            args.extend(["--acceptance-criteria", item])
+        completed = subprocess.run(args, capture_output=True, text=True, check=False)
+        if completed.returncode != 0:
+            raise ValueError(completed.stderr.strip() or completed.stdout.strip() or "task creation failed")
+        try:
+            return {"task": json.loads(completed.stdout), "plan_id": plan_id}
+        except json.JSONDecodeError as exc:
+            raise ValueError("task-create returned invalid JSON") from exc
     if verb == "explain-video":
         language = params.get("language", "ja")
         if language not in VIDEO_LANGUAGES:

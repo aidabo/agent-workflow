@@ -261,6 +261,18 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], "failed")
             self.assertIn("multiple clarified requirements", result["error"])
 
+    def test_task_draft_adds_task_to_draft_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            plans = root / "plans"
+            plans.mkdir(parents=True)
+            (plans / "plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "status": "draft", "task_ids": []}))
+            enqueue(workspace, root, "codex", "task-draft", {"plan_id": "plan-1", "task_id": "task-1", "summary": "実装", "goal": "完成", "next_action": "コードを確認", "acceptance_criteria": ["test succeeds"]}, "task-draft-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "succeeded")
+            self.assertEqual(result["result"]["task"]["task_id"], "task-1")
+
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
