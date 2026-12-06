@@ -121,8 +121,12 @@ class OrchestratorQueueTests(unittest.TestCase):
         )
 
     def test_adapter_rejects_interview_without_provider(self):
-        with self.assertRaisesRegex(ValueError, "at least one provider"):
-            ADAPTER.normalize('@orch interview --question "質問"')
+        self.assertEqual(
+            ADAPTER.normalize('@orch interview --question "質問"', "codex"),
+            ("interview", {"providers": ["codex"], "questions": ["質問"]}),
+        )
+        with self.assertRaisesRegex(ValueError, "recognized current pane provider"):
+            ADAPTER.normalize('@orch interview --question "質問"', "unknown")
 
     def test_orch_help_is_local_and_does_not_enqueue(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -21,7 +21,8 @@ show_help() {
   @orch tasks [--state STATE]
   @orch task TASK_ID
 
-interview（質問が必須。providerは1つ以上）:
+interview（質問が必須。省略時は現在のpaneのprovider）:
+  @orch interview --question "現在のproviderへ質問"
   @orch interview codex --question "質問"
   @orch interview claude --question "質問"
   @orch interview deepseek --question "質問"
