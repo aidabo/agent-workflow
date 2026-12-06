@@ -275,6 +275,18 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         except json.JSONDecodeError as exc:
             raise ValueError("assignment returned invalid JSON") from exc
     if verb == "plan":
+        if params.get("action") == "approve":
+            plan_id = safe_id(str(params.get("plan_id") or ""), "plan_id")
+            completed = subprocess.run(
+                [str(ROOT / "bin/agent-status"), "plan-approve", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id],
+                capture_output=True, text=True, check=False,
+            )
+            if completed.returncode != 0:
+                raise ValueError(completed.stderr.strip() or completed.stdout.strip() or "plan approval failed")
+            try:
+                return {"plan": json.loads(completed.stdout), "approved": True}
+            except json.JSONDecodeError as exc:
+                raise ValueError("plan-approve returned invalid JSON") from exc
         requirement_id = params.get("requirement_id")
         requirements_dir = root / "requirements"
         candidates = []

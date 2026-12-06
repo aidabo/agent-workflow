@@ -55,6 +55,10 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
             params["plan_id"] = safe_id(params["plan_id"], "plan_id")
         return verb, params
     if verb == "plan":
+        if tokens and tokens[0] == "approve":
+            if len(tokens) != 2:
+                raise ValueError("plan approve requires PLAN_ID")
+            return verb, {"action": "approve", "plan_id": safe_id(tokens[1], "plan_id")}
         params = {}
         index = 0
         options = {"--requirement-id": "requirement_id", "--plan-id": "plan_id", "--title": "title"}
@@ -113,7 +117,7 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
                 raise ValueError(f"interview requires a provider or a recognized current pane provider: {', '.join(PROVIDERS)}")
             providers.append(default_provider)
         return verb, {"providers": providers, "questions": questions, "interactive": not bool(questions)}
-    raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, plan, task-draft, explain-video; see @orch help")
+    raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, plan, plan approve PLAN_ID, task-draft, explain-video; see @orch help")
 
 
 def main() -> int:

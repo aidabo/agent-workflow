@@ -27,6 +27,7 @@ interview（引数なしでinteractive開始。省略時は現在のpaneのprovi
 その他の変更:
   @orch assign TASK_ID AGENT
   @orch plan [--requirement-id ID] [--plan-id ID] [--title TEXT]
+  @orch plan approve PLAN_ID  人が確認したplanを承認
   @orch explain-video [--plan-id ID] [--lang LANG] [--voice VOICE] [--bgm PATH]
 
 orchestrator session:
