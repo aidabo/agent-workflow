@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import uuid
+import re
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,8 @@ from .status import assignment_lock, atomic_write, now, read_json, safe_id, stat
 
 COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "explain-video"}
 ROOT = Path(__file__).resolve().parents[2]
+VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
+VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 
 
 def queue_root(root: Path) -> Path:
@@ -191,6 +194,21 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         except json.JSONDecodeError as exc:
             raise ValueError("assignment returned invalid JSON") from exc
     if verb == "explain-video":
+        language = params.get("language", "ja")
+        if language not in VIDEO_LANGUAGES:
+            raise ValueError(f"unsupported video language: {language}")
+        voice = params.get("voice")
+        if voice is not None and (not isinstance(voice, str) or not VIDEO_VALUE.fullmatch(voice)):
+            raise ValueError("video voice must use a safe provider:id value")
+        bgm = params.get("bgm")
+        if bgm is not None:
+            bgm_path = Path(str(bgm))
+            if bgm_path.is_absolute() or any(part.startswith(".") for part in bgm_path.parts):
+                raise ValueError("video bgm must be a workspace-relative public asset")
+            resolved_bgm = (Path(str(command["workspace"])) / bgm_path).resolve()
+            if Path(str(command["workspace"])).resolve() not in resolved_bgm.parents:
+                raise ValueError("video bgm must remain inside the workspace")
+            bgm = bgm_path.as_posix()
         plan_id = params.get("plan_id")
         plan_paths = sorted((root / "plans").glob("*.json")) if (root / "plans").is_dir() else []
         plans = []
@@ -217,9 +235,9 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             "request_id": command["command_id"],
             "workspace": command["workspace"],
             "source": {"requirement_id": requirement_id, "plan_id": plan.get("plan_id")},
-            "language": params.get("language", "ja"),
-            "voice": params.get("voice"),
-            "bgm": params.get("bgm"),
+            "language": language,
+            "voice": voice,
+            "bgm": bgm,
             "spec": requirement,
             "plan": plan,
             "tasks": tasks,
