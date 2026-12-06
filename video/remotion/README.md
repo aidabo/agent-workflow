@@ -11,6 +11,14 @@ ffmpeg -y -i .artifacts/agent-workflow-intro-ja.mp4 -vn -acodec pcm_s16le public
 npm run render
 ```
 
+仕様・plan・taskのmanifestから説明動画を作る場合は、workflowの`video-requests/<command-id>.json`を指定します。
+
+```bash
+npm run render-explain-video -- /path/to/video-request.json out/explain-video.mp4
+```
+
+このrunnerはmanifestを検証して、目的・対象範囲・plan・taskを4シーンで説明します。音声とBGMは別途mixしてから追加します。
+
 Node.js 20以上、ffmpeg/ffprobe、`Noto Sans CJK JP`、およびRemotionのブラウザ実行環境が必要です。
 
 出力は`out/workflow-intro-remotion.mp4`です。

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "render-explain-video": "node render-explain-video.mjs",
     "render": "node render.mjs"
   },
   "dependencies": {
