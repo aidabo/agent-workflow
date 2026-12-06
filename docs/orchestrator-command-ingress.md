@@ -24,6 +24,8 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 
 `interview`はprovider名を1つ以上指定し、少なくとも1つの`--question`を付ける。`codex`だけ、`claude`だけ、または`claude codex`のように複数provider候補をrun recordへ記録できる。現状は複数providerへ質問を自動配送するfan-outではない。`@orch help`はqueueへ登録せず、利用可能な形式を表示する。
 
+`tasks --state STATE`はtask一覧を絞り込む。`status`は全体集計専用で、引数なしで使う。引数なしの`@orch`はhelpをstderrへ表示して終了コード2で終了する。
+
 `@orch start`／`@orch up`と`@orch stop`／`@orch down`は専用tmux orchestrator sessionをローカル操作する。
 workflow mutationをqueueへ送るcommandではない。`bin/agent-workflow agent orch`はorchestratorをdetach起動してからworker sessionを起動し、orchestratorを起動できない場合もwarningを出してworkerの起動を続ける。
 

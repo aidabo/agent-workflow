@@ -17,7 +17,7 @@ show_help() {
 @orch command
 
 読み取り:
-  @orch status [--state STATE]
+  @orch status
   @orch tasks [--state STATE]
   @orch task TASK_ID
 

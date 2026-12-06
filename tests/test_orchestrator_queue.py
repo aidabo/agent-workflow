@@ -138,6 +138,11 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertIn("@orch status", result.stdout)
             self.assertFalse((Path(tmp) / ".agent-workflow/state/orchestrator/commands").exists())
 
+    def test_orch_without_arguments_prints_help_to_stderr(self):
+        result = subprocess.run([str(ROOT / "bin/@orch")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("@orch command", result.stderr)
+
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

@@ -13,6 +13,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from agent_workflow.orchestrator_queue import enqueue  # noqa: E402
 from agent_workflow.status import safe_id, state_root  # noqa: E402
 
+PROVIDERS = ("claude", "codex", "deepseek")
+
 
 def normalize(text: str | list[str]) -> tuple[str, dict]:
     tokens = shlex.split(text.strip()) if isinstance(text, str) else list(text)
@@ -21,13 +23,17 @@ def normalize(text: str | list[str]) -> tuple[str, dict]:
     if not tokens:
         raise ValueError("@orch requires a command")
     verb = tokens.pop(0)
-    if verb in {"status", "tasks"}:
+    if verb == "tasks":
         if tokens and tokens[0] == "--state":
             if len(tokens) != 2:
                 raise ValueError("tasks --state requires one value")
             return verb, {"state": tokens[1]}
         if tokens:
             raise ValueError(f"{verb} accepts no positional arguments")
+        return verb, {}
+    if verb == "status":
+        if tokens:
+            raise ValueError("status accepts no positional arguments; use tasks --state STATE to filter tasks")
         return verb, {}
     if verb == "task" and len(tokens) == 1:
         return verb, {"task_id": safe_id(tokens[0], "task_id")}
@@ -41,7 +47,7 @@ def normalize(text: str | list[str]) -> tuple[str, dict]:
         index = 0
         while index < len(tokens):
             token = tokens[index]
-            if token in {"claude", "codex", "deepseek"}:
+            if token in PROVIDERS:
                 providers.append(safe_id(token, "provider"))
             elif token == "--question" and index + 1 < len(tokens):
                 index += 1
@@ -52,7 +58,7 @@ def normalize(text: str | list[str]) -> tuple[str, dict]:
         if not questions:
             raise ValueError("interview requires at least one --question TEXT")
         if not providers:
-            raise ValueError("interview requires at least one provider: claude, codex, or deepseek")
+            raise ValueError(f"interview requires at least one provider: {', '.join(PROVIDERS)}")
         return verb, {"providers": providers, "questions": questions}
     raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT; see @orch help")
 
