@@ -37,7 +37,11 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 
 `plan`はclarified requirementからdraft planを作成する。clarified requirementが複数ある場合は`--requirement-id`が必須で、黙って選択しない。plan IDを省略すると`plan-<requirement_id>`が使われ、同じ`plan_id`・同じrequirementの既存draft／approved planは再利用する。別のrequirement、または別statusの既存planに同じIDを使う場合は拒否する。planはdraftのまま生成され、人の承認（plan-approve）まではtask assignや実装へ進まない。
 `@orch plan approve PLAN_ID`は人が内容を確認した後だけ実行する。approveはtask依存関係とclarified requirementを検証し、`ai_review`がある場合はapproved状態かつ未解決findingがないことも検証する。成功後にassign可能になる。
-この人の承認境界は現在、provider promptと運用で守る信頼境界であり、`@orch`のactor値だけでは人間とagentを暗号学的に区別しない。強い承認が必要なrepositoryでは、内容確認後にprovider pane外の人間terminalからcanonical `agent-workflow orchestrator command`または`agent-status plan-approve`を実行する。
+この人の承認境界は現在、provider promptと運用で守る信頼境界である。`@orch`のactor値は自己申告なので、agentが人間を名乗ることをコードだけでは防げない。強い承認が必要なrepositoryでは、内容確認後にprovider pane外の人間terminalから次を実行する。
+
+```bash
+bin/agent-status plan-approve --workspace "$WORKSPACE" --state-root "$WORKSPACE/.agent-workflow/state" --plan-id plan-001
+```
 
 plan draftへのtask追加はagent内部の`task-draft` handoffで行う。taskはplanがdraftの間だけ作成され、plan approve後に人がassignする。
 
