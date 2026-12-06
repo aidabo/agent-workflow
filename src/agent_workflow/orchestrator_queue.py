@@ -139,7 +139,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             run_id = safe_id(str(params.get("run_id") or ""), "run_id")
             text = params.get("text")
             if action == "close":
-                text = None
+                if text is not None and (not isinstance(text, str) or not text.strip()):
+                    raise ValueError("interview summary must be non-empty")
             elif not isinstance(text, str) or not text.strip():
                 raise ValueError("interview message must be non-empty")
             with assignment_lock(root):
@@ -152,6 +153,11 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                         raise ValueError("only interactive interviews can be closed")
                     if run.get("state") == "completed":
                         return {"run": run, "reused": True}
+                    if text:
+                        messages = run.setdefault("messages", [])
+                        if not any(message.get("command_id") == command["command_id"] for message in messages):
+                            messages.append({"role": "agent", "kind": "summary", "text": text, "actor": command["actor"], "command_id": command["command_id"], "created_at": now()})
+                        run["summary"] = text
                     run["state"] = "completed"
                     run["closed_at"] = now()
                     run["updated_at"] = now()

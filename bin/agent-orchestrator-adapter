@@ -61,9 +61,9 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
         if tokens and tokens[0] in {"ask", "note", "close"}:
             action = tokens.pop(0)
             if action == "close":
-                if len(tokens) != 1:
-                    raise ValueError("interview close requires RUN_ID")
-                return verb, {"action": action, "run_id": safe_id(tokens[0], "run_id")}
+                if len(tokens) < 1:
+                    raise ValueError("interview close requires RUN_ID and optional SUMMARY")
+                return verb, {"action": action, "run_id": safe_id(tokens[0], "run_id"), "text": " ".join(tokens[1:])}
             if len(tokens) < 2:
                 raise ValueError(f"interview {action} requires RUN_ID and TEXT")
             return verb, {"action": action, "run_id": safe_id(tokens[0], "run_id"), "text": " ".join(tokens[1:])}
