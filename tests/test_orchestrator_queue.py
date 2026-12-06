@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -111,6 +113,39 @@ class OrchestratorQueueTests(unittest.TestCase):
         self.assertEqual(ADAPTER.normalize('@orchestrator answer run-1 q-1 "家族"'), ("answer", {"run_id": "run-1", "question_id": "q-1", "value": "家族"}))
         self.assertEqual(ADAPTER.normalize("@orch assign task-1 codex"), ("assign", {"task_id": "task-1", "agent": "codex"}))
         self.assertEqual(ADAPTER.normalize('@orch interview claude --question "利用者は誰ですか"'), ("interview", {"providers": ["claude"], "questions": ["利用者は誰ですか"]}))
+
+    def test_adapter_normalizes_interview_for_multiple_providers(self):
+        self.assertEqual(
+            ADAPTER.normalize('@orch interview claude codex --question "両方へ確認"'),
+            ("interview", {"providers": ["claude", "codex"], "questions": ["両方へ確認"]}),
+        )
+
+    def test_adapter_rejects_interview_without_provider(self):
+        self.assertEqual(
+            ADAPTER.normalize('@orch interview --question "質問"', "codex"),
+            ("interview", {"providers": ["codex"], "questions": ["質問"]}),
+        )
+        with self.assertRaisesRegex(ValueError, "recognized current pane provider"):
+            ADAPTER.normalize('@orch interview --question "質問"', "unknown")
+
+    def test_orch_help_is_local_and_does_not_enqueue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [str(ROOT / "bin/@orch"), "help"],
+                cwd=tmp,
+                env={**os.environ, "WORKSPACE": tmp},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("@orch interview deepseek", result.stdout)
+            self.assertIn("@orch status", result.stdout)
+            self.assertFalse((Path(tmp) / ".agent-workflow/state/orchestrator/commands").exists())
+
+    def test_orch_without_arguments_prints_help_to_stderr(self):
+        result = subprocess.run([str(ROOT / "bin/@orch")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("@orch command", result.stderr)
 
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
