@@ -235,7 +235,7 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], "failed")
             self.assertIn("workspace-relative", result["error"])
 
-    def test_plan_creates_draft_from_latest_clarified_requirement(self):
+    def test_plan_creates_draft_from_clarified_requirement(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root = state_root(workspace, None)
@@ -247,6 +247,19 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], "succeeded")
             self.assertEqual(result["result"]["plan"]["status"], "draft")
             self.assertEqual(result["result"]["requirement_id"], "req-1")
+
+    def test_plan_requires_requirement_id_when_multiple_requirements_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            requirements = root / "requirements"
+            requirements.mkdir(parents=True)
+            for requirement_id in ("req-1", "req-2"):
+                (requirements / f"{requirement_id}.json").write_text(json.dumps({"requirement_id": requirement_id, "status": "clarified", "desired_outcome": requirement_id}))
+            enqueue(workspace, root, "codex", "plan", {}, "ambiguous-plan-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "failed")
+            self.assertIn("multiple clarified requirements", result["error"])
 
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:

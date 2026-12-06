@@ -282,11 +282,19 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             item = read_json(path)
             if isinstance(item, dict) and item.get("status") == "clarified" and (not requirement_id or item.get("requirement_id") == requirement_id):
                 candidates.append(item)
-        requirement = max(candidates, key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""), default=None)
+        if not requirement_id and len(candidates) > 1:
+            raise ValueError("plan requires --requirement-id when multiple clarified requirements exist")
+        requirement = candidates[0] if candidates else None
         if not requirement:
             raise ValueError("plan requires a clarified requirement; complete @orch interview first")
         plan_id = safe_id(str(params.get("plan_id") or f"plan-{command['command_id']}"), "plan_id")
         title = str(params.get("title") or requirement.get("desired_outcome") or "workflow plan")
+        existing_plan = read_json(root / "plans" / f"{plan_id}.json")
+        if isinstance(existing_plan, dict) and existing_plan:
+            if existing_plan.get("requirement_id") != requirement["requirement_id"]:
+                raise ValueError(f"plan already exists for another requirement: {plan_id}")
+            if existing_plan.get("status") in {"draft", "approved"}:
+                return {"plan": existing_plan, "requirement_id": requirement["requirement_id"], "reused": True}
         completed = subprocess.run(
             [str(ROOT / "bin/agent-status"), "plan-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--requirement-id", str(requirement["requirement_id"]), "--title", title],
             capture_output=True, text=True, check=False,
