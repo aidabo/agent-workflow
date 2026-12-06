@@ -31,9 +31,17 @@ def main() -> int:
     parser.add_argument("--voice")
     parser.add_argument("--bgm")
     parser.add_argument("--plan-id")
+    parser.add_argument("--requirement-id")
+    parser.add_argument("--title")
+    parser.add_argument("--summary")
+    parser.add_argument("--goal")
+    parser.add_argument("--next-action")
+    parser.add_argument("--acceptance-criteria", action="append", default=[])
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
-    params = {key: value for key, value in (("task_id", args.task_id), ("agent", args.agent), ("run_id", args.run_id), ("question_id", args.question_id), ("value", args.value), ("round", args.round), ("state", args.state), ("language", args.lang), ("voice", args.voice), ("bgm", args.bgm), ("plan_id", args.plan_id)) if value is not None}
+    params = {key: value for key, value in (("task_id", args.task_id), ("agent", args.agent), ("run_id", args.run_id), ("question_id", args.question_id), ("value", args.value), ("round", args.round), ("state", args.state), ("language", args.lang), ("voice", args.voice), ("bgm", args.bgm), ("plan_id", args.plan_id), ("requirement_id", args.requirement_id), ("title", args.title), ("summary", args.summary), ("goal", args.goal), ("next_action", args.next_action)) if value is not None}
+    if args.acceptance_criteria:
+        params["acceptance_criteria"] = args.acceptance_criteria
     if args.provider:
         params["providers"] = args.provider
     if args.question:

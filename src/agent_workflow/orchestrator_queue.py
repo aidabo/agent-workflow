@@ -289,6 +289,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("plan requires --requirement-id when multiple clarified requirements exist")
         requirement = candidates[0] if candidates else None
         if not requirement:
+            if requirement_id:
+                raise ValueError(f"requirement is missing or not clarified: {requirement_id}")
             raise ValueError("plan requires a clarified requirement; complete @orch interview first")
         plan_id = safe_id(str(params.get("plan_id") or f"plan-{requirement['requirement_id']}"), "plan_id")
         title = str(params.get("title") or requirement.get("desired_outcome") or "workflow plan")
@@ -318,7 +320,12 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         acceptance = params.get("acceptance_criteria", [])
         if not isinstance(acceptance, list) or not all(isinstance(item, str) and item.strip() for item in acceptance):
             raise ValueError("task-draft acceptance_criteria must be a list of non-empty strings")
-        args = [str(ROOT / "bin/agent-status"), "task-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--task-id", safe_id(params["task_id"], "task_id"), "--summary", params["summary"], "--goal", params["goal"], "--next-action", params["next_action"]]
+        task_id = safe_id(params["task_id"], "task_id")
+        existing_task = read_json(root / "tasks" / f"{task_id}.json")
+        if isinstance(existing_task, dict) and existing_task:
+            if all(existing_task.get(key) == params[key] for key in ("plan_id", "summary", "goal", "next_action")) and existing_task.get("acceptance_criteria", []) == acceptance:
+                return {"task": existing_task, "plan_id": plan_id, "reused": True}
+        args = [str(ROOT / "bin/agent-status"), "task-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--task-id", task_id, "--summary", params["summary"], "--goal", params["goal"], "--next-action", params["next_action"]]
         for item in acceptance:
             args.extend(["--acceptance-criteria", item])
         completed = subprocess.run(args, capture_output=True, text=True, check=False)
