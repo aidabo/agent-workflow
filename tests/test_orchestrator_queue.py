@@ -292,20 +292,17 @@ class OrchestratorQueueTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root = state_root(workspace, None)
-            requirements = root / "requirements"
-            requirements.mkdir(parents=True)
-            requirement = {
-                "requirement_id": "interview-run-1", "status": "clarified", "background": "背景",
-                "users": ["利用者"], "problem": "課題", "desired_outcome": "成果",
-                "scope": ["画面"], "non_goals": [], "constraints": [],
-                "acceptance_criteria": ["テストが通る"], "open_questions": [],
-                "assumptions": [], "risk_level": "medium",
-            }
-            (requirements / "interview-run-1.json").write_text(json.dumps(requirement, ensure_ascii=False))
-            enqueue(workspace, root, "codex", "plan", {"requirement_id": "interview-run-1"}, "flow-plan-key")
+            enqueue(workspace, root, "codex", "interview", {"providers": ["codex"], "questions": [], "interactive": True, "run_id": "run-1"}, "flow-interview-key")
+            started = process_once(root)[0]["result"]["run"]
+            summary = json.dumps({"background": "背景", "users": ["利用者"], "problem": "課題", "desired_outcome": "成果", "scope": ["画面"], "non_goals": [], "constraints": [], "acceptance_criteria": ["テストが通る"], "open_questions": [], "assumptions": [], "risk_level": "medium"}, ensure_ascii=False)
+            enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": started["run_id"], "text": summary}, "flow-close-key")
+            closed = process_once(root)[0]["result"]["run"]
+            requirement_id = closed["requirement_id"]
+            enqueue(workspace, root, "codex", "plan", {"requirement_id": requirement_id}, "flow-plan-key")
             planned = process_once(root)[0]
             self.assertEqual(planned["state"], "succeeded")
             plan_id = planned["result"]["plan"]["plan_id"]
+            self.assertEqual(planned["result"]["plan"]["requirement_id"], requirement_id)
             enqueue(workspace, root, "codex", "task-draft", {"plan_id": plan_id, "task_id": "task-flow-1", "summary": "実装", "goal": "成果を実現", "next_action": "実装を開始", "acceptance_criteria": ["テストが通る"]}, "flow-task-key")
             drafted = process_once(root)[0]
             self.assertEqual(drafted["state"], "succeeded")
