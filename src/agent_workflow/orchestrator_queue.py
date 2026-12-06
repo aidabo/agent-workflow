@@ -14,7 +14,7 @@ from typing import Any
 from .status import assignment_lock, atomic_write, now, read_json, safe_id, state_root
 
 
-COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign"}
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "explain-video"}
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -95,6 +95,18 @@ def _task_records(root: Path) -> list[dict[str, Any]]:
         if isinstance(record, dict):
             records.append(record)
     return records
+
+
+def _latest_interview(root: Path, run_id: str | None = None) -> dict[str, Any] | None:
+    runs_dir = queue_root(root) / "runs"
+    runs = []
+    for path in sorted(runs_dir.glob("*.json")) if runs_dir.is_dir() else []:
+        run = read_json(path)
+        if isinstance(run, dict) and (not run_id or run.get("run_id") == run_id):
+            runs.append(run)
+    if not runs:
+        return None
+    return max(runs, key=lambda run: str(run.get("updated_at") or run.get("created_at") or ""))
 
 
 def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
@@ -178,6 +190,33 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             return {"assignment": json.loads(completed.stdout)}
         except json.JSONDecodeError as exc:
             raise ValueError("assignment returned invalid JSON") from exc
+    if verb == "explain-video":
+        run = _latest_interview(root, params.get("run_id"))
+        if not run or run.get("state") not in {"clarified", "completed", "answered"} or not run.get("spec"):
+            raise ValueError("explain-video requires a finalized interview spec; complete @orch interview first")
+        plans = [read_json(path) for path in (root / "plans").glob("*.json")]
+        plan = next((item for item in plans if isinstance(item, dict) and item.get("status") == "approved"), None)
+        if not plan:
+            raise ValueError("explain-video requires an approved plan; create and approve the plan first")
+        tasks = _task_records(root)
+        request = {
+            "schema_version": 1,
+            "request_id": command["command_id"],
+            "workspace": command["workspace"],
+            "source": {"interview_run_id": run["run_id"], "plan_id": plan.get("plan_id")},
+            "language": params.get("language", "ja"),
+            "voice": params.get("voice"),
+            "bgm": params.get("bgm"),
+            "spec": run["spec"],
+            "plan": plan,
+            "tasks": tasks,
+            "state": "queued",
+            "created_at": now(),
+        }
+        request_path = queue_root(root) / "video-requests" / f"{command['command_id']}.json"
+        with assignment_lock(root):
+            atomic_write(request_path, request)
+        return {"video_request": request}
     raise ValueError(f"unsupported orchestrator command: {verb}")
 
 
