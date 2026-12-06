@@ -55,6 +55,10 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
             params["plan_id"] = safe_id(params["plan_id"], "plan_id")
         return verb, params
     if verb == "plan":
+        if tokens and tokens[0] == "approve":
+            if len(tokens) != 2:
+                raise ValueError("plan approve requires PLAN_ID")
+            return verb, {"action": "approve", "plan_id": safe_id(tokens[1], "plan_id")}
         params = {}
         index = 0
         options = {"--requirement-id": "requirement_id", "--plan-id": "plan_id", "--title": "title"}

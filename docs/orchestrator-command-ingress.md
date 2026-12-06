@@ -18,6 +18,7 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 @orch interview
 @orch assign task-001 codex
 @orch plan --requirement-id req-001 --title "仕様から実装計画を作成"
+@orch plan approve plan-req-001
 @orch explain-video --lang ja --voice voicevox:84
 ```
 
@@ -35,6 +36,7 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 `explain-video`は、`requirements/<requirement_id>.json`が`status: clarified`で、`requirement_id`に紐づくapproved planが存在する場合だけ、spec／plan／plan所属taskをまとめたvideo request manifestを作成する。`--plan-id`でplanを指定でき、省略時は最新のapproved planを使う。`--lang`は`ja`／`en`／`zh`／`zh-TW`、`--voice`は`voicevox:84`のような形式、`--bgm`はworkspace相対の公開済みassetだけを指定する。出力は`.agent-workflow/state/orchestrator/video-requests/<command-id>.json`。動画runnerの実行は別境界で行い、未確定仕様から動画を生成しない。
 
 `plan`はclarified requirementからdraft planを作成する。clarified requirementが複数ある場合は`--requirement-id`が必須で、黙って選択しない。plan IDを省略すると`plan-<requirement_id>`が使われ、同じ`plan_id`・同じrequirementの既存draft／approved planは再利用する。別のrequirement、または別statusの既存planに同じIDを使う場合は拒否する。planはdraftのまま生成され、人の承認（plan-approve）まではtask assignや実装へ進まない。
+`@orch plan approve PLAN_ID`は人が内容を確認した後だけ実行する。approveはtask依存関係、clarified requirement、plan review gateを検証し、成功後にassign可能になる。
 
 plan draftへのtask追加はagent内部の`task-draft` handoffで行う。taskはplanがdraftの間だけ作成され、plan approve後に人がassignする。
 
