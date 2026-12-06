@@ -174,6 +174,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         questions = params.get("questions", [])
         if not isinstance(questions, list) or not all(isinstance(item, str) and item for item in questions):
             raise ValueError("interview questions must be a list of strings")
+        if not questions and not params.get("interactive"):
+            raise ValueError("interview requires a question or interactive mode")
         run = {
             "run_id": run_id,
             "workspace": command["workspace"],
