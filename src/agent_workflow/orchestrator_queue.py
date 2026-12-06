@@ -178,7 +178,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                     requirement_id = f"interview-{safe_id(run_id, 'run_id')}"
                     requirement_path = root / "requirements" / f"{requirement_id}.json"
                     existing_requirement = read_json(requirement_path)
-                    if isinstance(existing_requirement, dict) and existing_requirement.get("status") in {"clarified", "approved"}:
+                    existing_run_id = existing_requirement.get("interview", {}).get("run_id") if isinstance(existing_requirement, dict) and isinstance(existing_requirement.get("interview"), dict) else None
+                    if isinstance(existing_requirement, dict) and existing_requirement.get("status") in {"clarified", "approved"} and existing_run_id != run_id:
                         raise ValueError(f"requirement already finalized: {requirement_id}")
                     clean_spec = {field: spec[field] for field in required}
                     requirement = {"requirement_id": requirement_id, "status": "clarified", **clean_spec, "interview": {"run_id": run_id, "completed_at": now()}, "created_at": now(), "updated_at": now()}

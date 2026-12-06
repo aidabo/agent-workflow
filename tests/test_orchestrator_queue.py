@@ -134,6 +134,9 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(closed["state"], "completed")
             self.assertEqual(closed["spec"]["desired_outcome"], "成果")
             self.assertTrue(list((root / "requirements").glob("interview-*.json")))
+            requirement = json.loads(next((root / "requirements").glob("interview-*.json")).read_text())
+            self.assertEqual(requirement["status"], "clarified")
+            self.assertEqual(requirement["interview"]["run_id"], run_id)
             enqueue(workspace, root, "codex", "answer", {"run_id": run_id, "question_id": "q-1", "value": "再回答"}, "answer-after-close")
             rejected = process_once(root)[0]
             self.assertEqual(rejected["state"], "failed")
