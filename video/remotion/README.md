@@ -17,7 +17,7 @@ npm run render
 npm run render-explain-video -- /path/to/video-request.json out/explain-video.mp4
 ```
 
-このrunnerはmanifestを検証して、目的・対象範囲・plan・taskを4シーンで説明します。音声とBGMは別途mixしてから追加します。
+このrunnerはmanifestを検証して、目的・対象範囲・plan・taskを4シーン（各6秒、合計24秒）で説明します。taskや配列が多い場合は画面内に要約し、残件数を表示します。`language`／`voice`／`bgm`はmanifestに保存されますが、この無音runnerでは音声・BGMの選択には使いません。音声とBGMは別途mixしてから追加します。
 
 Node.js 20以上、ffmpeg/ffprobe、`Noto Sans CJK JP`、およびRemotionのブラウザ実行環境が必要です。
 
