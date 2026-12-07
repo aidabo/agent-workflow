@@ -18,8 +18,8 @@
 - `gh pr create` に必ず `--label author:<CROSS_REVIEW_AGENT>` を付ける。レビュアーの振り分けに使う
   （claude の PR → codex と deepseek、codex の PR → claude と deepseek、deepseek の PR → codex と claude）。
   `Co-Authored-By` や実行CLI名（DeepSeek wrapperの内部はClaude Code）はprovider判定に使わない。
-  自分の PR を自分がレビューすることは無い（作者と同じエージェントはレビュアーから必ず外れる）。label が無いと
-  作者を推定できず、自分もレビュアーに入りうるので、label は必ず付ける。
+  作者を特定できた場合は同じエージェントをレビュアーから外す。labelが無いと作者を特定できず、3 provider候補から
+  自己reviewを除外できないため、labelは必ず付ける。
 - レビューは自動で始まる（cron が毎分、未レビューの PR を探す）。急ぐときだけ自分で
   `<clone>/cross-review.sh <repo> <PR番号>` を実行してよい。
   repo は `cross-review/config.local.sh` の `REPOS` にある名前（ボードに出ている名前）。
