@@ -167,12 +167,13 @@ private リポジトリのコードを引用するレビューを載せない）
 
 ## 作者の判定（→ レビュアー）
 
-PR の label `author:claude|codex|deepseek` > `--author` > 限定的なコミットの痕跡です。
+PR の label `author:claude|codex|deepseek` > `--author` > 無ければ `unknown` です。
 DeepSeek は Claude Code wrapperで動くため、`Co-Authored-By: Claude` はprovider判定に使いません。
-labelが無い場合にClaudeと推測せず、PR作成時に必ず `author:<CROSS_REVIEW_AGENT>` を付けてください。
+labelが無い場合にClaudeと推測せず、3 providerを候補にしますが、作者inboxへの自動通知は行いません。
+PR作成時には必ず `author:<CROSS_REVIEW_AGENT>` を付けてください。label値は `claude`、`codex`、
+`deepseek` のいずれかに限定されます。
 作者と同じエージェントは、`--reviewer` で指定しても `reviewers_for` の設定でも、必ずレビュアーから外す（自分の PR は自分でレビューしない）。
 対応表は `config.sh` の `reviewers_for`（claude→codex+deepseek、codex→claude+deepseek、deepseek→codex+claude、不明→3 人とも。`config.local.sh` で上書きできる）。
-DeepSeek の Claude Code も `Co-Authored-By: Claude` を付けるので、deepseek の PR には `author:deepseek` label を付けると確実。
 `no-cross-review` label の PR と draft は watch が飛ばす。
 
 ## インストール（cron の巡回）

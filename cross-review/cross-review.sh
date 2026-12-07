@@ -98,7 +98,9 @@ import json, sys
 d = json.loads(sys.argv[1])
 for l in d.get("labels", []):
     if l["name"].startswith("author:"):
-        print(l["name"].split(":", 1)[1]); sys.exit()
+        candidate = l["name"].split(":", 1)[1]
+        print(candidate if candidate in {"claude", "codex", "deepseek"} else "unknown")
+        sys.exit()
 print("unknown")
 PY
 )"
