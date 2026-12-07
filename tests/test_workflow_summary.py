@@ -1,0 +1,53 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from agent_workflow.workflow_summary import render_workflow_summary
+
+
+class WorkflowSummaryTests(unittest.TestCase):
+    def test_renders_requirement_plan_and_task_for_users(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            for kind in ("requirements", "plans", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({
+                "requirement_id": "req-1", "status": "clarified", "background": "背景",
+                "problem": "問題", "desired_outcome": "成果", "risk_level": "low",
+                "scope": ["画面"], "non_goals": ["deploy"], "constraints": ["互換性"],
+                "acceptance_criteria": ["test succeeds"],
+            }))
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "requirement_id": "req-1", "title": "計画",
+                "status": "approved", "task_ids": ["task-1"],
+            }))
+            (root / "tasks/task-1.json").write_text(json.dumps({
+                "task_id": "task-1", "summary": "実装", "goal": "完成",
+                "next_action": "test", "agent": "codex", "phase": "coding",
+                "state": "busy", "task_status": "in_progress",
+                "acceptance_criteria": ["test succeeds"],
+            }))
+            result = render_workflow_summary(root, "plan-1")
+            self.assertEqual(result["task_count"], 1)
+            for expected in ("# Workflow summary: 計画", "## 仕様", "成果", "## Task", "`task-1`", "agent: codex"):
+                self.assertIn(expected, result["markdown"])
+
+    def test_requires_plan_when_multiple_plans_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            for plan_id in ("plan-1", "plan-2"):
+                (root / f"plans/{plan_id}.json").write_text(json.dumps({"plan_id": plan_id, "requirement_id": "req-1"}))
+            with self.assertRaisesRegex(ValueError, "requires --plan-id"):
+                render_workflow_summary(root)
+
+    def test_rejects_non_object_plan_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text("[]")
+            with self.assertRaisesRegex(ValueError, "not a JSON object"):
+                render_workflow_summary(root, "plan-1")

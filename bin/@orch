@@ -20,6 +20,7 @@ show_help() {
   @orch status
   @orch tasks [--state STATE]
   @orch task TASK_ID
+  @orch summary [--plan-id ID]
 
 interview（引数なしでinteractive開始。省略時は現在のpaneのprovider）:
   @orch interview

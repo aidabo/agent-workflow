@@ -2092,6 +2092,24 @@ def command_workspace_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_summary(args: argparse.Namespace) -> int:
+    from .workflow_summary import render_workflow_summary
+
+    workspace = Path(args.workspace).expanduser().resolve()
+    result = render_workflow_summary(state_root(workspace, args.state_root), args.plan_id)
+    if args.output:
+        output = (workspace / args.output).resolve()
+        if workspace not in output.parents or any(part.startswith(".") for part in output.relative_to(workspace).parts):
+            raise ValueError("summary output must be a visible workspace-relative path")
+        if output.exists() and not args.force:
+            raise ValueError(f"summary output already exists: {output} (use --force to replace)")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(result["markdown"], encoding="utf-8")
+        result["output"] = str(output)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agent-status")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2113,6 +2131,12 @@ def main(argv: list[str] | None = None) -> int:
     workspace_inspect.add_argument("--state-root")
     workspace_inspect.add_argument("--docs-dir", default="docs")
     workspace_inspect.add_argument("--max-files", type=int, default=200)
+    summary = sub.add_parser("summary")
+    summary.add_argument("--workspace", default=".")
+    summary.add_argument("--state-root")
+    summary.add_argument("--plan-id")
+    summary.add_argument("--output")
+    summary.add_argument("--force", action="store_true")
     plan_create = sub.add_parser("plan-create")
     plan_parser(plan_create)
     requirement_create = sub.add_parser("requirement-create")
@@ -2193,6 +2217,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_context(args)
         if args.command == "workspace-inspect":
             return command_workspace_inspect(args)
+        if args.command == "summary":
+            return command_summary(args)
         if args.command == "plan-create":
             return command_plan_create(args)
         if args.command == "requirement-create":

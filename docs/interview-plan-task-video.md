@@ -55,6 +55,14 @@ close時のsummaryは次の項目を持つJSONとして内部保存する。
 
 `open_questions`が空で、`acceptance_criteria`が1件以上ある場合だけ`clarified`になる。未確定の場合はplan／task／動画へ進めない。
 
+利用者向けの仕様・plan・taskの最終確認は、canonical stateからsummaryを生成する。
+
+```bash
+bin/agent-workflow status summary --plan-id plan-001 --output docs/workflow-summary.md
+```
+
+summaryは会話履歴ではなく、clarified requirement・plan・task JSONを読み取って作るため、担当・状態・次の操作まで同じ正本から確認できる。
+
 ## 利用者が使うcommand
 
 ```bash

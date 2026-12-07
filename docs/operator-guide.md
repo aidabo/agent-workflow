@@ -77,6 +77,18 @@ provider paneからorchestratorへ問い合わせます。
 @orch task task-001
 ```
 
+確定した仕様・plan・taskを利用者向けのMarkdownにまとめる場合は、次を実行します。
+
+```bash
+bin/agent-workflow status summary \
+  --workspace /path/to/workspace \
+  --plan-id plan-001 \
+  --output docs/workflow-summary.md
+```
+
+このsummaryには、requirementの背景・問題・期待結果・対象・制約・完了条件、planの状態、taskごとの担当・目的・次の操作・受入条件が含まれます。
+既存の出力を更新する場合だけ`--force`を付けます。
+
 workflowを変更する操作は明示的に実行します。
 
 ```bash

@@ -204,6 +204,26 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], "failed")
             self.assertIn("approved plan", result["error"])
 
+    def test_summary_command_returns_canonical_workflow_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "requirements").mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({
+                "requirement_id": "req-1", "status": "clarified", "background": "B",
+                "problem": "P", "desired_outcome": "O", "scope": [], "non_goals": [],
+                "constraints": [], "acceptance_criteria": ["C"], "risk_level": "low",
+            }))
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "requirement_id": "req-1", "status": "approved",
+                "task_ids": [],
+            }))
+            enqueue(workspace, root, "codex", "summary", {"plan_id": "plan-1"}, "summary-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "succeeded")
+            self.assertIn("## 仕様", result["result"]["summary"]["markdown"])
+
     def test_explain_video_writes_manifest_from_spec_plan_and_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
