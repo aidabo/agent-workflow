@@ -5,7 +5,7 @@
 
 ## 0. 自分の名前と役割
 
-- 名前: 環境変数 `CROSS_REVIEW_AGENT`（無ければ Claude Code は `claude`、Codex は `codex`）。
+- 名前（provider identity）の正本は環境変数 `CROSS_REVIEW_AGENT`（起動済みpaneでは `AGENT_WORKFLOW_PROVIDER` も同じ値）です。無ければ Claude Code は `claude`、Codex は `codex`。
   DeepSeek は Claude Code の上で動くが、起動スクリプトが `CROSS_REVIEW_AGENT=deepseek` を設定する。
 - この決まりは clone した agent-tools の `cross-review/PROTOCOL.md`。pane では `start-agents.sh` が
   `CROSS_REVIEW_HOME`（= `<clone>/cross-review`）と `AGENT_TOOLS_HOME` を export する。
@@ -15,8 +15,9 @@
 
 ## 1. PR を作るとき
 
-- `gh pr create` に必ず `--label author:<自分の名前>` を付ける。レビュアーの振り分けに使う
+- `gh pr create` に必ず `--label author:<CROSS_REVIEW_AGENT>` を付ける。レビュアーの振り分けに使う
   （claude の PR → codex と deepseek、codex の PR → claude と deepseek、deepseek の PR → codex と claude）。
+  `Co-Authored-By` や実行CLI名（DeepSeek wrapperの内部はClaude Code）はprovider判定に使わない。
   自分の PR を自分がレビューすることは無い（作者と同じエージェントはレビュアーから必ず外れる）。label が無いと
   作者を推定できず、自分もレビュアーに入りうるので、label は必ず付ける。
 - レビューは自動で始まる（cron が毎分、未レビューの PR を探す）。急ぐときだけ自分で

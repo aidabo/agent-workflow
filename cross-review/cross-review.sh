@@ -91,7 +91,7 @@ if [[ "$trusted" != *" $pr_author "* ]]; then
   log "skip PR #$pr ($repo_name): author '$pr_author' is not in TRUSTED_AUTHORS ($trusted) — not reviewed"; exit 0
 fi
 
-# ── 作者の推定（label author:X > --author > コミットの痕跡）──────────
+# ── 作者の判定（明示label > 明示引数。providerの推測はしない）──────────
 if [[ -z "$author" ]]; then
   author="$(python3 - "$pr_json" <<'PY'
 import json, sys
@@ -99,15 +99,7 @@ d = json.loads(sys.argv[1])
 for l in d.get("labels", []):
     if l["name"].startswith("author:"):
         print(l["name"].split(":", 1)[1]); sys.exit()
-msgs = "\n".join((c.get("messageHeadline", "") + "\n" + c.get("messageBody", "")) for c in d.get("commits", []))
-if "deepseek" in msgs.lower():
-    print("deepseek")
-elif "Co-Authored-By: Claude" in msgs:
-    print("claude")
-elif any(k in msgs for k in ("Constraint:", "Confidence:", "Scope-risk:", "Codex")):
-    print("codex")
-else:
-    print("unknown")
+print("unknown")
 PY
 )"
 fi
