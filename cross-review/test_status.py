@@ -95,6 +95,20 @@ class Classify(unittest.TestCase):
             self.assertEqual((s["tests_ran"], s["tests_failed"]), (False, False))
             self.assertEqual(cell, "codex ✓")
 
+    def test_comment_mark_explains_that_review_is_not_an_approval(self):
+        path = self.reports / "one.md"
+        path.write_text(
+            "- head: `aaaaaaaa` / author: claude / reviewed: x\n"
+            "- tests: - exit=0: yarn test\n- secrets: none\n\n## 判定\nCOMMENT\n",
+            encoding="utf-8",
+        )
+        summary = S.summarize_report(path)
+        self.assertEqual(PLAIN.sub("", S.reviewer_cells({"codex": summary})), "codex ~ コメント tests✓")
+
+    def test_unknown_review_mark_is_explicitly_unresolved(self):
+        summary = {"verdict": "?", "sev": {}, "tests_failed": False, "tests_ran": False, "secrets": False}
+        self.assertEqual(PLAIN.sub("", S.reviewer_cells({"codex": summary})), "codex ~ 判定不明")
+
     def test_exit_inside_a_command_and_quotes_in_the_body_do_not_count(self):
         s, cell = self.report("- exit=0: sh -c 'echo exit=1; true'",
                               body="\n## テスト\n- tests: - exit=1: yarn typecheck（前回の例）\n")

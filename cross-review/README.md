@@ -71,6 +71,7 @@ tests✗ が今回の変更のせいか（main で前から落ちているだけ
 その前の head での判定で、いまの head は誰も見ていない。
 表示の決まりの試験: `python3 -m unittest cross-review/test_status.py`（偽の state・レポートで classify を確かめる）。下の Done は最近マージ・クローズした PR（`CROSS_REVIEW_DONE_DAYS`、既定 3 日）。件数は、監視ボードでは pane の高さに収まるだけ（ボードが空き行数を `CR_MAX_LINES` で渡す）、手で実行したときは `CROSS_REVIEW_DONE_MAX`（既定 15）。
 各行の `作者 → レビュアー ✓/✗/~ 指摘数` の作者は `author:` label か、レポートの author 行。
+`~ コメント` は `COMMENT` 判定で、テストが成功していても承認（`✓`）ではない。判定を解析できない場合は `~ 判定不明` と表示する。
 IN REVIEW の行には、いま何をしているかが出る: `running tests 0:42`、または
 `claude Read index.ts · 12 steps · active · 2:15`（最後の操作・ツール実行数・45 秒以内に動きがあれば active、無ければ quiet と経過）。
 
