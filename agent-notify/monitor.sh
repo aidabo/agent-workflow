@@ -21,7 +21,7 @@ done
 script_dir="$(dirname "$(readlink -f "$0")")"
 session="${AGENTS_MONITOR_SESSION:-agent-workflow-monitor}"
 review_live_percent="${AGENTS_MONITOR_REVIEW_LIVE_PERCENT:-30}"
-if [[ ! "$review_live_percent" =~ ^[0-9]+$ ]] || ((review_live_percent < 10 || review_live_percent > 50)); then
+if [[ ! "$review_live_percent" =~ ^[0-9]+$ ]] || ((10#$review_live_percent < 10 || 10#$review_live_percent > 50)); then
   echo "Invalid AGENTS_MONITOR_REVIEW_LIVE_PERCENT: $review_live_percent (expected 10-50)" >&2
   exit 1
 fi
