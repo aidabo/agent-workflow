@@ -56,6 +56,9 @@ SYNC_GITHUB_LABELS="${SYNC_GITHUB_LABELS:-1}"
 REVIEW_NICE=10
 # 同時に走らせるPRレビュー数。PR内のcodex/deepseek並列とは別の上限。
 MAX_PARALLEL_REVIEWS=4
+# 同じrepositoryで同時に走らせるテスト数。重いfrontend suiteは1を推奨。
+# マシンのCPU・メモリを測定して安全ならconfig.local.shで2へ上書きできる。
+TEST_MAX_PARALLEL_PER_REPO=1
 # レビュアー 1 人あたりの上限秒
 REVIEW_TIMEOUT=1500
 # テスト 1 コマンドあたりの上限秒

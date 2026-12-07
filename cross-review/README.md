@@ -95,6 +95,8 @@ IN REVIEW の行には、いま何をしているかが出る: `running tests 0:
    ツリーへの symlink（読むだけ）。
 2. **テストはスクリプトが走らせる**（`config.local.sh` の `test_cmds_for`。host は typecheck と変更ファイルに関係する
    vitest、business-libs は変更パッケージの tsc）。AI には結果とログだけ渡す。
+   同じ repository のテストは `TEST_MAX_PARALLEL_PER_REPO`（既定1）の semaphore で直列化する。
+   上限に達したPRはglobal review slotを占有せず、次のcron巡回で再試行する。別repositoryは並列に進む。
 3. 作者以外のエージェントが **読み取り専用** でレビューする。claude/deepseek は `--restricted`（コマンド実行系ツールを外し、
    ユーザー・プロジェクトの設定ファイルの許可ルールや hook を読まず、ファイル操作を worktree の中に限る）＋
    `--permission-mode dontAsk` で、使えるのは Read/Grep/Glob と `git diff/log/show` だけ。MCP も使わない。
