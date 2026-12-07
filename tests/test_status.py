@@ -81,6 +81,9 @@ class StatusTests(unittest.TestCase):
             plan = json.loads((Path(tmp) / ".agent-workflow/state/plans/plan-1.json").read_text())
             self.assertEqual(plan["requirement_id"], "req-1")
             self.assertEqual(plan["requirement"], "O")
+            self.assertEqual(plan["background"], "B")
+            self.assertEqual(plan["problem"], "P")
+            self.assertEqual(plan["interview"]["mode"], "targeted")
             self.assertEqual(plan["acceptance_criteria"], ["C"])
             self.assertEqual(main([
                 "plan-create", "--workspace", tmp, "--plan-id", "plan-2",
