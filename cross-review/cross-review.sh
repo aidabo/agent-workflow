@@ -48,13 +48,21 @@ flock -n 9 || { log "PR #$pr ($repo_name): already running"; exit 0; }
 # The watcher is intentionally short-lived. Reserve a bounded global slot only
 # after this PR is known to need a review, so skipped PRs cannot starve new work.
 slot_fd=""
+test_fd=""
+release_test_lock() {
+  if [[ -n "$test_fd" ]]; then
+    flock -u "$test_fd" 2>/dev/null || true
+    eval "exec ${test_fd}>&-" 2>/dev/null || true
+    test_fd=""
+  fi
+}
 release_slot() {
   if [[ -n "$slot_fd" ]]; then
     flock -u "$slot_fd" 2>/dev/null || true
     eval "exec ${slot_fd}>&-" 2>/dev/null || true
   fi
 }
-trap release_slot EXIT
+trap 'release_slot; release_test_lock' EXIT
 # Gitの管理領域（FETCH_HEAD / .git/worktrees）は同一repoで共有するため、短時間だけ直列化する。
 exec 7>"$STATE_DIR/$repo_name.git.lock"
 
@@ -210,7 +218,38 @@ if [[ "$force" == 0 && ${#reviewed_heads[@]} -ge "$MAX_ROUNDS" ]]; then
   sync_review_label needs-you
   exit 0
 fi
+
+# Tests are repository-local and expensive. Acquire a non-blocking repository
+# test slot before taking a global review slot, so a busy repository neither
+# duplicates its tests nor starves reviews for other repositories. A later cron
+# pass retries when all slots are occupied.
+review_test_commands=()
+test_configured=0
+if [[ "$do_test" == 1 ]]; then
+  mapfile -t review_test_commands < <(test_cmds_for "$repo_name")
+  for test_command in "${review_test_commands[@]}"; do
+    [[ -n "$test_command" ]] && { test_configured=1; break; }
+  done
+fi
 sync_review_label review-pending
+if [[ "$test_configured" == 1 ]]; then
+  test_parallel="${TEST_MAX_PARALLEL_PER_REPO:-1}"
+  [[ "$test_parallel" =~ ^[1-9][0-9]*$ ]] || test_parallel=1
+  mkdir -p "$STATE_DIR/test-slots"
+  for ((test_slot = 0; test_slot < test_parallel; test_slot++)); do
+    candidate_test_fd=$((40 + test_slot))
+    eval "exec ${candidate_test_fd}>\"$STATE_DIR/test-slots/$repo_name-$test_slot.lock\""
+    if flock -n "$candidate_test_fd"; then
+      test_fd="$candidate_test_fd"
+      break
+    fi
+    eval "exec ${candidate_test_fd}>&-"
+  done
+  [[ -n "$test_fd" ]] || {
+    log "PR #$pr ($repo_name): repository test slots full (limit=$test_parallel); next cron pass will retry"
+    exit 0
+  }
+fi
 prev_short="${reviewed_heads[0]:-}"     # 一番新しくレビューした head（再レビューの起点）
 
 max_parallel="${MAX_PARALLEL_REVIEWS:-4}"
@@ -235,6 +274,7 @@ cleanup_review_worktree() {
   flock -u 7
 }
 cleanup_all() {
+  release_test_lock
   cleanup_review_worktree
   release_slot
 }
@@ -339,10 +379,11 @@ if [[ "$do_test" == 1 ]]; then
     rc=$?
     set -e
     test_summary+="- exit=$rc: $cmd"$'\n'
-  done < <(test_cmds_for "$repo_name")
+  done < <(printf '%s\n' "${review_test_commands[@]}")
   [[ -n "$test_summary" ]] || test_summary="(このリポジトリにテスト設定なし)"
   cp "$work/tests.log" "$REPORT_DIR/$repo_name-pr$pr-$short-tests.log"
 fi
+release_test_lock
 
 # ── プロンプト ───────────────────────────────────────────────
 prompt_file="$work/prompt.md"
