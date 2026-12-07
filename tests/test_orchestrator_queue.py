@@ -323,6 +323,9 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(planned["state"], "succeeded")
             plan_id = planned["result"]["plan"]["plan_id"]
             self.assertEqual(planned["result"]["plan"]["requirement_id"], requirement_id)
+            self.assertEqual(planned["result"]["plan"]["background"], "背景")
+            self.assertEqual(planned["result"]["plan"]["problem"], "課題")
+            self.assertEqual(planned["result"]["plan"]["interview"]["run_id"], "run-1")
             enqueue(workspace, root, "codex", "task-draft", {"plan_id": plan_id, "task_id": "task-flow-1", "summary": "実装", "goal": "成果を実現", "next_action": "実装を開始", "acceptance_criteria": ["テストが通る"]}, "flow-task-key")
             drafted = process_once(root)[0]
             self.assertEqual(drafted["state"], "succeeded")
@@ -330,6 +333,13 @@ class OrchestratorQueueTests(unittest.TestCase):
             approved = process_once(root)[0]
             self.assertEqual(approved["state"], "succeeded")
             self.assertEqual(json.loads((root / "plans" / f"{plan_id}.json").read_text())["status"], "approved")
+            enqueue(workspace, root, "codex", "assign", {"task_id": "task-flow-1", "agent": "codex"}, "flow-assign-key")
+            assigned = process_once(root)[0]
+            self.assertEqual(assigned["state"], "succeeded")
+            task = json.loads((root / "tasks" / "task-flow-1.json").read_text())
+            self.assertEqual(task["agent"], "codex")
+            self.assertEqual(task["task_status"], "in_progress")
+            self.assertTrue(list((root / "notifications/codex").glob("*.json")))
 
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
