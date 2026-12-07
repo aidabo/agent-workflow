@@ -163,7 +163,7 @@ def agent_of(shell_pid: int, children: dict[int, list[str]], title: str = "") ->
     # DeepSeek's launcher intentionally execs Claude Code against the DeepSeek
     # endpoint, so the direct child is named ``claude``. The pane title is set
     # from agents.yaml and preserves the configured provider identity.
-    if "deepseek" in title.lower():
+    if "[provider=deepseek]" in title.lower():
         return "deepseek"
     for args in children.get(shell_pid, []):
         if _is_deepseek(args):

@@ -144,8 +144,9 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("編集しない", prompt)
 
     def test_deepseek_pane_title_wins_over_claude_launcher_child(self):
-        self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane1 — deepseek"), "deepseek")
-        self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane4 — claude"), "claude")
+        self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane1 — role [provider=deepseek]"), "deepseek")
+        self.assertEqual(STATUS.agent_of(10, {10: ["/usr/local/bin/codex"]}, "pane1 — deepseek-output-check [provider=codex]"), "codex")
+        self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane4 — claude [provider=claude]"), "claude")
 
     def test_delivery_pastes_then_acks_exact_assignment(self):
         event = {

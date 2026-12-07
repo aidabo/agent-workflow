@@ -13,11 +13,12 @@ bin/agent-status context \
   --task-file "$WORKSPACE/.agent-workflow/state/tasks/<task-id>.json"
 ```
 
-解決の優先順位は、task固有設定 → project設定 → workspace defaultです。同じ種類のdirectoryは
-重複排除してマージします。通常のworkspaceでは default screenshot directory は
-`$WORKSPACE/22-temp/images` です（例: `/home/aidabo/work/legacy/22-temp/images`）。画像は自動送信
-されず、agentが必要なときに既知のpathから読み取ります。存在しないpath、workspace外のpath、
-secret directory、`.env`、credential directoryは拒否されます。
+`screenshot_dirs`、`reference_dirs`、`screenshots` は workspace default → project → task の順に
+重複排除してマージします。一方、`repo_dir` は task → project の順で、task指定が優先されます。
+通常のworkspaceでは default screenshot directory は `$WORKSPACE/22-temp/images` です。画像は自動送信
+されず、agentが必要なときに既知のpathから読み取ります。存在しないpath、secret directory、`.env`、
+credential directoryは拒否されます。workspace外の非secret pathは `allow_external_nonsecret: true`
+を明示した場合だけ、warning付きで許可されます。
 
 ## workspace設定
 

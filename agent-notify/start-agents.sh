@@ -405,9 +405,11 @@ done < <(tail -n +2 "$parsed_file")
 provider_command_matches() {
   local cli="$1" command="$2"
   [[ -z "$command" ]] && return 0
+  local first_token="${command%%[[:space:]]*}"
+  local command_name="$(basename "$first_token")"
   case "$cli" in
     claude|codex|deepseek)
-      [[ "$command" == *"$cli"* ]] || {
+      [[ "$command_name" == "$cli" || "$command_name" == "bash" && "$command" == *"/$cli"* ]] || {
         echo "[start-agents] provider mismatch: cli=$cli command=$command" >&2
         return 1
       }
