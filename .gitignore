@@ -12,3 +12,7 @@ cross-review/config.local.sh
 cross-review/*.env
 agent-notify/.claude/
 .artifacts/
+# Agent runtime state
+.omc/
+.omx/
+cross-review/.omc/
