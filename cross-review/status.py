@@ -274,8 +274,8 @@ def review_progress(wt: str, author: str) -> str:
     reviewers = expected_reviewers(author, work)
     events = {ev.name.split(".")[0]: ev for ev in work.glob("*.events.jsonl")}
     if phase == "tests":
-        waiting = " | ".join(f"{r} waiting" for r in reviewers)
-        return f"{waiting} · running tests {mmss(now - start_ts)}"
+        queued = ", ".join(reviewers) or "(none)"
+        return f"tests running {mmss(now - start_ts)} · reviewers queued: {queued}"
     parts = []
     for who in reviewers:
         ev = events.get(who)

@@ -1,5 +1,24 @@
 # contextとreference
 
+## agent-context.json の役割
+
+`agent-context.json` は agent が作業対象と参照資料を見つけるための read-only 設定です。product
+data、taskの正本、秘密情報の保管場所ではありません。agentはこのファイルを編集せず、resolverの
+結果に含まれる既存の `repo_dir`、`screenshot_dirs`、`reference_dirs`、`screenshots` を参照します。
+
+```bash
+bin/agent-status context \
+  --context-file "$WORKSPACE/agent-context.json" \
+  --project 01-ghost-front \
+  --task-file "$WORKSPACE/.agent-workflow/state/tasks/<task-id>.json"
+```
+
+解決の優先順位は、task固有設定 → project設定 → workspace defaultです。同じ種類のdirectoryは
+重複排除してマージします。通常のworkspaceでは default screenshot directory は
+`$WORKSPACE/22-temp/images` です（例: `/home/aidabo/work/legacy/22-temp/images`）。画像は自動送信
+されず、agentが必要なときに既知のpathから読み取ります。存在しないpath、workspace外のpath、
+secret directory、`.env`、credential directoryは拒否されます。
+
 ## workspace設定
 
 workspace（例: `${WORKSPACE}`）はgit管理外で、repositoryごとの設定をまとめる。

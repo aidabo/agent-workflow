@@ -140,6 +140,8 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("task_id: task-1", prompt)
         self.assertIn("branch: feat/task", prompt)
         self.assertIn("- tests pass", prompt)
+        self.assertIn("agent-context.json", prompt)
+        self.assertIn("編集しない", prompt)
 
     def test_delivery_pastes_then_acks_exact_assignment(self):
         event = {

@@ -246,6 +246,8 @@ def assignment_prompt(event: dict) -> str:
         lines.append("acceptance_criteria:")
         lines.extend(f"- {value}" for value in criteria if isinstance(value, str))
     lines.extend([
+        "agent-context.json は workspace の read-only context 設定です。product data や task の正本ではありません。",
+        "存在する場合は agent-status context --context-file <workspace>/agent-context.json で screenshot/reference/repo の解決結果を確認し、agent-context.json 自体は編集しないでください。",
         "同じtask_idでstatus begin/heartbeat/test/checkpoint/endを更新してください。",
         "同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。",
     ])
