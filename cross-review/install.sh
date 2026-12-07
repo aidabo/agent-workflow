@@ -31,7 +31,10 @@ cron_marker="# agent-workflow-cross-review-watch"
 cron_path="${here/#$HOME/\$HOME}/watch.sh"
 cron_path_abs="$here/watch.sh"
 # $HOME の下なら "$HOME/..." と書く（cron の sh が展開する。ホームの場所が変わっても読みやすく、同じ行になる）
-cron_line="* * * * * ${here/#$HOME/\$HOME}/watch.sh >> \$HOME/.cache/agent-workflow/cross-review/watch.log 2>&1 $cron_marker"
+# cron does not read .profile/.bashrc. Use a login shell so user-scoped
+# provider credentials and PATH configuration are available without copying
+# secrets into crontab.
+cron_line="* * * * * bash -lc '${here/#$HOME/\$HOME}/watch.sh >> \$HOME/.cache/agent-workflow/cross-review/watch.log 2>&1' $cron_marker"
 
 # ── cron ─────────────────────────────────────────────────────
 current_crontab() { crontab -l 2>/dev/null || true; }

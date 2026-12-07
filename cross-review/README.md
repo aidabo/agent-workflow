@@ -189,6 +189,8 @@ DeepSeek の Claude Code も `Co-Authored-By: Claude` を付けるので、deeps
   deepseek の起動スクリプトは PATH から解決する（固定パスは持たない）。見つからないときは `DEEPSEEK_LAUNCHER` で指定する。
   既存の `config.local.sh` を使っている場合、deepseek を `~/claw` など PATH の外に置いているなら
   `EXTRA_PATH` にそのディレクトリを足すか、`DEEPSEEK_LAUNCHER` を絶対パスで指定する（以前はソースに固定パスがあったため不要だった）。
+  cronの巡回はlogin shell（`bash -lc`）で起動し、ユーザーの `.profile` / `.bashrc` にあるprovider環境を読み込む。
+  秘密値をcrontabの行へ直接書かない。
 - `claude` / `codex` のログインは確かめられないので、新しいマシンではそれぞれ一度起動してログインしておく。
 
 入る行（例）:
