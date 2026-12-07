@@ -305,12 +305,13 @@ def reviewer_cells(reviews: dict[str, dict]) -> str:
     for r, s in reviews.items():
         v = s["verdict"]
         mark, col = {"APPROVE": ("✓", GREEN), "CHANGES_REQUESTED": ("✗", RED)}.get(v, ("~", MAGENTA))
+        verdict_note = " コメント" if v == "COMMENT" else " 判定不明" if v not in {"APPROVE", "CHANGES_REQUESTED"} else ""
         sev = " ".join(f"{k}{n}" for k, n in s["sev"].items() if n)
         # tests✗: a test command failed. tests✓: they ran and all passed. Nothing: no tests for this repo.
         test = (f" {RED}tests✗{RESET}" if s["tests_failed"]
                 else f" {GREEN}tests✓{RESET}" if s.get("tests_ran") else "")
         test += f" {RED}{BOLD}secrets✗{RESET}" if s.get("secrets") else ""
-        cells.append(f"{col}{r} {mark}{RESET}{(' ' + DIM + sev + RESET) if sev else ''}{test}")
+        cells.append(f"{col}{r} {mark}{RESET}{MAGENTA + verdict_note + RESET}{(' ' + DIM + sev + RESET) if sev else ''}{test}")
     return "  ".join(cells)
 
 
