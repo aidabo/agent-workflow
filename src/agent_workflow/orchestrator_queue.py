@@ -15,7 +15,7 @@ from typing import Any
 from .status import assignment_lock, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
-COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "explain-video"}
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "summary", "explain-video"}
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -360,6 +360,13 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             return {"task": json.loads(completed.stdout), "plan_id": plan_id}
         except json.JSONDecodeError as exc:
             raise ValueError("task-create returned invalid JSON") from exc
+    if verb == "summary":
+        from .workflow_summary import render_workflow_summary
+
+        plan_id = params.get("plan_id")
+        if plan_id is not None:
+            plan_id = safe_id(str(plan_id), "plan_id")
+        return {"summary": render_workflow_summary(root, plan_id)}
     if verb == "explain-video":
         language = params.get("language", "ja")
         if language not in VIDEO_LANGUAGES:
