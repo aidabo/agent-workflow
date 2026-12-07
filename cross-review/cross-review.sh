@@ -223,7 +223,16 @@ fi
 # test slot before taking a global review slot, so a busy repository neither
 # duplicates its tests nor starves reviews for other repositories. A later cron
 # pass retries when all slots are occupied.
+review_test_commands=()
+test_configured=0
 if [[ "$do_test" == 1 ]]; then
+  mapfile -t review_test_commands < <(test_cmds_for "$repo_name")
+  for test_command in "${review_test_commands[@]}"; do
+    [[ -n "$test_command" ]] && { test_configured=1; break; }
+  done
+fi
+sync_review_label review-pending
+if [[ "$test_configured" == 1 ]]; then
   test_parallel="${TEST_MAX_PARALLEL_PER_REPO:-1}"
   [[ "$test_parallel" =~ ^[1-9][0-9]*$ ]] || test_parallel=1
   mkdir -p "$STATE_DIR/test-slots"
@@ -241,8 +250,6 @@ if [[ "$do_test" == 1 ]]; then
     exit 0
   }
 fi
-
-sync_review_label review-pending
 prev_short="${reviewed_heads[0]:-}"     # 一番新しくレビューした head（再レビューの起点）
 
 max_parallel="${MAX_PARALLEL_REVIEWS:-4}"
@@ -372,7 +379,7 @@ if [[ "$do_test" == 1 ]]; then
     rc=$?
     set -e
     test_summary+="- exit=$rc: $cmd"$'\n'
-  done < <(test_cmds_for "$repo_name")
+  done < <(printf '%s\n' "${review_test_commands[@]}")
   [[ -n "$test_summary" ]] || test_summary="(このリポジトリにテスト設定なし)"
   cp "$work/tests.log" "$REPORT_DIR/$repo_name-pr$pr-$short-tests.log"
 fi
