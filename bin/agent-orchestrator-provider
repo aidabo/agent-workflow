@@ -19,7 +19,7 @@ if [[ -n "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}" ]]; then
   [[ "${AGENT_ORCHESTRATOR_INITIAL_COMMAND}" =~ ^@orch[[:space:]]+(status|tasks|task)([[:space:]].*)?$ ]] || { echo "refusing non-read-only initial orchestrator command" >&2; exit 64; }
   prompt+=" Immediately use the shell to execute ${AGENT_ORCHESTRATOR_INITIAL_COMMAND} and report its result."
 fi
-export WORKSPACE="$workspace" AGENT_WORKFLOW_WORKSPACE="$workspace" AGENT_WORKFLOW_HOME="$workflow_home" CROSS_REVIEW_AGENT="$actor"
+export WORKSPACE="$workspace" AGENT_WORKFLOW_WORKSPACE="$workspace" AGENT_WORKFLOW_HOME="$workflow_home" CROSS_REVIEW_AGENT="$actor" AGENT_WORKFLOW_PROVIDER="$actor"
 
 case "$provider" in
   claude)

@@ -138,7 +138,7 @@ if [[ "$with_agents" == true ]]; then
     tmux select-pane -t "$provider_pane" -T "$name — $cli"
     tmux set-option -p -t "$provider_pane" @aw_role provider
     tmux set-option -p -t "$provider_pane" @aw_provider "$name — $cli"
-    tmux send-keys -t "$provider_pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session") CROSS_REVIEW_AGENT=$(printf '%q' "$cli") AGENT_ORCHESTRATOR_INITIAL_COMMAND=$(printf '%q' "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}"); $launch_command" C-m
+    tmux send-keys -t "$provider_pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session") CROSS_REVIEW_AGENT=$(printf '%q' "$cli") AGENT_WORKFLOW_PROVIDER=$(printf '%q' "$cli") AGENT_ORCHESTRATOR_INITIAL_COMMAND=$(printf '%q' "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}"); $launch_command" C-m
   done < <(python3 - "$agents_yaml" <<'PY'
 import sys
 from pathlib import Path

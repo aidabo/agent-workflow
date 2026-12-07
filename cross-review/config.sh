@@ -25,7 +25,7 @@ REPOS=()
 test_cmds_for() { :; }
 
 # 作者 → レビュアー（作者以外の全員。並列に動く）。作者が分からないときは unknown — 3 人とも入るが、
-# cross-review.sh は作者と同じエージェントを必ず外す。deepseek は DeepSeek API の従量課金。
+# cross-review.sh は作者を特定できた場合だけ同じagentを外す。unknownでは自己reviewを保証しない。
 reviewers_for() {
   case "$1" in
     claude)   echo "codex deepseek" ;;
