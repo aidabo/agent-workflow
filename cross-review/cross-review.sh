@@ -91,7 +91,7 @@ if [[ "$trusted" != *" $pr_author "* ]]; then
   log "skip PR #$pr ($repo_name): author '$pr_author' is not in TRUSTED_AUTHORS ($trusted) — not reviewed"; exit 0
 fi
 
-# ── 作者の判定（明示label > 明示引数。providerの推測はしない）──────────
+# ── 作者の判定（明示引数 > 明示label。providerの推測はしない）──────────
 if [[ -z "$author" ]]; then
   author="$(python3 - "$pr_json" <<'PY'
 import json, sys
@@ -106,7 +106,7 @@ PY
 )"
 fi
 [[ ${#reviewers[@]} -gt 0 ]] || read -r -a reviewers <<<"$(reviewers_for "$author")"
-# 作者が自分の PR をレビューすることは決してしない（--reviewer で指定されても、reviewers_for の設定でも外す）
+# 作者を特定できた場合は同じagentをレビューから外す（--reviewer指定・reviewers_for設定のどちらでも適用）
 others=()
 for r in "${reviewers[@]}"; do
   if [[ "$r" == "$author" ]]; then log "drop reviewer $r: same agent as the author"; else others+=("$r"); fi
