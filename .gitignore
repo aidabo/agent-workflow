@@ -12,3 +12,5 @@ cross-review/config.local.sh
 cross-review/*.env
 agent-notify/.claude/
 .artifacts/
+.omc/
+cross-review/.omc/
