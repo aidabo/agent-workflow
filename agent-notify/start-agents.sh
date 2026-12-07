@@ -363,12 +363,13 @@ build_identity_export() {
   local target="$3"
   local pane_id="$4"
   local title="$5"
+  local provider="$6"
   local window_index="${target#*:}"
   local pane_index="${target##*.}"
   window_index="${window_index%%.*}"
 
-  printf 'export CLAWHIP_NOTIFY_SESSION=%q CLAWHIP_NOTIFY_PANE_ROLE=%q CLAWHIP_NOTIFY_PANE_TARGET=%q CLAWHIP_NOTIFY_PANE_ID=%q CLAWHIP_NOTIFY_PANE_TITLE=%q CLAWHIP_NOTIFY_WINDOW_INDEX=%q CLAWHIP_NOTIFY_PANE_INDEX=%q CLAWHIP_NOTIFY_STATE_ROOT=%q CLAWHIP_NOTIFY_PROJECT_ROOT=%q AGENT_TOOLS_HOME=%q CROSS_REVIEW_HOME=%q AGENT_WORKFLOW_HOME=%q AGENT_WORKFLOW_WORKSPACE=%q AGENT_WORKFLOW_STATE_ROOT=%q PATH=%q' \
-    "$session_name" "$role" "$target" "$pane_id" "$title" "$window_index" "$pane_index" "$notify_state_root" "$repo_root" "$agent_tools_home" "$cross_review_home" "$agent_tools_home" "$repo_root" "$workflow_state_root" "$agent_tools_home/bin:$PATH"
+  printf 'export CLAWHIP_NOTIFY_SESSION=%q CLAWHIP_NOTIFY_PANE_ROLE=%q CLAWHIP_NOTIFY_PANE_TARGET=%q CLAWHIP_NOTIFY_PANE_ID=%q CLAWHIP_NOTIFY_PANE_TITLE=%q CLAWHIP_NOTIFY_WINDOW_INDEX=%q CLAWHIP_NOTIFY_PANE_INDEX=%q CLAWHIP_NOTIFY_STATE_ROOT=%q CLAWHIP_NOTIFY_PROJECT_ROOT=%q AGENT_TOOLS_HOME=%q CROSS_REVIEW_HOME=%q AGENT_WORKFLOW_HOME=%q AGENT_WORKFLOW_WORKSPACE=%q AGENT_WORKFLOW_STATE_ROOT=%q AGENT_WORKFLOW_PROVIDER=%q PATH=%q' \
+    "$session_name" "$role" "$target" "$pane_id" "$title" "$window_index" "$pane_index" "$notify_state_root" "$repo_root" "$agent_tools_home" "$cross_review_home" "$agent_tools_home" "$repo_root" "$workflow_state_root" "$provider" "$agent_tools_home/bin:$PATH"
 }
 
 # ── Cleanup helper ────────────────────────────────────────────
@@ -397,6 +398,28 @@ while IFS=$'\x1e' read -r tag name role brief_encoded cli command; do
   AGENT_CLIS+=("$cli")
   AGENT_COMMANDS+=("$command")
 done < <(tail -n +2 "$parsed_file")
+
+# Fail closed when a pane explicitly names one provider but overrides its
+# launcher with another provider. DeepSeek intentionally ends up with a
+# `claude` child process, so the configured provider identity is the contract.
+provider_command_matches() {
+  local cli="$1" command="$2"
+  [[ -z "$command" ]] && return 0
+  local first_token="${command%%[[:space:]]*}"
+  local command_name="$(basename "$first_token")"
+  case "$cli" in
+    claude|codex|deepseek)
+      [[ "$command_name" == "$cli" || "$command_name" == "bash" && "$command" == *"/$cli"* ]] || {
+        echo "[start-agents] provider mismatch: cli=$cli command=$command" >&2
+        return 1
+      }
+      ;;
+  esac
+}
+
+for i in "${!AGENT_CLIS[@]}"; do
+  provider_command_matches "${AGENT_CLIS[$i]}" "${AGENT_COMMANDS[$i]}" || exit 64
+done
 
 # Return one eligible checkpoint prompt for this pane. Matching is deliberately
 # conservative: task agent names normally use the CLI name (codex/claude), but
@@ -501,6 +524,8 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
   name="${AGENT_NAMES[$agent_idx]}"
   role="${AGENT_ROLES[$agent_idx]}"
   brief="${AGENT_BRIEFS[$agent_idx]}"
+  cli="${AGENT_CLIS[$agent_idx]:-}"
+  command="${AGENT_COMMANDS[$agent_idx]:-}"
   pane_id="${AGENT_PANE_IDS[$agent_idx]:-}"
 
   if [[ -z "$pane_id" ]]; then
@@ -509,7 +534,7 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
   fi
 
   # Set pane title (displayed in the pane border status bar)
-  pane_title="$name — $role"
+  pane_title="$name — $role [provider=$cli]"
   tmux select-pane -t "$pane_id" -T "$pane_title" 2>/dev/null || true
 
   # Wait for shell to be ready
@@ -520,14 +545,12 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
   AGENT_TARGETS+=("$target")
 
   # Export identity env vars (before `clear`, so the long export line doesn't stay on screen)
-  identity_export="$(build_identity_export "$launch_session" "$role" "$target" "$pane_id" "$name")"
+  identity_export="$(build_identity_export "$launch_session" "$role" "$target" "$pane_id" "$name" "$cli")"
   tmux send-keys -t "$pane_id" "$identity_export" C-m
 
   # ── Resolve the AI CLI (agents.yaml `cli:`) ────────────────
   # cross-review（$CROSS_REVIEW_HOME/PROTOCOL.md。場所は pane に export 済み）は CROSS_REVIEW_AGENT で
   # 自分の名前を知る。CLI は起動時に CLAUDE.md / AGENTS.md を読むので、ここで起動すれば最初から有効。
-  cli="${AGENT_CLIS[$agent_idx]:-}"
-  command="${AGENT_COMMANDS[$agent_idx]:-}"
   if [[ -z "$command" ]]; then
     case "$cli" in
       claude)   command="claude" ;;

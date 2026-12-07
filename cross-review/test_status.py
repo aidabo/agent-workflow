@@ -136,9 +136,8 @@ class Classify(unittest.TestCase):
         (work / ".cross-review").mkdir()
         (work / ".cross-review" / "phase").write_text(f"tests {time.time()}\n", encoding="utf-8")
         note = S.review_progress(str(work), "claude")
-        self.assertIn("codex waiting", note)
-        self.assertIn("deepseek waiting", note)
-        self.assertIn("running tests", note)
+        self.assertIn("tests running", note)
+        self.assertIn("reviewers queued: codex, deepseek", note)
 
     def test_running_review_reports_active_and_waiting_reviewers(self):
         work = Path(self.tmp.name) / "work"

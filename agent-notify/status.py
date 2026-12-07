@@ -158,8 +158,13 @@ def _is_deepseek(args: str) -> bool:
     return os.path.basename(toks[0]) == "deepseek"
 
 
-def agent_of(shell_pid: int, children: dict[int, list[str]]) -> str:
+def agent_of(shell_pid: int, children: dict[int, list[str]], title: str = "") -> str:
     """Which AI CLI runs in the pane (same rules as cross-review/notify.sh)."""
+    # DeepSeek's launcher intentionally execs Claude Code against the DeepSeek
+    # endpoint, so the direct child is named ``claude``. The pane title is set
+    # from agents.yaml and preserves the configured provider identity.
+    if "[provider=deepseek]" in title.lower():
+        return "deepseek"
     for args in children.get(shell_pid, []):
         if _is_deepseek(args):
             return "deepseek"
@@ -202,7 +207,7 @@ def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
         if len(parts) != 5 or (monitor_pane and parts[1] == monitor_pane) or (not monitor_pane and parts[0] == me) or not parts[2].isdigit():
             continue
         _session, pane_id, pid, title, current_path = parts
-        agent = agent_of(int(pid), children)
+        agent = agent_of(int(pid), children, title)
         if agent:
             panes.setdefault(agent, []).append((pane_id, classify(pane_id, title), current_path))
     return panes
@@ -246,6 +251,8 @@ def assignment_prompt(event: dict) -> str:
         lines.append("acceptance_criteria:")
         lines.extend(f"- {value}" for value in criteria if isinstance(value, str))
     lines.extend([
+        "agent-context.json は workspace の read-only context 設定です。product data や task の正本ではありません。",
+        "存在する場合は agent-status context --context-file <workspace>/agent-context.json で screenshot/reference/repo の解決結果を確認し、agent-context.json 自体は編集しないでください。",
         "同じtask_idでstatus begin/heartbeat/test/checkpoint/endを更新してください。",
         "同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。",
     ])
