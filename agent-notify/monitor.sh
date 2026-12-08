@@ -6,7 +6,8 @@
 #   monitor.sh --detach    作るだけで移らない（start-agents.sh が使う）
 #
 # 作業用のセッションへは prefix + L（直前のセッション）で戻る。ボードは q で閉じる（セッションも消える）。
-# 環境変数: AGENTS_MONITOR_SESSION（既定 agent-workflow-monitor）
+# 環境変数: AGENTS_MONITOR_SESSION（既定 agent-workflow-monitor）、
+# AGENTS_MONITOR_REVIEW_LIVE_PERCENT（既定30、10〜50）
 set -euo pipefail
 
 detach=false
@@ -19,6 +20,11 @@ done
 
 script_dir="$(dirname "$(readlink -f "$0")")"
 session="${AGENTS_MONITOR_SESSION:-agent-workflow-monitor}"
+review_live_percent="${AGENTS_MONITOR_REVIEW_LIVE_PERCENT:-30}"
+if [[ ! "$review_live_percent" =~ ^[0-9]+$ ]] || ((10#$review_live_percent < 10 || 10#$review_live_percent > 50)); then
+  echo "Invalid AGENTS_MONITOR_REVIEW_LIVE_PERCENT: $review_live_percent (expected 10-50)" >&2
+  exit 1
+fi
 workflow_workspace="${AGENT_WORKFLOW_WORKSPACE:-${AGENTS_PROJECT_ROOT:-$(pwd)}}"
 workflow_state_root="${AGENT_WORKFLOW_STATE_ROOT:-}"
 workflow_auto_advance="${AGENT_WORKFLOW_AUTO_ADVANCE:-1}"
@@ -41,7 +47,7 @@ if ! tmux has-session -t "=$session" 2>/dev/null; then
   board="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -n status -c "$workflow_workspace" "$workflow_env bash $(printf '%q' "$supervisor") python3 $(printf '%q' "$script_dir/status.py")")"
   tmux select-pane -t "$board" -T "board"
   if [[ -f "$live_script" ]]; then
-    live="$(tmux split-window -v -l 40% -P -F '#{pane_id}' -t "$board" -c "$workflow_workspace" "bash $(printf '%q' "$supervisor") bash $(printf '%q' "$live_script")")"
+    live="$(tmux split-window -v -l "${review_live_percent}%" -P -F '#{pane_id}' -t "$board" -c "$workflow_workspace" "bash $(printf '%q' "$supervisor") bash $(printf '%q' "$live_script")")"
     tmux select-pane -t "$live" -T "review — live"
     tmux select-pane -t "$board"
   fi
