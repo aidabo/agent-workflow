@@ -181,6 +181,16 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
     ]
     lines = [truncate_display(line, width) for line in lines]
+    for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", ""))):
+        if plan.get("status") != "draft":
+            continue
+        review = plan.get("ai_review")
+        review_status = review.get("status", "not_started") if isinstance(review, dict) else "not_started"
+        task_count = len(plan.get("task_ids", [])) if isinstance(plan.get("task_ids"), list) else 0
+        lines.append(truncate_display(
+            f"  計画 {short_text(plan.get('plan_id', '?'), 38)} [draft] review={short_text(review_status, 20)} task={task_count}",
+            width,
+        ))
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)
         summary = task_summary(task, 38)
@@ -191,7 +201,11 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         line += f" 待ち={reason}"
         lines.append(truncate_display(line, width))
     if len(unassigned) > max_unassigned:
-        lines.append(f"  … 他 {len(unassigned) - max_unassigned} 未割当task")
+        omitted = "、".join(
+            f"{short_text(task.get('task_id', '?'), 24)}({short_text(unassigned_reason(task, by_id, plans, records), 28)})"
+            for task in unassigned[max_unassigned:]
+        )
+        lines.append(truncate_display(f"  … 他 {len(unassigned) - max_unassigned} 未割当: {omitted}", width))
     return lines
 
 

@@ -515,6 +515,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = reviews.render()
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
     review_lines = review_lines[:review_budget]
+    plan_details = [line for line in orchestrator[2:] if line.startswith("  計画 ")]
+    implementation_details = [line for line in orchestrator[2:] if not line.startswith("  計画 ")]
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)
@@ -531,8 +533,10 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         "",
         f"{BOLD}{MAGENTA}計画・設計レビュー{RESET}",
         *orchestrator[:1],
+        *plan_details,
         f"{BOLD}{CYAN}実装・割り当て{RESET}",
-        *orchestrator[1:],
+        orchestrator[1],
+        *implementation_details,
         "",
         f"{BOLD}{CYAN}エージェント{RESET}",
         *agents,

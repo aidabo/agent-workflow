@@ -88,6 +88,7 @@ monitorはlocal workflow stateから次を別セクションで表示する。
 - planの`draft` / `approved`等の件数
 - taskの未割当、割当済み・実行中、完了件数
 - 未割当taskのsummaryと待機理由
+- draft planのplan_id、ai_review状態、task数
 
 `実装・割り当て`の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードとpipeline管理外のlegacy taskは`実装taskの進捗`へ残す。
 
@@ -103,7 +104,7 @@ monitorはlocal workflow stateから次を別セクションで表示する。
 | `execution-context=ambiguous` | 使用するrepo/worktreeをtaskへ明示する |
 | `空きagent待ち` | agentが空けば自動assignされる |
 
-`割当済みtaskなし（未割当 N件）`は実行担当がまだ決まっていない状態を示す。`… 他 N task`は端末高さに収めるためtask詳細を省略している表示であり、task state自体は削除されていない。
+`割当済みtaskなし（未割当 N件）`は実行担当がまだ決まっていない状態を示す。端末高さにより表示を省略する場合も、`… 他 N 未割当: task-id(reason)` としてtask IDと待機理由を残すため、state自体が不明になることはない。
 
 ## 表示すべき状態
 

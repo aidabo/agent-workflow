@@ -40,7 +40,7 @@ class MonitorDataTests(unittest.TestCase):
             root = Path(tmp) / "state"
             (root / "plans").mkdir(parents=True)
             (root / "tasks").mkdir(parents=True)
-            (root / "plans/draft.json").write_text(json.dumps({"plan_id": "draft", "status": "draft"}))
+            (root / "plans/draft.json").write_text(json.dumps({"plan_id": "draft", "status": "draft", "task_ids": ["plan-wait"], "ai_review": {"status": "changes_requested"}}))
             (root / "plans/approved.json").write_text(json.dumps({"plan_id": "approved", "status": "approved"}))
             (root / "tasks/plan-wait.json").write_text(json.dumps({
                 "task_id": "plan-wait", "plan_id": "draft", "agent": None, "state": "idle",
@@ -52,6 +52,7 @@ class MonitorDataTests(unittest.TestCase):
                 "revision_review": {"status": "pending"},
             }))
             lines = format_orchestrator_lines(root)
+            self.assertTrue(any("計画 draft" in line and "review=changes_requested" in line for line in lines))
             self.assertTrue(any("plan-wait" in line and "plan=draft" in line for line in lines))
             self.assertTrue(any("revision-wait" in line and "revision-review=pending" in line for line in lines))
 
@@ -138,7 +139,10 @@ class MonitorDataTests(unittest.TestCase):
                 }))
             lines = format_orchestrator_lines(root, max_unassigned=1)
             self.assertTrue(any("空きagent待ち" in line for line in lines))
-            self.assertIn("他 2 未割当task", lines[-1])
+            self.assertIn("他 2 未割当:", lines[-1])
+            self.assertIn("task-1", lines[-1])
+            self.assertIn("task-0", lines[-1])
+            self.assertIn("task-1", lines[-1])
 
     def test_orchestrator_summary_sanitizes_status_and_terminal_width(self):
         with tempfile.TemporaryDirectory() as tmp:
