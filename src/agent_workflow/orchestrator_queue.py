@@ -153,7 +153,9 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                         raise ValueError("interview summary is not awaiting confirmation")
                     requirement_path = root / "requirements" / f"{safe_id(run['requirement_id'], 'requirement_id')}.json"
                     requirement = read_json(requirement_path)
-                    if not isinstance(requirement, dict) or requirement.get("confirmation_status") != "pending":
+                    if not isinstance(requirement, dict):
+                        raise ValueError("interview requirement is missing or malformed")
+                    if requirement.get("confirmation_status") != "pending":
                         raise ValueError("interview summary is already confirmed")
                     requirement["confirmation_status"] = "confirmed"
                     requirement["confirmed_at"] = now()

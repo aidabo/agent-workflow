@@ -30,9 +30,10 @@ stateDiagram-v2
   interactive --> awaiting_answer: agentが質問
   awaiting_answer --> interactive: 人が回答
   interactive --> awaiting_answer: 次の質問
-  interactive --> completed: agentがsummaryを保存してclose
-  awaiting_answer --> completed: agentがsummaryを保存してclose
-  completed --> [*]
+  interactive --> awaiting_confirmation: agentがsummaryを保存してclose
+  awaiting_answer --> awaiting_confirmation: agentがsummaryを保存してclose
+  awaiting_confirmation --> confirmed: 利用者がsummaryを確認
+  confirmed --> [*]
 ```
 
 close時のsummaryは次の項目を持つJSONとして内部保存する。

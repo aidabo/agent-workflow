@@ -25,7 +25,7 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 `interview`はproviderを省略すると、開いているpaneの`CROSS_REVIEW_AGENT`／agent名をdefaultとして使う。利用者向けの入口は`@orch interview`だけとし、その後の質問・回答・履歴保存はprovider agentが内部処理する。利用者はrun IDやquestion IDを入力せず、自然文で回答する。summaryをcloseした後は、agentが内容を人間向けに表示して確認を求め、明示確認後にplanへ進む。`@orch help`はqueueへ登録せず、利用可能な形式を表示する。
 
 内部ではinteractive run、質問、回答、自由発言をfile-backed stateへ保存する。これらの内部command形式は利用者向けAPIではない。
-interactive runは回答後も継続し、agentが次の質問を追加できる。仕様が固まった時点でagentが内部closeを実行して`completed`にする。
+interactive runは回答後も継続し、agentが次の質問を追加できる。仕様が固まった時点でagentが内部closeを実行して`awaiting_confirmation`にし、summaryを表示する。利用者の明示確認後に`confirmed`になる。
 状態遷移は`interactive ⇄ awaiting_answer → awaiting_confirmation（summary表示）→ confirmed（agentが利用者の明示確認を記録）`。close後のask／note／answerと、確認前のplanは受け付けない。既存の`confirmation_status`なしのrequirementは後方互換でplanできる。
 close時のsummaryはagentの要約としてrunに保存され、次のrequirement／plan生成へ渡す。
 close summaryは構造化JSONで、background／users／problem／desired_outcome／scope／non_goals／constraints／acceptance_criteria／open_questions／assumptions／risk_levelを含める。open_questionsは空、acceptance_criteriaは1件以上必要で、成功すると`requirements/interview-<run_id>.json`が`status: clarified`で作成される。
