@@ -61,11 +61,12 @@ class MonitorFrameTests(unittest.TestCase):
         reviews = _EmptyReviews()
         records = []
         with patch.object(STATUS, "task_records", return_value=records), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
              patch.object(STATUS, "format_orchestrator_lines", return_value=[
                  "  要件 clarified=1 | 計画 draft=5",
                  "  task 未割当=0 割当済/実行中=0 完了=0",
                  "  計画 p-1 [draft] review=pending task=0",
-                 "  … 他 4 計画: p-2(pending)",
+                 "  … 他 4 計画",
              ]), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(reviews))
