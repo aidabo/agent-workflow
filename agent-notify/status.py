@@ -516,8 +516,11 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = reviews.render()
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
     review_lines = review_lines[:review_budget]
-    plan_details = [line for line in orchestrator[2:] if line.startswith("  計画 ")]
-    implementation_details = [line for line in orchestrator[2:] if not line.startswith("  計画 ")]
+    plan_details = [
+        line for line in orchestrator[2:]
+        if line.startswith("  計画 ") or (line.startswith("  … 他 ") and "計画" in line)
+    ]
+    implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)

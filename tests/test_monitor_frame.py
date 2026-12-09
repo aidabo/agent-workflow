@@ -57,6 +57,21 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertNotIn("PR・コードレビュー", rendered)
         self.assertIn("計画・設計レビュー", rendered)
 
+    def test_frame_keeps_plan_omission_in_plan_section(self):
+        reviews = _EmptyReviews()
+        records = []
+        with patch.object(STATUS, "task_records", return_value=records), \
+             patch.object(STATUS, "format_orchestrator_lines", return_value=[
+                 "  要件 clarified=1 | 計画 draft=5",
+                 "  task 未割当=0 割当済/実行中=0 完了=0",
+                 "  計画 p-1 [draft] review=pending task=0",
+                 "  … 他 4 計画: p-2(pending)",
+             ]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(reviews))
+        self.assertLess(rendered.index("計画 p-1"), rendered.index("実装・割り当て"))
+        self.assertLess(rendered.index("… 他 4 計画"), rendered.index("実装・割り当て"))
+
     def test_task_status_fields_keep_text_and_add_color(self):
         line = STATUS.color_task_line(
             "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved",
