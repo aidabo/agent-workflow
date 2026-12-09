@@ -130,13 +130,31 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(len(continued["questions"]), 2)
             summary = json.dumps({"background": "背景", "users": ["旅行者"], "problem": "課題", "desired_outcome": "成果", "scope": ["ページ"], "non_goals": [], "constraints": [], "acceptance_criteria": ["公開できる"], "open_questions": [], "assumptions": [], "risk_level": "medium"}, ensure_ascii=False)
             enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run_id, "text": summary}, "close-key")
-            closed = process_once(root)[0]["result"]["run"]
-            self.assertEqual(closed["state"], "completed")
+            close_result = process_once(root)[0]["result"]
+            closed = close_result["run"]
+            self.assertEqual(closed["state"], "awaiting_confirmation")
             self.assertEqual(closed["spec"]["desired_outcome"], "成果")
+            self.assertTrue(close_result["confirmation_required"])
             self.assertTrue(list((root / "requirements").glob("interview-*.json")))
             requirement = json.loads(next((root / "requirements").glob("interview-*.json")).read_text())
             self.assertEqual(requirement["status"], "clarified")
+            self.assertEqual(requirement["confirmation_status"], "pending")
             self.assertEqual(requirement["interview"]["run_id"], run_id)
+            enqueue(workspace, root, "codex", "plan", {"requirement_id": requirement["requirement_id"]}, "plan-before-confirm")
+            blocked = process_once(root)[0]
+            self.assertIn("explicit confirmation", blocked["error"])
+            enqueue(workspace, root, "codex", "interview", {"action": "confirm", "run_id": run_id}, "confirm-key")
+            confirmed = process_once(root)[0]
+            self.assertTrue(confirmed["result"]["confirmed"])
+            enqueue(workspace, root, "codex", "interview", {"action": "confirm", "run_id": run_id}, "confirm-again-key")
+            self.assertEqual(process_once(root)[0]["state"], "failed")
+            enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run_id, "text": summary}, "close-again-key")
+            close_again = process_once(root)[0]
+            self.assertEqual(close_again["state"], "succeeded")
+            self.assertTrue(close_again["result"].get("reused"))
+            confirmed_requirement = json.loads(next((root / "requirements").glob("interview-*.json")).read_text())
+            self.assertEqual(confirmed_requirement["confirmation_status"], "confirmed")
+            self.assertEqual(confirmed_requirement["confirmed_by"], "codex")
             enqueue(workspace, root, "codex", "answer", {"run_id": run_id, "question_id": "q-1", "value": "再回答"}, "answer-after-close")
             rejected = process_once(root)[0]
             self.assertEqual(rejected["state"], "failed")
@@ -318,6 +336,8 @@ class OrchestratorQueueTests(unittest.TestCase):
             enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": started["run_id"], "text": summary}, "flow-close-key")
             closed = process_once(root)[0]["result"]["run"]
             requirement_id = closed["requirement_id"]
+            enqueue(workspace, root, "codex", "interview", {"action": "confirm", "run_id": started["run_id"]}, "flow-confirm-key")
+            self.assertEqual(process_once(root)[0]["state"], "succeeded")
             enqueue(workspace, root, "codex", "plan", {"requirement_id": requirement_id}, "flow-plan-key")
             planned = process_once(root)[0]
             self.assertEqual(planned["state"], "succeeded")

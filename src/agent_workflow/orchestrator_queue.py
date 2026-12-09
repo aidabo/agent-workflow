@@ -135,23 +135,42 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"task does not exist: {task_id}")
     if verb == "interview":
         action = params.get("action")
-        if action in {"ask", "note", "close"}:
+        if action in {"ask", "note", "close", "confirm"}:
             run_id = safe_id(str(params.get("run_id") or ""), "run_id")
             text = params.get("text")
             if action == "close":
                 if text is not None and (not isinstance(text, str) or not text.strip()):
                     raise ValueError("interview summary must be non-empty")
-            elif not isinstance(text, str) or not text.strip():
+            elif action != "confirm" and (not isinstance(text, str) or not text.strip()):
                 raise ValueError("interview message must be non-empty")
             with assignment_lock(root):
                 run_path = queue_root(root) / "runs" / f"{run_id}.json"
                 run = read_json(run_path)
                 if not run or run.get("workspace") != command["workspace"]:
                     raise ValueError("run does not exist in this workspace")
+                if action == "confirm":
+                    if run.get("state") != "awaiting_confirmation" or not run.get("requirement_id"):
+                        raise ValueError("interview summary is not awaiting confirmation")
+                    requirement_path = root / "requirements" / f"{safe_id(run['requirement_id'], 'requirement_id')}.json"
+                    requirement = read_json(requirement_path)
+                    if not isinstance(requirement, dict):
+                        raise ValueError("interview requirement is missing or malformed")
+                    if requirement.get("confirmation_status") != "pending":
+                        raise ValueError("interview summary is already confirmed")
+                    requirement["confirmation_status"] = "confirmed"
+                    requirement["confirmed_at"] = now()
+                    requirement["confirmed_by"] = command["actor"]
+                    requirement["updated_at"] = now()
+                    atomic_write(requirement_path, requirement)
+                    run["state"] = "confirmed"
+                    run["confirmed_at"] = now()
+                    run["updated_at"] = now()
+                    atomic_write(run_path, run)
+                    return {"run": run, "requirement": requirement, "confirmed": True}
                 if action == "close":
                     if not run.get("interactive"):
                         raise ValueError("only interactive interviews can be closed")
-                    if run.get("state") == "completed":
+                    if run.get("state") in {"completed", "confirmed"}:
                         return {"run": run, "reused": True}
                     if not text:
                         raise ValueError("interview close requires a structured JSON summary")
@@ -182,7 +201,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                     if isinstance(existing_requirement, dict) and existing_requirement.get("status") in {"clarified", "approved"} and existing_run_id != run_id:
                         raise ValueError(f"requirement already finalized: {requirement_id}")
                     clean_spec = {field: spec[field] for field in required}
-                    requirement = {"requirement_id": requirement_id, "status": "clarified", **clean_spec, "interview": {"run_id": run_id, "completed_at": now()}, "created_at": now(), "updated_at": now()}
+                    requirement = {"requirement_id": requirement_id, "status": "clarified", "confirmation_status": "pending", **clean_spec, "interview": {"run_id": run_id, "completed_at": now()}, "created_at": now(), "updated_at": now()}
                     atomic_write(requirement_path, requirement)
                     if text:
                         messages = run.setdefault("messages", [])
@@ -191,12 +210,12 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                         run["summary"] = text
                     run["spec"] = requirement
                     run["requirement_id"] = requirement_id
-                    run["state"] = "completed"
+                    run["state"] = "awaiting_confirmation"
                     run["closed_at"] = now()
                     run["updated_at"] = now()
                     atomic_write(run_path, run)
-                    return {"run": run}
-                if not run.get("interactive") or run.get("state") in {"completed", "clarified"}:
+                    return {"run": run, "requirement": requirement, "confirmation_required": True}
+                if not run.get("interactive") or run.get("state") in {"completed", "clarified", "awaiting_confirmation", "confirmed"}:
                     raise ValueError("interview is already closed")
                 messages = run.setdefault("messages", [])
                 if any(message.get("command_id") == command["command_id"] for message in messages):
@@ -248,7 +267,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             run = read_json(run_path)
             if not run or run.get("workspace") != command["workspace"]:
                 raise ValueError("run does not exist in this workspace")
-            if run.get("state") in {"completed", "clarified"}:
+            if run.get("state") in {"completed", "clarified", "awaiting_confirmation", "confirmed"}:
                 raise ValueError("interview is already closed")
             if run.get("round") != params.get("round", run.get("round")):
                 raise ValueError("answer belongs to a stale interview round")
@@ -304,6 +323,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             if requirement_id:
                 raise ValueError(f"requirement is missing or not clarified: {requirement_id}")
             raise ValueError("plan requires a clarified requirement; complete @orch interview first")
+        if requirement.get("confirmation_status") == "pending":
+            raise ValueError("plan requires explicit confirmation of the interview summary")
         plan_id = safe_id(str(params.get("plan_id") or f"plan-{requirement['requirement_id']}"), "plan_id")
         title = str(params.get("title") or requirement.get("desired_outcome") or "workflow plan")
         existing_plan = read_json(root / "plans" / f"{plan_id}.json")
