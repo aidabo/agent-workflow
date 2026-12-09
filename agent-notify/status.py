@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, short_text, task_display_count, task_display_records, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -503,8 +503,17 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
-    max_unassigned = max(0, min(4, max_orchestrator_rows - 3))
-    orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned)
+    draft_plan_count = sum(1 for plan in state_records("plans") if plan.get("status") == "draft")
+    unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
+    available_orchestrator_rows = max(0, max_orchestrator_rows - 2)
+    plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
+    max_plan_details = min(4, plan_budget)
+    if draft_plan_count > max_plan_details and max_plan_details == plan_budget:
+        max_plan_details = max(0, max_plan_details - 1)
+    rendered_plan_rows = min(draft_plan_count, max_plan_details) + (1 if draft_plan_count > max_plan_details else 0)
+    remaining_orchestrator_rows = max(0, available_orchestrator_rows - rendered_plan_rows)
+    max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
+    orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned, max_plan_details=max_plan_details)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))
@@ -515,6 +524,11 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = reviews.render()
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
     review_lines = review_lines[:review_budget]
+    plan_details = [
+        line for line in orchestrator[2:]
+        if line.startswith("  計画 ") or re.fullmatch(r"  … 他 \d+ 計画", line)
+    ]
+    implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)
@@ -531,8 +545,10 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         "",
         f"{BOLD}{MAGENTA}計画・設計レビュー{RESET}",
         *orchestrator[:1],
+        *plan_details,
         f"{BOLD}{CYAN}実装・割り当て{RESET}",
-        *orchestrator[1:],
+        orchestrator[1],
+        *implementation_details,
         "",
         f"{BOLD}{CYAN}エージェント{RESET}",
         *agents,
