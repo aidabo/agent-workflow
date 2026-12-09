@@ -141,9 +141,9 @@ class MonitorDataTests(unittest.TestCase):
             self.assertTrue(any("空きagent待ち" in line for line in lines))
             self.assertIn("他 2 未割当:", lines[-1])
             self.assertIn("task-1", lines[-1])
-            self.assertIn("task-1", lines[-1])
             self.assertIn("task-0", lines[-1])
             self.assertNotIn("task-2", lines[-1])
+            self.assertIn("空きagent待ち", lines[-1])
 
     def test_orchestrator_summary_sanitizes_status_and_terminal_width(self):
         with tempfile.TemporaryDirectory() as tmp:
