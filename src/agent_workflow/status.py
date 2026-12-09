@@ -160,6 +160,8 @@ def _command_plan_create_impl(args: argparse.Namespace) -> int:
         requirement = read_object(requirement_path(root, requirement_id), "requirement")
         if requirement.get("status") != "clarified":
             raise ValueError(f"requirement {requirement_id} must be clarified before plan creation")
+        if requirement.get("confirmation_status") == "pending":
+            raise ValueError(f"requirement {requirement_id} requires interview summary confirmation before plan creation")
     if not args.requirement and requirement is None:
         raise ValueError("plan-create requires --requirement or --requirement-id")
     source = requirement or {}
@@ -1231,6 +1233,8 @@ def command_plan_approve(args: argparse.Namespace) -> int:
             requirement = read_object(requirement_path(root, requirement_id), "requirement")
             if requirement.get("status") != "clarified":
                 raise ValueError(f"requirement {requirement_id} must be clarified before approving plan {plan_id}")
+            if requirement.get("confirmation_status") == "pending":
+                raise ValueError(f"requirement {requirement_id} requires interview summary confirmation before plan approval")
             open_questions = requirement.get("open_questions", [])
             if not isinstance(open_questions, list) or not all(isinstance(item, str) for item in open_questions):
                 raise ValueError(f"requirement {requirement_id} has malformed open_questions")

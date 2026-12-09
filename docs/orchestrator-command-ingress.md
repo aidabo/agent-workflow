@@ -26,7 +26,7 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 
 内部ではinteractive run、質問、回答、自由発言をfile-backed stateへ保存する。これらの内部command形式は利用者向けAPIではない。
 interactive runは回答後も継続し、agentが次の質問を追加できる。仕様が固まった時点でagentが内部closeを実行して`completed`にする。
-状態遷移は`interactive ⇄ awaiting_answer → awaiting_confirmation（summary表示）→ confirmed（人が確認）`。close後のask／note／answerと、確認前のplanは受け付けない。
+状態遷移は`interactive ⇄ awaiting_answer → awaiting_confirmation（summary表示）→ confirmed（agentが利用者の明示確認を記録）`。close後のask／note／answerと、確認前のplanは受け付けない。既存の`confirmation_status`なしのrequirementは後方互換でplanできる。
 close時のsummaryはagentの要約としてrunに保存され、次のrequirement／plan生成へ渡す。
 close summaryは構造化JSONで、background／users／problem／desired_outcome／scope／non_goals／constraints／acceptance_criteria／open_questions／assumptions／risk_levelを含める。open_questionsは空、acceptance_criteriaは1件以上必要で、成功すると`requirements/interview-<run_id>.json`が`status: clarified`で作成される。
 型はbackground／problem／desired_outcomeが文字列、その他の項目（risk_levelを除く）が文字列配列、risk_levelが`low`／`medium`／`high`。summary内の余分なキーはrequirementへ保存しない（runの原文履歴には保持する）。同じrunが途中失敗後に再closeする場合だけ、自分のrequirementを更新できる。

@@ -168,7 +168,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 if action == "close":
                     if not run.get("interactive"):
                         raise ValueError("only interactive interviews can be closed")
-                    if run.get("state") == "completed":
+                    if run.get("state") in {"completed", "confirmed"}:
                         return {"run": run, "reused": True}
                     if not text:
                         raise ValueError("interview close requires a structured JSON summary")
