@@ -503,8 +503,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
-    max_unassigned = max(0, min(4, max_orchestrator_rows - 3))
-    orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned)
+    max_plan_details = max(0, min(4, max_orchestrator_rows - 3))
+    max_unassigned = max(0, min(4, max_orchestrator_rows - 3 - max_plan_details))
+    orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned, max_plan_details=max_plan_details)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))

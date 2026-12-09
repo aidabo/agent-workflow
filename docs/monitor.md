@@ -104,7 +104,7 @@ monitorはlocal workflow stateから次を別セクションで表示する。
 | `execution-context=ambiguous` | 使用するrepo/worktreeをtaskへ明示する |
 | `空きagent待ち` | agentが空けば自動assignされる |
 
-`割当済みtaskなし（未割当 N件）`は実行担当がまだ決まっていない状態を示す。端末高さにより表示を省略する場合も、`… 他 N 未割当: task-id(reason)` としてtask IDと待機理由を残すため、state自体が不明になることはない。
+`割当済みtaskなし（未割当 N件）`は実行担当がまだ決まっていない状態を示す。端末高さ・幅により表示を省略する場合も、可能な範囲で`… 他 N 未割当: task-id(reason)`としてtask IDと待機理由を表示する。
 
 ## 表示すべき状態
 
