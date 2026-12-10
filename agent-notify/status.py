@@ -410,7 +410,7 @@ def agent_lines(records: list[dict] | None = None) -> list[str]:
 
 
 class ReviewStatus:
-    """cross-review/status.sh, run in the background so gh never blocks the board."""
+    """cross-review/status.sh, run once at a time with backoff on stale GitHub data."""
 
     def __init__(self, interval: float):
         self.interval = interval
@@ -418,6 +418,8 @@ class ReviewStatus:
         self.updated = 0.0
         self.lock = threading.Lock()
         self.wake = threading.Event()
+        self.failure_count = 0
+        self.last_started = 0.0
         if CROSS_REVIEW_STATUS.is_file():
             threading.Thread(target=self.loop, daemon=True).start()
         else:
@@ -425,21 +427,45 @@ class ReviewStatus:
 
     def loop(self) -> None:
         while True:
+            # A manual refresh must not create a rapid-fire GitHub polling loop.
+            cooldown = max(0.0, 3.0 - (time.monotonic() - self.last_started))
+            if cooldown:
+                self.wake.wait(cooldown)
+                self.wake.clear()
+            self.last_started = time.monotonic()
             columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 120
             # Keep the update stamp (" (HH:MM:SS 更新)") after cross-review summary rows.
             review_width = max(1, columns - 17) if sys.stdout.isatty() else 0
-            env = dict(os.environ, FORCE_COLOR="1", CR_MAX_LINES=str(review_lines_free()), CR_MAX_WIDTH=str(review_width))
+            env = dict(
+                os.environ,
+                FORCE_COLOR="1",
+                CR_MAX_LINES=str(review_lines_free()),
+                CR_MAX_WIDTH=str(review_width),
+                CR_GH_TIMEOUT=os.environ.get("AGENT_WORKFLOW_REVIEW_GH_TIMEOUT", "3"),
+            )
+            try:
+                status_timeout = max(5.0, float(os.environ.get("AGENT_WORKFLOW_REVIEW_STATUS_TIMEOUT", "30")))
+            except ValueError:
+                status_timeout = 30.0
             try:
                 res = subprocess.run(["bash", str(CROSS_REVIEW_STATUS)], capture_output=True, text=True,
-                                     timeout=120, env=env)
+                                     timeout=status_timeout, env=env)
                 lines = (res.stdout or res.stderr).rstrip("\n").splitlines()
+                self.failure_count = self.failure_count + 1 if "GitHub stale cache" in "\n".join(lines) else 0
             except (OSError, subprocess.TimeoutExpired) as exc:
-                lines = [f"{RED}cross-review: {exc}{RESET}"]
+                self.failure_count += 1
+                with self.lock:
+                    previous = self.lines[1:] if self.lines else []
+                lines = [f"{YELLOW}cross-review: 更新停止（前回表示を維持）: {exc}{RESET}", *previous]
             with self.lock:
                 self.lines, self.updated = lines, time.time()
             # while a review runs, refresh fast so its progress (current step, active/quiet) moves
             busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
-            self.wake.wait(min(5.0, self.interval) if busy else self.interval)
+            if self.failure_count:
+                wait_for = min(60.0, max(self.interval, 5.0) * (2 ** min(self.failure_count - 1, 3)))
+            else:
+                wait_for = min(5.0, self.interval) if busy else self.interval
+            self.wake.wait(wait_for)
             self.wake.clear()
 
     def render(self) -> list[str]:
