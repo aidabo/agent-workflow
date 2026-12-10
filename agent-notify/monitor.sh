@@ -20,7 +20,7 @@ done
 
 script_dir="$(dirname "$(readlink -f "$0")")"
 session="${AGENTS_MONITOR_SESSION:-agent-workflow-monitor}"
-review_live_percent="${AGENTS_MONITOR_REVIEW_LIVE_PERCENT:-30}"
+review_live_percent="${AGENTS_MONITOR_REVIEW_LIVE_PERCENT:-20}"
 if [[ ! "$review_live_percent" =~ ^[0-9]+$ ]] || ((10#$review_live_percent < 10 || 10#$review_live_percent > 50)); then
   echo "Invalid AGENTS_MONITOR_REVIEW_LIVE_PERCENT: $review_live_percent (expected 10-50)" >&2
   exit 1
@@ -54,6 +54,14 @@ if ! tmux has-session -t "=$session" 2>/dev/null; then
   tmux set-window-option -t "$session:status" pane-border-status top >/dev/null
   tmux set-window-option -t "$session:status" pane-border-format ' #{pane_title} ' >/dev/null
   echo "[monitor] Created session '$session'."
+else
+  # Reconcile an existing session too: restarting monitor.sh otherwise only
+  # re-attaches and leaves the old review-live height unchanged.
+  live="$(tmux list-panes -t "=$session:status" -F '#{pane_id}\t#{pane_title}' 2>/dev/null \
+    | awk -F '\t' '$2 == "review — live" { print $1; exit }')"
+  if [[ -n "$live" ]]; then
+    tmux resize-pane -t "$live" -y "${review_live_percent}%" >/dev/null
+  fi
 fi
 
 [[ "$detach" == true ]] && exit 0
