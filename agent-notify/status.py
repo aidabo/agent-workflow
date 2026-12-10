@@ -458,7 +458,9 @@ AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
 FRAME_FIXED_ROWS = 10
-MIN_REVIEW_ROWS = 2
+# cross-review output needs summary + Open + at least one PR row.  The board
+# adds its own section header separately, so two rows would hide every PR.
+MIN_REVIEW_ROWS = 3
 LAST_TASK_OFFSET = 0
 
 
