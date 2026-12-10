@@ -157,6 +157,19 @@ class MonitorDataTests(unittest.TestCase):
             self.assertNotIn("\x1b", lines[0])
             self.assertLessEqual(display_width(lines[0]), 32)
 
+    def test_orchestrator_summary_keeps_unassigned_task_visible_when_detail_rows_are_exhausted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            records = [{
+                "task_id": "task-hidden-by-height", "plan_id": "plan-1",
+                "pipeline_managed": True, "state": "idle", "task_status": "ready",
+            }]
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 24))):
+                lines = format_orchestrator_lines(root, records=records, max_unassigned=0, max_plan_details=0)
+        self.assertIn("task-hidden-by-height", lines[1])
+        self.assertIn("plan=missing", lines[1])
+
     def test_formats_multiple_tasks_without_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

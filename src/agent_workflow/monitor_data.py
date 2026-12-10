@@ -181,6 +181,18 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
     ]
     lines = [truncate_display(line, width) for line in lines]
+    # On short terminals the frame may have no row for unassigned details.
+    # Keep the first task discoverable instead of showing only an aggregate
+    # count that makes the task look as if it disappeared.
+    if unassigned and max_unassigned == 0:
+        task = unassigned[0]
+        task_id = short_text(task.get("task_id", "?"), 24)
+        reason = short_text(unassigned_reason(task, by_id, plans, records), 28)
+        lines[1] = truncate_display(
+            f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)} "
+            f"先頭={task_id}({reason})",
+            width,
+        )
     draft_plans = [plan for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", ""))) if plan.get("status") == "draft"]
     for plan in draft_plans[:max_plan_details]:
         review = plan.get("ai_review")
