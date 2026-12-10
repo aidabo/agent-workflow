@@ -523,6 +523,12 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
     review_lines = reviews.render()
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
+    # The PR list is the monitor's primary status surface.  On a short pane,
+    # drop task detail rows before allowing the cross-review list to vanish.
+    if review_budget < MIN_REVIEW_ROWS and tasks:
+        tasks = tasks[:max(0, len(tasks) - (MIN_REVIEW_ROWS - review_budget))]
+        review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
+    review_budget = max(MIN_REVIEW_ROWS, review_budget)
     review_lines = review_lines[:review_budget]
     plan_details = [
         line for line in orchestrator[2:]

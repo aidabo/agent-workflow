@@ -340,6 +340,18 @@ class MonitorFrameTests(unittest.TestCase):
                 else:
                     os.environ["AGENT_WORKFLOW_STATE_ROOT"] = previous
 
+    def test_frame_keeps_cross_review_list_when_terminal_is_too_short_for_task_details(self):
+        with patch.object(STATUS, "task_records", return_value=[{
+                "task_id": "active", "agent": "codex", "state": "busy", "task_status": "in_progress",
+        }]), \
+             patch.object(STATUS, "agent_lines", return_value=["agent"]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 14))):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["cross-review", "PR #120"])))
+        self.assertIn("PR・コードレビュー", rendered)
+        self.assertIn("PR #120", rendered)
+        self.assertIn("計画・設計レビュー", rendered)
+        self.assertIn("実装taskの進捗", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()
