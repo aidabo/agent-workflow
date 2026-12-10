@@ -139,7 +139,13 @@ def unassigned_reason(task: dict, by_id: dict[str, dict], plans: dict[str, dict]
     if not isinstance(plan, dict):
         return "plan=missing"
     if plan.get("status") != "approved":
-        return f"plan={plan.get('status', 'unknown')}"
+        review = plan.get("ai_review")
+        review_status = review.get("status", "not_started") if isinstance(review, dict) else "not_started"
+        if review_status == "changes_requested":
+            return "plan=draft→指摘修正・再レビュー"
+        if review_status == "pending":
+            return "plan=draft→レビュー結果待ち"
+        return f"plan={plan.get('status', 'unknown')}→レビュー開始"
     revision_reason = revision_review_reason(task)
     if revision_reason:
         return revision_reason
@@ -161,6 +167,20 @@ def is_pipeline_unassigned(record: dict) -> bool:
         and record.get("state") != "done"
         and record.get("task_status") != "done"
     )
+
+
+def plan_next_action(plan: dict) -> str:
+    """Return a short, user-facing action for a draft plan's review gate."""
+    review = plan.get("ai_review")
+    status = review.get("status", "not_started") if isinstance(review, dict) else "not_started"
+    if status == "changes_requested":
+        return "次=指摘修正→Critic/Verifier再レビュー"
+    if status == "pending":
+        return "次=レビュー結果待ち→plan-review-import"
+    if status == "approved":
+        plan_id = short_text(plan.get("plan_id", "<PLAN_ID>"), 28)
+        return f"次=@orch plan approve {plan_id}"
+    return "次=Critic/Verifierへレビュー依頼"
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
@@ -187,7 +207,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         review_status = review.get("status", "not_started") if isinstance(review, dict) else "not_started"
         task_count = len(plan.get("task_ids", [])) if isinstance(plan.get("task_ids"), list) else 0
         lines.append(truncate_display(
-            f"  計画 {short_text(plan.get('plan_id', '?'), 38)} [draft] review={short_text(review_status, 20)} task={task_count}",
+            f"  計画 {short_text(plan.get('plan_id', '?'), 30)} [draft] review={short_text(review_status, 20)} task={task_count} {plan_next_action(plan)}",
             width,
         ))
     if len(draft_plans) > max_plan_details:

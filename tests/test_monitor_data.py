@@ -52,9 +52,21 @@ class MonitorDataTests(unittest.TestCase):
                 "revision_review": {"status": "pending"},
             }))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("計画 draft" in line and "review=changes_requested" in line for line in lines))
-            self.assertTrue(any("plan-wait" in line and "plan=draft" in line for line in lines))
+            self.assertTrue(any("計画 draft" in line and "review=changes_requested" in line and "指摘修正" in line for line in lines))
+            self.assertTrue(any("plan-wait" in line and "指摘修正・再レビュー" in line for line in lines))
             self.assertTrue(any("revision-wait" in line and "revision-review=pending" in line for line in lines))
+
+    def test_orchestrator_lines_show_the_command_after_plan_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/approved-review.json").write_text(json.dumps({
+                "plan_id": "approved-review", "status": "draft", "task_ids": [],
+                "ai_review": {"status": "approved"},
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("@orch plan approve approved-review" in line for line in lines))
 
     def test_assigned_task_section_can_exclude_unassigned_rows(self):
         records = [{
