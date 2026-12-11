@@ -20,6 +20,16 @@ if [[ -n "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}" ]]; then
   prompt+=" Immediately use the shell to execute ${AGENT_ORCHESTRATOR_INITIAL_COMMAND} and report its result."
 fi
 export WORKSPACE="$workspace" AGENT_WORKFLOW_WORKSPACE="$workspace" AGENT_WORKFLOW_HOME="$workflow_home" CROSS_REVIEW_AGENT="$actor" AGENT_WORKFLOW_PROVIDER="$actor"
+# Keep direct PR creation provider-aware even when the provider CLI launches
+# another shell for tool commands.
+gh() {
+  if [[ "${1:-}" == "pr" && "${2:-}" == "create" ]]; then
+    "$AGENT_WORKFLOW_HOME/bin/agent-pr-create" "${@:3}"
+  else
+    command gh "$@"
+  fi
+}
+export -f gh
 
 case "$provider" in
   claude)
