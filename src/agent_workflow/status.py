@@ -238,6 +238,7 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         "repo": args.repo,
         "repo_dir": args.repo_dir,
         "branch": args.branch,
+        "base_branch": args.base_branch,
         "purpose_key": args.purpose_key or plan.get("requirement_id") or plan_id,
         "acceptance_criteria": args.acceptance_criteria,
         "depends_on": depends_on,
@@ -847,7 +848,7 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
                 raise ValueError(f"duplicate fixture task: {task_id}")
             if not isinstance(item.get("summary"), str) or not isinstance(item.get("goal"), str):
                 raise ValueError("planner fixture task summary and goal must be strings")
-            for field in ("repo", "repo_dir", "branch", "purpose_key"):
+            for field in ("repo", "repo_dir", "branch", "base_branch", "purpose_key"):
                 if item.get(field) is not None and not isinstance(item[field], str):
                     raise ValueError(f"planner fixture {field} must be a string")
             if item.get("next_action") is not None and not isinstance(item["next_action"], str):
@@ -871,7 +872,8 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
                 "summary": item.get("summary", ""), "goal": item.get("goal", ""),
                 "next_action": item.get("next_action"),
                 "repo": item.get("repo"), "repo_dir": item.get("repo_dir"),
-                "branch": item.get("branch"), "purpose_key": item.get("purpose_key") or requirement_id,
+                "branch": item.get("branch"), "base_branch": item.get("base_branch"),
+                "purpose_key": item.get("purpose_key") or requirement_id,
                 "acceptance_criteria": criteria,
                 "depends_on": depends_on,
                 "phase": "docs", "state": "idle", "task_status": "ready",
@@ -1818,6 +1820,7 @@ def common_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--review-summary")
     parser.add_argument("--goal")
     parser.add_argument("--branch")
+    parser.add_argument("--base-branch")
     parser.add_argument("--purpose-key")
     parser.add_argument("--commit")
     parser.add_argument("--pr", type=int)
@@ -1910,6 +1913,7 @@ def task_create_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--repo")
     parser.add_argument("--repo-dir")
     parser.add_argument("--branch")
+    parser.add_argument("--base-branch")
     parser.add_argument("--purpose-key")
     parser.add_argument("--force", action="store_true")
 
@@ -2006,7 +2010,7 @@ def command_status(args: argparse.Namespace) -> int:
     task_updates = {
         "task_id": task_id, "agent": agent, "repo": args.repo, "repo_dir": args.repo_dir,
         "purpose_key": args.purpose_key, "phase": args.phase, "state": state, "task_status": task_status, "goal": args.goal,
-        "pr": args.pr, "branch": args.branch, "commit": args.commit,
+        "pr": args.pr, "branch": args.branch, "base_branch": args.base_branch, "commit": args.commit,
         "test": ({"status": args.test_status, "summary": args.test_summary}
                   if args.test_status or args.test_summary else None),
         "last_event": args.event, "blocked_reason": args.blocked_reason, "heartbeat_at": timestamp,
