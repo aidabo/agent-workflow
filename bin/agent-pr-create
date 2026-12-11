@@ -20,4 +20,10 @@ for arg in "$@"; do
   [[ "$arg" == "--label" ]] && previous_label=true
 done
 
-exec gh pr create "$@" --base "$base_branch" --label "author:$provider"
+provider_label="provider:$provider"
+base_label="base:$base_branch"
+gh label create "$provider_label" --color "1D76DB" --description "LLM provider that created the PR" --force >/dev/null
+gh label create "$base_label" --color "8E44AD" --description "PR target branch" --force >/dev/null
+
+exec gh pr create "$@" --base "$base_branch" \
+  --label "author:$provider" --label "$provider_label" --label "$base_label"

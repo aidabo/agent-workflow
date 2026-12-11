@@ -16,7 +16,8 @@
 ## 1. PR を作るとき
 
 - `bin/agent-pr-create` を使う。`CROSS_REVIEW_AGENT`から`author:<provider>` labelを付け、
-  `AGENT_WORKFLOW_BASE_BRANCH`からPRのbase branchを設定する。レビュアーの振り分けとmerge対象の区別に使う。
+  `provider:<provider>` labelと、`AGENT_WORKFLOW_BASE_BRANCH`から`base:<branch>` labelを付ける。
+  レビュアーの振り分けとmerge対象の区別に使う。
   （claude の PR → codex と deepseek、codex の PR → claude と deepseek、deepseek の PR → codex と claude）。
   `Co-Authored-By` や実行CLI名（DeepSeek wrapperの内部はClaude Code）はprovider判定に使わない。
   作者を特定できた場合は同じエージェントをレビュアーから外す。labelが無いと作者を特定できず、3 provider候補から
