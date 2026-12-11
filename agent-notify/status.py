@@ -245,6 +245,7 @@ def assignment_prompt(event: dict) -> str:
         f"repo: {event.get('repo') or '(none)'}",
         f"worktree: {event.get('repo_dir') or '(none)'}",
         f"branch: {event.get('branch') or '(not created)'}",
+        f"base_branch: {event.get('base_branch') or '(main unless explicitly changed)'}",
     ]
     criteria = event.get("acceptance_criteria")
     if isinstance(criteria, list) and criteria:

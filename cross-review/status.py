@@ -44,6 +44,7 @@ def c(code: str) -> str:
 RESET, BOLD, DIM = c("\033[0m"), c("\033[1m"), c("\033[2m")
 RED, GREEN, YELLOW, CYAN, MAGENTA, PURPLE = (c("\033[31m"), c("\033[32m"), c("\033[33m"), c("\033[36m"),
                                              c("\033[35m"), c("\033[38;5;141m"))
+PROVIDER_COLORS = {"claude": CYAN, "codex": GREEN, "deepseek": YELLOW}
 
 STATES = {  # key: (label, color, icon)
     "needs_you": ("NEEDS YOU", YELLOW + BOLD, "◆"),
@@ -311,7 +312,8 @@ def reviewer_cells(reviews: dict[str, dict]) -> str:
         test = (f" {RED}tests✗{RESET}" if s["tests_failed"]
                 else f" {GREEN}tests✓{RESET}" if s.get("tests_ran") else "")
         test += f" {RED}{BOLD}secrets✗{RESET}" if s.get("secrets") else ""
-        cells.append(f"{col}{r} {mark}{RESET}{MAGENTA + verdict_note + RESET}{(' ' + DIM + sev + RESET) if sev else ''}{test}")
+        provider = PROVIDER_COLORS.get(r, DIM)
+        cells.append(f"{provider}{r}{RESET} {col}{mark}{RESET}{MAGENTA + verdict_note + RESET}{(' ' + DIM + sev + RESET) if sev else ''}{test}")
     return "  ".join(cells)
 
 
@@ -430,7 +432,7 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
         extra = f"{len(rounds)} rounds" + (f", all approved at {approved}" if approved else ", never all approved")
         note = f"{note} · {extra}" if note else extra
     return {"key": key, "when": when, "repo": repo, "num": num, "title": pr.get("title", ""),
-            "agent": agent, "reviews": reviews, "note": note, "final": final,
+            "base": pr.get("baseRefName") or "main", "agent": agent, "reviews": reviews, "note": note, "final": final,
             "last": last if not reviews and key not in ("running",) else None}
 
 
@@ -447,10 +449,13 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
         cells = f"{DIM}last {it['last'][0]}:{RESET} " + reviewer_cells(it["last"][2])
     else:
         cells = f"{DIM}{'…' if pending else '—'}{RESET}"
-    who = f"{it['agent'] or '?'} → " + cells
+    author = it["agent"] or "?"
+    author_color = PROVIDER_COLORS.get(author, DIM)
+    who = f"{author_color}{author}{RESET} → " + cells
+    base = f"  {DIM}[base:{it.get('base', 'main')}]{RESET}"
     note = (f"  {it['note']}" if it["key"] == "running" else f"  {DIM}{it['note']}{RESET}") if it["note"] else ""
     when = f"{DIM}{ago(it['when']):>7}{RESET}" if it["when"] else " " * 7
-    line = f"{head}{title}  {when}  {who}{final}{note}"
+    line = f"{head}{title}  {when}  {who}{base}{final}{note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
 
@@ -508,7 +513,7 @@ def main() -> int:
                    trusted=base["trusted"] or gh_repo.split("/")[0])
         command = [
             "gh", "pr", "list", "-R", gh_repo, "--state", "all", "-L", "40", "--json",
-            "number,title,state,headRefOid,isDraft,labels,isCrossRepository,author,updatedAt,mergedAt,closedAt",
+            "number,title,state,headRefOid,baseRefName,isDraft,labels,isCrossRepository,author,updatedAt,mergedAt,closedAt",
         ]
         try:
             gh_timeout = float(os.environ.get("CR_GH_TIMEOUT", "12"))

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Create a PR with explicit provider identity and target branch.
+set -euo pipefail
+
+provider="${CROSS_REVIEW_AGENT:-${AGENT_WORKFLOW_PROVIDER:-}}"
+base_branch="${AGENT_WORKFLOW_BASE_BRANCH:-main}"
+case "$provider" in claude|codex|deepseek) ;; *)
+  echo "CROSS_REVIEW_AGENT must be claude, codex, or deepseek" >&2
+  exit 64
+esac
+
+previous_label=false
+for arg in "$@"; do
+  case "$arg" in
+    --base|--base=*) echo "set AGENT_WORKFLOW_BASE_BRANCH instead of --base" >&2; exit 64 ;;
+    --label=author:*) echo "provider author label is managed automatically" >&2; exit 64 ;;
+    author:*) $previous_label && { echo "provider author label is managed automatically" >&2; exit 64; } ;;
+  esac
+  previous_label=false
+  [[ "$arg" == "--label" ]] && previous_label=true
+done
+
+exec gh pr create "$@" --base "$base_branch" --label "author:$provider"

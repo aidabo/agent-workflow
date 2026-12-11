@@ -122,6 +122,7 @@ def main() -> int:
     parser.add_argument("--report-dir", required=True, type=Path)
     parser.add_argument("--reviewers", required=True)
     parser.add_argument("--changed-files", required=True)
+    parser.add_argument("--base-branch", default="main")
     args = parser.parse_args()
 
     pr = json.loads(args.pr_json)
@@ -133,6 +134,7 @@ def main() -> int:
         reviews,
         expected_reviewers=args.reviewers.split(),
         changed_files=args.changed_files.splitlines(),
+        base_branch=args.base_branch,
     )
     if result.eligible:
         print(f"ELIGIBLE: {args.repo_name} #{args.pr} head={pr['headRefOid'][:8]} (dry-run only)")

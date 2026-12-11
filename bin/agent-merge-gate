@@ -13,8 +13,9 @@ for arg in "$@"; do
   case "$arg" in
     --repo=*) repo_name="${arg#*=}" ;;
     --pr=*) pr_number="${arg#*=}" ;;
+    --base-branch=*) base_branch="${arg#*=}" ;;
     --help|-h)
-      echo "usage: agent-merge-gate --repo=<cross-review name> --pr=<number>"
+      echo "usage: agent-merge-gate --repo=<cross-review name> --pr=<number> [--base-branch=<branch>]"
       exit 0
       ;;
     *) echo "unknown argument: $arg" >&2; exit 64 ;;
@@ -24,6 +25,7 @@ done
   echo "--repo and --pr are required" >&2
   exit 64
 }
+base_branch="${base_branch:-${AGENT_WORKFLOW_BASE_BRANCH:-main}}"
 
 gh_repo=""; src=""
 for entry in "${REPOS[@]}"; do
@@ -50,4 +52,5 @@ CR_NO_COLOR=1 PYTHONPATH="$here/cross-review" python3 "$here/cross-review/merge_
   --state-dir "$STATE_DIR" \
   --report-dir "$report_dir" \
   --reviewers "$reviewers" \
+  --base-branch "$base_branch" \
   --changed-files "$changed_files"
