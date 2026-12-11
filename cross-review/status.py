@@ -46,6 +46,18 @@ RED, GREEN, YELLOW, CYAN, MAGENTA, PURPLE = (c("\033[31m"), c("\033[32m"), c("\0
                                              c("\033[35m"), c("\033[38;5;141m"))
 PROVIDER_COLORS = {"claude": CYAN, "codex": GREEN, "deepseek": YELLOW}
 
+
+def base_color(branch: str) -> str:
+    """Use stable semantic colors for common deployment/tenant targets."""
+    normalized = branch.casefold()
+    if normalized == "main":
+        return GREEN
+    if "jichikai" in normalized or "tenant" in normalized:
+        return MAGENTA
+    if "next" in normalized or "release" in normalized or re.search(r"v\d", normalized):
+        return YELLOW
+    return CYAN
+
 STATES = {  # key: (label, color, icon)
     "needs_you": ("NEEDS YOU", YELLOW + BOLD, "◆"),
     "changes": ("CHANGES REQUESTED", RED + BOLD, "●"),
@@ -452,7 +464,8 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     author = it["agent"] or "?"
     author_color = PROVIDER_COLORS.get(author, DIM)
     who = f"{author_color}{author}{RESET} → " + cells
-    base = f"  {DIM}[base:{it.get('base', 'main')}]{RESET}"
+    base_branch = it.get("base", "main")
+    base = f"  {base_color(base_branch)}[base:{base_branch}]{RESET}"
     note = (f"  {it['note']}" if it["key"] == "running" else f"  {DIM}{it['note']}{RESET}") if it["note"] else ""
     when = f"{DIM}{ago(it['when']):>7}{RESET}" if it["when"] else " " * 7
     line = f"{head}{title}  {when}  {who}{base}{final}{note}"
