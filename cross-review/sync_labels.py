@@ -19,6 +19,11 @@ LABELS = {
     "needs-you": ("workflow:needs-you", "FBCA04"),
     "followup-active": ("workflow:followup-active", "5319E7"),
 }
+METADATA_LABEL_COLORS = {
+    "provider:claude": "1D76DB",
+    "provider:codex": "2DA44E",
+    "provider:deepseek": "D4A72C",
+}
 REVIEW_STATES = {"review-pending", "changes-requested", "reviewed", "approved", "needs-you"}
 
 
@@ -58,6 +63,26 @@ def sync_labels(repo: str, pr: int, state: str) -> None:
     )
     values = json.loads(current.stdout)
     existing = {item.get("name") for item in values.get("labels", []) if isinstance(item, dict)}
+    metadata = subprocess.run(
+        ["gh", "pr", "view", str(pr), "-R", repo, "--json", "baseRefName,labels"],
+        capture_output=True, text=True, timeout=15, check=True,
+    )
+    metadata_values = json.loads(metadata.stdout)
+    base_branch = metadata_values.get("baseRefName") or "main"
+    provider = next((name.split(":", 1)[1] for name in existing if name.startswith("author:")), "")
+    metadata_labels = [f"base:{base_branch}"]
+    if provider in {"claude", "codex", "deepseek"}:
+        metadata_labels.append(f"provider:{provider}")
+    for metadata_label in metadata_labels:
+        color = METADATA_LABEL_COLORS.get(metadata_label, "8E44AD")
+        subprocess.run(
+            ["gh", "label", "create", metadata_label, "-R", repo, "--color", color,
+             "--description", "PR target branch" if metadata_label.startswith("base:") else "LLM provider that created the PR", "--force"],
+            capture_output=True, text=True, timeout=15, check=True,
+        )
+        if metadata_label not in existing:
+            command = ["gh", "pr", "edit", str(pr), "-R", repo, "--add-label", metadata_label]
+            subprocess.run(command, capture_output=True, text=True, timeout=15, check=True)
     command = ["gh", "pr", "edit", str(pr), "-R", repo]
     if state in REVIEW_STATES:
         for key in REVIEW_STATES:
