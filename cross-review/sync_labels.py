@@ -112,9 +112,9 @@ def main() -> int:
     cache_kind = "followup" if state == "followup-active" else "review"
     cache = Path(args.state_dir) / f"{args.repo_name}-{args.pr}.workflow-{cache_kind}-label"
     cache_value = f"{args.head} {state}"
-    if cache.is_file() and cache.read_text(encoding="utf-8").strip() == cache_value:
-        print(state)
-        return 0
+    # Do not short-circuit on the review cache: workflow labels can be removed
+    # manually, and metadata labels may have been introduced after this head
+    # was first reviewed. sync_labels() verifies and repairs them idempotently.
     sync_labels(args.repo, args.pr, state)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(cache_value + "\n", encoding="utf-8")
