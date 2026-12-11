@@ -547,6 +547,9 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
   # Export identity env vars (before `clear`, so the long export line doesn't stay on screen)
   identity_export="$(build_identity_export "$launch_session" "$role" "$target" "$pane_id" "$name" "$cli")"
   tmux send-keys -t "$pane_id" "$identity_export" C-m
+  # Route direct `gh pr create` calls through the provider/base-label helper.
+  # The helper calls the real gh binary, so this function does not recurse.
+  tmux send-keys -t "$pane_id" 'gh() { if [[ "$1" == "pr" && "$2" == "create" ]]; then "$AGENT_WORKFLOW_HOME/bin/agent-pr-create" "${@:3}"; else command gh "$@"; fi; }; export -f gh' C-m
 
   # ── Resolve the AI CLI (agents.yaml `cli:`) ────────────────
   # cross-review（$CROSS_REVIEW_HOME/PROTOCOL.md。場所は pane に export 済み）は CROSS_REVIEW_AGENT で
