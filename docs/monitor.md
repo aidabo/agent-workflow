@@ -38,7 +38,7 @@ monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して
 再起動しても維持される。merge操作自体は行わない。
 割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。
 
-monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。
+monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。確認済み要件に紐づくdraft planの草案作成・指摘対応は、実装taskと別の計画taskとして空きagentへ自動割当する。
 
 cross-reviewは進行中agent paneを使用せず、review専用worktree上のsubagent/background processで実行する。review結果はinboxへ保存し、作業paneがbusyの間は通知も保留する。reviewのためにagentの`current_task_id`を切り替えない。
 

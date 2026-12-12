@@ -14,6 +14,11 @@ notificationをagent paneの入力枠へ届け、taskの目的・完了条件・
 monitorは同じ内容を一覧で確認するための画面であり、monitorだけを見ても「誰が、どこで、何を
 入力し、何が終われば次へ進むか」が分かる必要がある。
 
+確認済み要件のdraft planでtask草案が無い場合、またはplan reviewが`changes_requested`の場合、
+orchestratorは計画・レビュー専用のtaskを一意に作り、同じworkspaceにいる空きagentへ割り当てる。
+agentはplanとtask草案をまとめてreviewする。`needs_human`は自動割当せず、人の判断を待つ。
+実装taskはplan承認前に割り当てない。同じreview版への重複割当はしない。
+
 基本的な表示例は次の通りである。
 
 | workflow状態 | agent pane / monitorに表示する利用者向け指示 |

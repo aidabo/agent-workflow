@@ -631,6 +631,19 @@ def main() -> int:
                         subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
                     except (OSError, subprocess.TimeoutExpired):
                         pass
+                    # Planning/review work is a separate task. Only a unique idle pane
+                    # in this workspace may receive it; implementation tasks keep
+                    # their existing plan-approval gate.
+                    eligible = [agent for agent in assignment_agents
+                                if idle_delivery_target(panes.get(agent, []), workflow_workspace, workflow_workspace)]
+                    if eligible and auto_notify_assignments:
+                        command = workflow_status_command(workflow_workspace, workflow_state_root, "assign-plan-work")
+                        for agent in eligible:
+                            command.extend(("--agent", agent))
+                        try:
+                            subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
                 if auto_notify_assignments:
                     try:
                         deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents, panes)

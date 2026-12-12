@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import io
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -464,6 +465,84 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             write_assignment_notification(root, agent, task)
             assigned.append({"task_id": task["task_id"], "agent": agent})
     print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def command_assign_plan_work(args: argparse.Namespace) -> int:
+    """Assign one draft-plan preparation/review task without approving implementation."""
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    agents = [safe_id(agent, "agent") for agent in args.agent]
+    with assignment_lock(root):
+        for plan_file in sorted((root / "plans").glob("*.json")):
+            plan = read_object(plan_file, "plan")
+            if plan.get("status") != "draft":
+                continue
+            requirement_id = plan.get("requirement_id")
+            if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
+                continue
+            requirement = read_json(requirement_path(root, requirement_id))
+            if (not isinstance(requirement, dict) or requirement.get("status") != "clarified"
+                    or requirement.get("confirmation_status") == "pending"
+                    or requirement.get("open_questions")):
+                continue
+            review = plan.get("ai_review")
+            review_status = review.get("status") if isinstance(review, dict) else None
+            if review_status == "changes_requested":
+                kind = "review"
+                next_action = "既存plan・task草案・AI review findingsを確認し、指摘を解消してplanとtask草案をまとめて再レビューする。plan承認・実装task割当は行わない"
+            elif not plan.get("task_ids") and review_status in {None, "not_started"}:
+                kind = "draft"
+                next_action = "確認済み要件と既存planを読み、task草案を作り、planとtask草案をまとめてreviewへ出す。人のplan承認・実装task割当は行わない"
+            else:
+                continue
+            plan_id = safe_id(plan.get("plan_id"), "plan_id")
+            active_plan_work = any(
+                isinstance(value, dict) and value.get("plan_work") is True
+                and value.get("plan_id") == plan_id
+                and (value.get("agent") or value.get("state") != "idle")
+                and value.get("state") != "done" and value.get("task_status") != "done"
+                for value in (read_json(path) for path in (root / "tasks").glob("plan-work-*.json"))
+            )
+            if active_plan_work:
+                continue
+            revision = (review.get("updated_at") if isinstance(review, dict) else None) or plan.get("updated_at") or "initial"
+            digest = hashlib.sha256(str(revision).encode()).hexdigest()[:8]
+            task_id = safe_id(f"plan-work-{kind}-{plan_id}-{digest}", "task_id")
+            task_path = path_for(root, "tasks", task_id)
+            existing = read_json(task_path)
+            if existing and not (isinstance(existing, dict) and existing.get("plan_work") is True
+                                 and not existing.get("agent") and existing.get("state") == "idle"):
+                continue
+            free = []
+            for agent in agents:
+                index = read_json(path_for(root, "agents", agent))
+                if not isinstance(index, dict) or not active_ids(index):
+                    free.append(agent)
+            if not free:
+                break
+            task = {
+                "task_id": task_id, "plan_id": plan_id, "agent": None,
+                "summary": f"plan {plan_id} の{kind}作業", "goal": "人が判断できる計画とreview結果を整える",
+                "next_action": next_action, "repo_dir": str(workspace),
+                "purpose_key": plan.get("requirement_id") or plan_id,
+                "acceptance_criteria": ["指摘と対応を記録する", "人の承認境界を維持する"],
+                "phase": "docs", "state": "idle", "task_status": "ready",
+                "plan_work": True,
+                "pipeline_managed": False, "created_at": now(), "updated_at": now(),
+            }
+            if not existing:
+                write_assignment_record(task_path, task)
+            selected = free[0]
+            break
+        else:
+            print(json.dumps({"assigned": []}, ensure_ascii=False))
+            return 0
+    if not free:
+        print(json.dumps({"assigned": []}, ensure_ascii=False))
+        return 0
+    command_assign(argparse.Namespace(workspace=str(workspace), state_root=args.state_root,
+                                      task_id=task_id, agent=selected))
     return 0
 
 
@@ -1294,6 +1373,8 @@ def command_assign(args: argparse.Namespace) -> int:
         agent_record = read_json(agent_path)
         if not isinstance(agent_record, dict):
             agent_record = {}
+        if task.get("plan_work") is True and active_ids(agent_record):
+            raise ValueError(f"agent {agent} is no longer free for plan work")
         task["agent"] = agent
         task["phase"] = "assigned"
         task["state"] = "busy"
@@ -2180,6 +2261,10 @@ def main(argv: list[str] | None = None) -> int:
     assign_ready.add_argument("--state-root")
     assign_ready.add_argument("--plan-id")
     assign_ready.add_argument("--agent", action="append", required=True)
+    assign_plan_work = sub.add_parser("assign-plan-work")
+    assign_plan_work.add_argument("--workspace", default=".")
+    assign_plan_work.add_argument("--state-root")
+    assign_plan_work.add_argument("--agent", action="append", required=True)
     advance = sub.add_parser("advance")
     advance.add_argument("--workspace", default=".")
     advance.add_argument("--state-root")
@@ -2257,6 +2342,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_task_list(args)
         if args.command == "assign-ready":
             return command_assign_ready(args)
+        if args.command == "assign-plan-work":
+            return command_assign_plan_work(args)
         if args.command == "advance":
             return command_advance(args)
         if args.command == "worker-poll":
