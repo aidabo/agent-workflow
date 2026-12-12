@@ -69,7 +69,7 @@ class MonitorDataTests(unittest.TestCase):
             }))
             lines = format_orchestrator_lines(root)
             self.assertTrue(any("次=approve→内容確認" in line for line in lines))
-            self.assertTrue(any("コマンド: @orch plan approve plan" in line for line in lines))
+            self.assertTrue(any(line == "  コマンド: @orch plan approve plan" for line in lines))
 
             (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
             lines = format_orchestrator_lines(root)

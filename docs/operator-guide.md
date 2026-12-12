@@ -107,7 +107,7 @@ workflowを変更する操作は明示的に実行します。
 ### 次のステップを確認する
 
 monitorの目的は状態の一覧だけではなく、利用者が次に取る操作を迷わないようにすることである。
-各workflowの停止箇所には、`次の操作:`、停止理由、対象のplan/task、入力先を表示する。
+各workflowの停止箇所には、`次=`、停止理由、対象のplan/task、入力先を表示する。
 
 利用者が入力する操作は、monitorの表示をコピーしてprovider paneまたは利用者のworkflow入口へ
 入力する。agentへ作業を渡す段階では、controllerがassignment notificationを正しいidle agent

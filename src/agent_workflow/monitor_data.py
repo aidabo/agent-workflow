@@ -219,7 +219,11 @@ def plan_action_label(action: str | None) -> str:
 
 def plan_action_command(action: str | None) -> str | None:
     """Return the full copyable command when a plan action has one."""
-    return action if isinstance(action, str) and action.startswith("@orch ") else None
+    if not isinstance(action, str) or not action.startswith("@orch "):
+        return None
+    # plan_user_action adds a human-facing note to the approve action; keep
+    # that note in the label but never put it in the executable command.
+    return action.split("（", 1)[0].rstrip()
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
