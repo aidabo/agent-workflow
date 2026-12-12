@@ -351,7 +351,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("PR #120", rendered)
         self.assertIn("計画・設計レビュー（要件 / plan / review / 次の操作）", rendered)
         self.assertIn("実装・割り当て（task / agent / state / 内容 / 次）", rendered)
-        self.assertNotIn("エージェント", rendered)
+
+    def test_frame_keeps_pane_attention_state_inside_implementation_section(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=["  pane4  claude  確認待ち"]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 24))):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertIn("実装・割り当て（task / agent / state / 内容 / 次）", rendered)
+        self.assertIn("pane4  claude  確認待ち", rendered)
 
 
 if __name__ == "__main__":

@@ -51,8 +51,8 @@ task欄はpane高さから表示行数を計算し、最大8件まで表示す�
 「割当・進行中」表示で、未割当pipeline taskを除外し、完了taskをactive taskの後に表示する。
 `a`で「全task」表示へ切り替えると、未割当・pending・active・完了・errorを含めて同じtask欄を
 閲覧できる。`j`/`k`または上下矢印で1行ずつスクロールし、`g`/`G`で先頭・末尾へ移動する。
-表示位置は`表示 N-M / 全件数 task`として示す。review欄とagent欄は押し出さず、低いpaneではtask欄の
-表示行数を減らす。
+表示位置は`表示 N-M / 全件数 task`として示す。pane状態行は`実装・割り当て`内に残し、低いpaneでは
+task詳細を先に減らす。
 
 monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`または上下矢印は上下移動、`g/G`は端へ移動、
 `r`は更新、`q`は終了、`tmux:prefix+L`は前のtmux sessionへ戻る操作である。標準tmuxではprefixが
@@ -68,15 +68,15 @@ boardは上から`PR・コードレビュー`、`計画・設計レビュー（�
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
 場合は既存sessionのreview-live高さも設定値へ再調整する。
-短いboardではcross-reviewのPR一覧を最低2行確保し、task詳細を先に省略する。
+短いboardではcross-reviewのPR一覧を最低3行（summary、Open、PR）確保し、task詳細を先に省略する。
 100列未満は短い従来形式へ切り替える。monitorのboardとreview-liveは異常終了時に
 終了コードが0以外なら3秒後から段階的に再起動する（最大30秒間隔）。
 `q`やCtrl-Cによる正常終了（終了コード0）は再起動しない。再起動ループを止める場合は
 `tmux kill-session -t agent-workflow-monitor` を使う。
 
-agent行には、同じagentのpaneが1つで、`state/agents/<agent>.json`の`current_task_id`が
-指す未完了・staleでないtaskがある場合に、そのtaskの`goal`または`next_action`を短く表示する。
-複数paneやcurrent taskが無い場合は誤表示を避けるため文脈を表示しない。
+pane状態行には、agent paneの`作業中`、`確認待ち`、`入力途中`、`待機`などの状態を表示する。
+taskのstateとは別に扱い、確認待ちのpaneを見落とさない。taskがある場合は同じ実装・割り当て欄で
+agent、task、state、内容、次の操作を確認できる。
 
 タスク欄の`現在の作業task未登録`は、paneの作業内容を推測していない状態を示す。
 手動作業の内容を表示するには、task stateを登録し、agent indexの`current_task_id`を更新する。

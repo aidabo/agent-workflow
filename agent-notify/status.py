@@ -455,7 +455,7 @@ class ReviewStatus:
             return [first, *self.lines[1:]]
 
 
-AGENT_ROWS = [0]
+AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
 FRAME_FIXED_ROWS = 6
@@ -495,7 +495,7 @@ def decode_monitor_key(keys: str) -> str | None:
 
 
 def review_lines_free() -> int:
-    """Reserve board sections (9 rows plus one safety row) before sizing PR review output."""
+    """Reserve compact board sections plus one safety row before sizing PR review output."""
     rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
@@ -503,8 +503,9 @@ def review_lines_free() -> int:
 def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
     global LAST_TASK_OFFSET
     records = task_records()
+    agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
-    max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - 1 - MIN_REVIEW_ROWS)
+    max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
     draft_plan_count = sum(1 for plan in state_records("plans") if plan.get("status") == "draft")
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     available_orchestrator_rows = max(0, max_orchestrator_rows - 2)
@@ -516,7 +517,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     remaining_orchestrator_rows = max(0, available_orchestrator_rows - rendered_plan_rows)
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned, max_plan_details=max_plan_details)
-    task_budget = terminal_rows - FRAME_FIXED_ROWS - len(orchestrator) - MIN_REVIEW_ROWS
+    task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))
     task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
@@ -524,12 +525,12 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
     tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
     review_lines = reviews.render()
-    review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(orchestrator) - len(tasks))
+    review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
     # The PR list is the monitor's primary status surface.  On a short pane,
     # drop task detail rows before allowing the cross-review list to vanish.
     if review_budget < MIN_REVIEW_ROWS and tasks:
         tasks = tasks[:max(0, len(tasks) - (MIN_REVIEW_ROWS - review_budget))]
-        review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(orchestrator) - len(tasks))
+        review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
     review_budget = max(MIN_REVIEW_ROWS, review_budget)
     review_lines = review_lines[:review_budget]
     plan_details = [
@@ -537,6 +538,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         if line.startswith("  計画 ") or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
+    AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(orchestrator)
     TASK_ROWS[0] = len(tasks)
     header = [f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []
@@ -556,6 +558,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         f"{BOLD}{CYAN}実装・割り当て（task / agent / state / 内容 / 次）{RESET}",
         orchestrator[1],
         *implementation_details,
+        *agents,
         *tasks,
     ])
 
