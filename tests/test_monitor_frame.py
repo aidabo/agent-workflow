@@ -158,7 +158,7 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("- tests pass", prompt)
         self.assertIn("agent-context.json", prompt)
         self.assertIn("編集しない", prompt)
-        self.assertIn("前セッションのtask内容", prompt)
+        self.assertIn("既存checkpointやtask履歴があれば前セッションの内容", prompt)
         self.assertIn("既存PR・review結果", prompt)
         self.assertIn("plan approve、task assign、merge", prompt)
         self.assertIn("needs_humanとして報告", prompt)
