@@ -74,6 +74,38 @@ class MonitorDataTests(unittest.TestCase):
             lines = format_orchestrator_lines(root)
             self.assertTrue(any("@orch assign task <agent>" in line for line in lines))
 
+    def test_plan_action_does_not_assign_blocked_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
+            (root / "tasks/done.json").write_text(json.dumps({
+                "task_id": "done", "plan_id": "plan", "agent": "codex", "state": "busy", "task_status": "in_progress",
+            }))
+            (root / "tasks/waiting.json").write_text(json.dumps({
+                "task_id": "waiting", "plan_id": "plan", "state": "idle", "task_status": "ready",
+                "pipeline_managed": True, "depends_on": ["done"],
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertFalse(any("@orch assign" in line for line in lines))
+            self.assertTrue(any("依存待ち" in line for line in lines))
+
+    def test_plan_action_keeps_long_command_ids_copyable(self):
+        long_plan = "plan-" + "p" * 50
+        long_task = "task-" + "t" * 50
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / f"plans/{long_plan}.json").write_text(json.dumps({"plan_id": long_plan, "status": "approved"}))
+            (root / f"tasks/{long_task}.json").write_text(json.dumps({
+                "task_id": long_task, "plan_id": long_plan, "state": "idle", "task_status": "ready",
+                "pipeline_managed": True,
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any(f"@orch assign {long_task} <agent>" in line for line in lines))
+
     def test_assigned_task_section_can_exclude_unassigned_rows(self):
         records = [{
             "task_id": "task", "agent": None, "phase": "docs", "state": "idle",
