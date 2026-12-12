@@ -163,6 +163,32 @@ def is_pipeline_unassigned(record: dict) -> bool:
     )
 
 
+def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
+    """Return the next human-visible action for a pipeline plan."""
+    plan_id = short_text(plan.get("plan_id", "?"), 36)
+    status = plan.get("status")
+    review = plan.get("ai_review")
+    review_status = review.get("status") if isinstance(review, dict) else None
+    plan_tasks = [task for task in tasks if task.get("plan_id") == plan.get("plan_id")]
+    ready_tasks = [
+        task for task in plan_tasks
+        if is_pipeline_unassigned(task)
+        and task.get("state") in {None, "idle"}
+        and task.get("task_status") in {None, "planned", "ready"}
+    ]
+
+    if status == "draft":
+        if review_status in {"changes_requested", "needs_human"}:
+            return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
+        if review_status == "pending":
+            return f"plan review待ち（plan={plan_id}）"
+        return f"内容確認後 @orch plan approve {plan_id}"
+    if status == "approved" and ready_tasks:
+        task_id = short_text(ready_tasks[0].get("task_id", "?"), 32)
+        return f"@orch assign {task_id} <agent>"
+    return None
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4) -> list[str]:
     base = root or state_root()
@@ -194,16 +220,23 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
             width,
         )
     draft_plans = [plan for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", ""))) if plan.get("status") == "draft"]
-    for plan in draft_plans[:max_plan_details]:
+    visible_plans = [
+        plan for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", "")))
+        if plan.get("status") in {"draft", "approved"}
+        and plan_user_action(plan, records)
+    ]
+    for plan in visible_plans[:max_plan_details]:
         review = plan.get("ai_review")
         review_status = review.get("status", "not_started") if isinstance(review, dict) else "not_started"
         task_count = len(plan.get("task_ids", [])) if isinstance(plan.get("task_ids"), list) else 0
+        action = plan_user_action(plan, records)
         lines.append(truncate_display(
-            f"  計画 {short_text(plan.get('plan_id', '?'), 38)} [draft] review={short_text(review_status, 20)} task={task_count}",
+            f"  計画 {short_text(plan.get('plan_id', '?'), 38)} [{short_text(plan.get('status', '?'), 12)}] "
+            f"review={short_text(review_status, 20)} task={task_count} 次の操作: {action}",
             width,
         ))
-    if len(draft_plans) > max_plan_details:
-        lines.append(truncate_display(f"  … 他 {len(draft_plans) - max_plan_details} 計画", width))
+    if len(visible_plans) > max_plan_details:
+        lines.append(truncate_display(f"  … 他 {len(visible_plans) - max_plan_details} 計画", width))
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)
         summary = task_summary(task, 38)

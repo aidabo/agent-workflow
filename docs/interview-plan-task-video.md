@@ -2,6 +2,33 @@
 
 利用者は内部IDやqueue形式を入力しない。開始commandは`@orch interview`だけである。
 
+## 利用者に見える次のステップ
+
+workflowは前の段階が完了しても、次の段階へ進める条件と操作を利用者に示さなければならない。
+monitorに状態だけを表示して「waiting」や「draft」で止めてはならない。停止理由と、利用者が
+次に行う操作を日本語で表示する。
+
+agent paneには、現在の段階と次のステップを必ず出力する。利用者が入力する必要がある場合は、
+入力する文またはコマンドをそのpaneの案内に含める。taskをagentへ割り当てた場合は、assignment
+notificationをagent paneの入力枠へ届け、taskの目的・完了条件・`next_action`を送信する。
+monitorは同じ内容を一覧で確認するための画面であり、monitorだけを見ても「誰が、どこで、何を
+入力し、何が終われば次へ進むか」が分かる必要がある。
+
+基本的な表示例は次の通りである。
+
+| workflow状態 | agent pane / monitorに表示する利用者向け指示 |
+| --- | --- |
+| interview完了・summary確認待ち | 「仕様summaryを確認し、修正点がなければ確認してください」 |
+| plan draft・review指摘あり | 「planの指摘を確認・修正し、再レビューを依頼してください」 |
+| plan draft・承認待ち | 「planを確認し、`@orch plan approve <plan-id>`を実行してください」 |
+| task生成済み・assign待ち | 「taskを確認し、`@orch assign <task-id> <agent>`を実行してください」 |
+| assign済み・worker待ち | 「agent paneにtask指示を送信済み。workerの開始を待っています」 |
+| worker完了・review待ち | 「成果物とテストを確認し、reviewまたは次の承認を行ってください」 |
+
+`@orch`のmutationをagentが勝手に実行してはいけない承認境界では、paneに「人の操作待ち」と
+明記する。逆に、承認後にcontrollerがassignment notificationを生成した場合は、通知を作るだけで
+止めず、対象workspaceの正しいidle agent paneへ入力して送信し、送信結果をstateへ記録する。
+
 ```mermaid
 flowchart LR
   U[人: 要望を自然文で入力] --> I[@orch interview]
