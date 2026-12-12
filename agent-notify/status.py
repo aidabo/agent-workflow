@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -503,24 +503,37 @@ def review_lines_free() -> int:
     return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
 
+def visual_rows(lines: list[str], width: int) -> int:
+    """Count terminal rows after wide lines wrap on the board."""
+    width = max(1, width)
+    return sum(max(1, math.ceil(display_width(ANSI.sub("", line)) / width)) for line in lines)
+
+
 def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
     global LAST_TASK_OFFSET
     records = task_records()
     agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
+    terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
     max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
-    draft_plan_count = sum(1 for plan in state_records("plans") if plan.get("status") == "draft")
+    plan_records = state_records("plans")
+    visible_plan_count = sum(
+        1 for plan in plan_records
+        if plan.get("status") in {"draft", "approved"}
+        and plan_user_action(plan, records)
+    )
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     available_orchestrator_rows = max(0, max_orchestrator_rows - 2)
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
     max_plan_details = min(4, plan_budget)
-    if draft_plan_count > max_plan_details and max_plan_details == plan_budget:
+    if visible_plan_count > max_plan_details and max_plan_details == plan_budget:
         max_plan_details = max(0, max_plan_details - 1)
-    rendered_plan_rows = min(draft_plan_count, max_plan_details) + (1 if draft_plan_count > max_plan_details else 0)
+    rendered_plan_rows = min(visible_plan_count, max_plan_details) + (1 if visible_plan_count > max_plan_details else 0)
     remaining_orchestrator_rows = max(0, available_orchestrator_rows - rendered_plan_rows)
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned, max_plan_details=max_plan_details)
-    task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - MIN_REVIEW_ROWS
+    orchestrator_rows = visual_rows(orchestrator, terminal_columns)
+    task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))
     task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
@@ -528,12 +541,12 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
     tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
     review_lines = reviews.render()
-    review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
+    review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
     # The PR list is the monitor's primary status surface.  On a short pane,
     # drop task detail rows before allowing the cross-review list to vanish.
     if review_budget < MIN_REVIEW_ROWS and tasks:
         tasks = tasks[:max(0, len(tasks) - (MIN_REVIEW_ROWS - review_budget))]
-        review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - len(orchestrator) - len(tasks))
+        review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
     review_budget = max(MIN_REVIEW_ROWS, review_budget)
     review_lines = review_lines[:review_budget]
     plan_details = [
@@ -542,7 +555,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     ]
     implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
     AGENT_ROWS[0] = len(agents)
-    ORCHESTRATOR_ROWS[0] = len(orchestrator)
+    ORCHESTRATOR_ROWS[0] = orchestrator_rows
     TASK_ROWS[0] = len(tasks)
     header = [f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []
     view_label = "全task" if task_view_all else "割当・進行中"

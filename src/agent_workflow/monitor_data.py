@@ -18,6 +18,11 @@ def short_text(value: object, limit: int = 64) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def copyable_id(value: object) -> str:
+    """Remove unsafe control/spacing characters without truncating a command ID."""
+    return short_text(value, 1_000_000)
+
+
 def display_width(text: str) -> int:
     return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
 
@@ -163,6 +168,38 @@ def is_pipeline_unassigned(record: dict) -> bool:
     )
 
 
+def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
+    """Return the next human-visible action for a pipeline plan."""
+    plan_id = copyable_id(plan.get("plan_id", "?"))
+    status = plan.get("status")
+    review = plan.get("ai_review")
+    review_status = review.get("status") if isinstance(review, dict) else None
+    plans = {value.get("plan_id"): value for value in tasks if isinstance(value.get("plan_id"), str)}
+    plans[plan.get("plan_id")] = plan
+    by_id = {value.get("task_id"): value for value in tasks if isinstance(value.get("task_id"), str)}
+    plan_tasks = [task for task in tasks if task.get("plan_id") == plan.get("plan_id")]
+    ready_tasks = [
+        task for task in plan_tasks
+        if is_pipeline_unassigned(task)
+        and task.get("state") in {None, "idle"}
+        and task.get("task_status") in {None, "planned", "ready"}
+        and unassigned_reason(task, by_id, plans, tasks) == "空きagent待ち"
+    ]
+
+    if status == "draft":
+        if review_status in {"changes_requested", "needs_human"}:
+            return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
+        if review_status == "pending":
+            return f"plan review待ち（plan={plan_id}）"
+        if not plan_tasks and not plan.get("task_ids"):
+            return f"taskを作成してから内容確認（plan={plan_id}）"
+        return f"@orch plan approve {plan_id}（内容確認後）"
+    if status == "approved" and ready_tasks:
+        task_id = copyable_id(ready_tasks[0].get("task_id", "?"))
+        return f"@orch assign {task_id} <agent>"
+    return None
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4) -> list[str]:
     base = root or state_root()
@@ -193,17 +230,24 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
             f"先頭={task_id}({reason})",
             width,
         )
-    draft_plans = [plan for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", ""))) if plan.get("status") == "draft"]
-    for plan in draft_plans[:max_plan_details]:
+    visible_plans = [
+        plan for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", "")))
+        if plan.get("status") in {"draft", "approved"}
+        and plan_user_action(plan, records)
+    ]
+    for plan in visible_plans[:max_plan_details]:
         review = plan.get("ai_review")
         review_status = review.get("status", "not_started") if isinstance(review, dict) else "not_started"
         task_count = len(plan.get("task_ids", [])) if isinstance(plan.get("task_ids"), list) else 0
-        lines.append(truncate_display(
-            f"  計画 {short_text(plan.get('plan_id', '?'), 38)} [draft] review={short_text(review_status, 20)} task={task_count}",
-            width,
-        ))
-    if len(draft_plans) > max_plan_details:
-        lines.append(truncate_display(f"  … 他 {len(draft_plans) - max_plan_details} 計画", width))
+        action = plan_user_action(plan, records)
+        line = (
+            f"  計画 {short_text(plan.get('plan_id', '?'), 38)} [{short_text(plan.get('status', '?'), 12)}] "
+            f"review={short_text(review_status, 20)} task={task_count} 次の操作: {action}"
+        )
+        # Keep copyable @orch commands intact even when the surrounding display is narrow.
+        lines.append(line if action.startswith("@orch ") else truncate_display(line, width))
+    if len(visible_plans) > max_plan_details:
+        lines.append(truncate_display(f"  … 他 {len(visible_plans) - max_plan_details} 計画", width))
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)
         summary = task_summary(task, 38)

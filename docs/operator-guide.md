@@ -104,6 +104,25 @@ workflowを変更する操作は明示的に実行します。
 
 ## monitorの見方
 
+### 次のステップを確認する
+
+monitorの目的は状態の一覧だけではなく、利用者が次に取る操作を迷わないようにすることである。
+各workflowの停止箇所には、`次の操作:`、停止理由、対象のplan/task、入力先を表示する。
+
+利用者が入力する操作は、monitorの表示をコピーしてprovider paneまたは利用者のworkflow入口へ
+入力する。agentへ作業を渡す段階では、controllerがassignment notificationを正しいidle agent
+paneへ送信し、agent paneに次の内容を表示する。
+
+- taskの目的とsummary
+- acceptance criteria
+- `next_action`
+- 対象repository、worktree、branch
+- 作業開始後に更新すべきstatus
+
+したがって、`task=ready`、`plan=draft`、`waiting_user`だけを表示して終了してはいけない。
+「人がplanを承認する」「agentをassignする」「agent paneに送信済み」「workerの完了を待つ」など、
+次に誰がどこで何をするかを表示する。入力が不要な待機状態では、待機理由と再開条件を表示する。
+
 - `a`: 未割当・待機taskを含める／含めないを切り替え（完了taskは常に表示）
 - `j/k` または ↑/↓: task一覧を上下にスクロール
 - `g/G`: task一覧の先頭／末尾

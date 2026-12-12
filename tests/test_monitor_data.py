@@ -53,8 +53,68 @@ class MonitorDataTests(unittest.TestCase):
             }))
             lines = format_orchestrator_lines(root)
             self.assertTrue(any("計画 draft" in line and "review=changes_requested" in line for line in lines))
+            self.assertTrue(any("指摘を確認・修正し再レビュー" in line for line in lines))
             self.assertTrue(any("plan-wait" in line and "plan=draft" in line for line in lines))
             self.assertTrue(any("revision-wait" in line and "revision-review=pending" in line for line in lines))
+
+    def test_orchestrator_lines_show_approve_and_assign_actions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "draft"}))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "state": "idle", "task_status": "ready",
+                "pipeline_managed": True, "agent": None,
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("@orch plan approve plan" in line for line in lines))
+
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("@orch assign task <agent>" in line for line in lines))
+
+    def test_plan_action_does_not_assign_blocked_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
+            (root / "tasks/done.json").write_text(json.dumps({
+                "task_id": "done", "plan_id": "plan", "agent": "codex", "state": "busy", "task_status": "in_progress",
+            }))
+            (root / "tasks/waiting.json").write_text(json.dumps({
+                "task_id": "waiting", "plan_id": "plan", "state": "idle", "task_status": "ready",
+                "pipeline_managed": True, "depends_on": ["done"],
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertFalse(any("@orch assign" in line for line in lines))
+            self.assertTrue(any("依存待ち" in line for line in lines))
+
+    def test_draft_plan_without_tasks_does_not_advertise_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/empty.json").write_text(json.dumps({"plan_id": "empty", "status": "draft", "task_ids": []}))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("taskを作成してから内容確認（plan=empty）" in line for line in lines))
+            self.assertFalse(any("@orch plan approve empty" in line for line in lines))
+
+    def test_plan_action_keeps_long_command_ids_copyable(self):
+        long_plan = "plan-" + "p" * 50
+        long_task = "task-" + "t" * 50
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / f"plans/{long_plan}.json").write_text(json.dumps({"plan_id": long_plan, "status": "approved"}))
+            (root / f"tasks/{long_task}.json").write_text(json.dumps({
+                "task_id": long_task, "plan_id": long_plan, "state": "idle", "task_status": "ready",
+                "pipeline_managed": True,
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any(f"@orch assign {long_task} <agent>" in line for line in lines))
 
     def test_assigned_task_section_can_exclude_unassigned_rows(self):
         records = [{
