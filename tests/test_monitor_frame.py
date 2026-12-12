@@ -80,8 +80,8 @@ class MonitorFrameTests(unittest.TestCase):
              "review": {"status": "approved"}},
         )
         self.assertTrue(line.startswith(STATUS.CYAN))
-        self.assertIn(f"test={STATUS.GREEN}passed{STATUS.RESET}", line)
-        self.assertIn(f"review={STATUS.GREEN}approved{STATUS.RESET}", line)
+        self.assertIn(f"test={STATUS.DIM}passed{STATUS.RESET}", line)
+        self.assertIn(f"review={STATUS.DIM}approved{STATUS.RESET}", line)
         self.assertEqual(STATUS.ANSI.sub("", line),
                          "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved")
 
@@ -120,7 +120,7 @@ class MonitorFrameTests(unittest.TestCase):
         ]
         colored = STATUS.color_task_lines(lines, records)
         self.assertTrue(colored[0].startswith(STATUS.RED + STATUS.BOLD))
-        self.assertTrue(colored[1].startswith(STATUS.GREEN))
+        self.assertTrue(colored[1].startswith(STATUS.DIM))
 
     def test_idle_delivery_target_requires_one_matching_idle_pane(self):
         self.assertEqual(
@@ -363,6 +363,21 @@ class MonitorFrameTests(unittest.TestCase):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
         self.assertIn("実装・割り当て | task / agent / state / 次", rendered)
         self.assertIn("pane4  claude  確認待ち", rendered)
+
+    def test_provider_line_is_immediately_below_header(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=["  session  codex 作業中"]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 24))):
+            lines = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews())).splitlines()
+        self.assertIn("provider session  codex 作業中", lines[1])
+
+    def test_provider_line_is_width_bounded(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=["  " + "codex " * 30]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((40, 24))), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            lines = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews())).splitlines()
+        self.assertLessEqual(STATUS.display_width(lines[1]), 40)
 
     def test_frame_accounts_for_wrapped_plan_action_rows(self):
         with patch.object(STATUS, "task_records", return_value=[{
