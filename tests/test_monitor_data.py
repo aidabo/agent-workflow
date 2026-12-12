@@ -52,8 +52,8 @@ class MonitorDataTests(unittest.TestCase):
                 "revision_review": {"status": "pending"},
             }))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("計画 draft" in line and "review=changes_requested" in line for line in lines))
-            self.assertTrue(any("指摘を確認・修正し再レビュー" in line for line in lines))
+            self.assertTrue(any("draft" in line and "review=changes_requested" in line for line in lines))
+            self.assertTrue(any("次=指摘修正→再レビュー" in line for line in lines))
             self.assertTrue(any("plan-wait" in line and "plan=draft" in line for line in lines))
             self.assertTrue(any("revision-wait" in line and "revision-review=pending" in line for line in lines))
 
@@ -68,11 +68,13 @@ class MonitorDataTests(unittest.TestCase):
                 "pipeline_managed": True, "agent": None,
             }))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("@orch plan approve plan" in line for line in lines))
+            self.assertTrue(any("次=approve→内容確認" in line for line in lines))
+            self.assertTrue(any(line == "  コマンド: @orch plan approve plan" for line in lines))
 
             (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("@orch assign task <agent>" in line for line in lines))
+            self.assertTrue(any("次=assign" in line for line in lines))
+            self.assertTrue(any("コマンド: @orch assign task <agent>" in line for line in lines))
 
     def test_plan_action_does_not_assign_blocked_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -98,7 +100,7 @@ class MonitorDataTests(unittest.TestCase):
             (root / "tasks").mkdir(parents=True)
             (root / "plans/empty.json").write_text(json.dumps({"plan_id": "empty", "status": "draft", "task_ids": []}))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("taskを作成してから内容確認（plan=empty）" in line for line in lines))
+            self.assertTrue(any("次=task作成→内容確認" in line for line in lines))
             self.assertFalse(any("@orch plan approve empty" in line for line in lines))
 
     def test_plan_action_keeps_long_command_ids_copyable(self):
@@ -114,7 +116,7 @@ class MonitorDataTests(unittest.TestCase):
                 "pipeline_managed": True,
             }))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any(f"@orch assign {long_task} <agent>" in line for line in lines))
+            self.assertTrue(any(f"コマンド: @orch assign {long_task} <agent>" in line for line in lines))
 
     def test_assigned_task_section_can_exclude_unassigned_rows(self):
         records = [{

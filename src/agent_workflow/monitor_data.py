@@ -200,6 +200,32 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     return None
 
 
+def plan_action_label(action: str | None) -> str:
+    """Compress a plan action for the monitor table without changing its meaning."""
+    if not action:
+        return "-"
+    if action.startswith("@orch plan approve"):
+        return "approve→内容確認"
+    if action.startswith("@orch assign"):
+        return "assign"
+    if action.startswith("taskを作成"):
+        return "task作成→内容確認"
+    if "再レビュー" in action:
+        return "指摘修正→再レビュー"
+    if action.startswith("plan review待ち"):
+        return "review待ち"
+    return action
+
+
+def plan_action_command(action: str | None) -> str | None:
+    """Return the full copyable command when a plan action has one."""
+    if not isinstance(action, str) or not action.startswith("@orch "):
+        return None
+    # plan_user_action adds a human-facing note to the approve action; keep
+    # that note in the label but never put it in the executable command.
+    return action.split("（", 1)[0].rstrip()
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4) -> list[str]:
     base = root or state_root()
@@ -241,11 +267,15 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         task_count = len(plan.get("task_ids", [])) if isinstance(plan.get("task_ids"), list) else 0
         action = plan_user_action(plan, records)
         line = (
-            f"  計画 {short_text(plan.get('plan_id', '?'), 38)} [{short_text(plan.get('status', '?'), 12)}] "
-            f"review={short_text(review_status, 20)} task={task_count} 次の操作: {action}"
+            f"  計画 {short_text(plan.get('plan_id', '?'), 30):<30} "
+            f"{short_text(plan.get('status', '?'), 8):<8} "
+            f"review={short_text(review_status, 18):<18} task={task_count:>2} "
+            f"次={plan_action_label(action)}"
         )
-        # Keep copyable @orch commands intact even when the surrounding display is narrow.
-        lines.append(line if action.startswith("@orch ") else truncate_display(line, width))
+        lines.append(truncate_display(line, width))
+        command = plan_action_command(action)
+        if command:
+            lines.append(f"  コマンド: {command}")
     if len(visible_plans) > max_plan_details:
         lines.append(truncate_display(f"  … 他 {len(visible_plans) - max_plan_details} 計画", width))
     for task in unassigned[:max_unassigned]:
