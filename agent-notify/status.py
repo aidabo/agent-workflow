@@ -597,7 +597,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         "",
         f"{BOLD}{MAGENTA}計画・設計 | plan / review / 次{RESET}",
         *orchestrator[:1],
-        *([f"  計画task {short_text(notice, 90)}"] if notice else []),
+        *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
         f"{BOLD}{CYAN}実装・割り当て | task / agent / state / 次{RESET}",
         orchestrator[1],
@@ -629,6 +629,7 @@ def main() -> int:
         def worker() -> None:
             global PLAN_WORK_NOTICE
             try:
+                PLAN_WORK_NOTICE = ""
                 panes = agent_pane_states() if auto_notify_assignments else {}
                 assignment_agents = auto_agents
                 if auto_advance:
@@ -648,7 +649,9 @@ def main() -> int:
                             command.extend(("--agent", agent))
                         try:
                             result = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
-                            payload = json.loads(result.stdout) if result.returncode == 0 else {}
+                            if result.returncode != 0:
+                                raise ValueError("planning assignment command failed")
+                            payload = json.loads(result.stdout)
                             assigned = payload.get("assigned", []) if isinstance(payload, dict) else []
                             waiting = payload.get("waiting", []) if isinstance(payload, dict) else []
                             if assigned:

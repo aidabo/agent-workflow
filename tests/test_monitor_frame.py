@@ -101,6 +101,17 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("PR #134", lines)
         self.assertLessEqual(len(lines), 20)
 
+    def test_plan_work_notice_does_not_wrap_on_narrow_pane(self):
+        with patch.object(STATUS, "PLAN_WORK_NOTICE", "待機: " + "長い状態" * 30), \
+             patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.sys, "stdout", _TTY()), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((80, 20))):
+            lines = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["Open", "PR #134", "review"]))).splitlines()
+        notice = next(line for line in lines if line.startswith("  計画task"))
+        self.assertLessEqual(STATUS.display_width(notice), 80)
+        self.assertIn("PR #134", lines)
+
     def test_frame_keeps_compact_plan_and_command_rows_together(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \
