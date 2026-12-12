@@ -62,8 +62,8 @@ monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`また�
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。
 taskのstate、`test=`、`review=`は既存ANSI色で強調するが、色なしでも文字列だけで状態を判断できる。
-boardは上から`PR・コードレビュー`、`計画・設計レビュー（要件 / plan / review / 次の操作）`、
-`実装・割り当て（task / agent / state / 内容 / 次）`の順に表示する。独立した`エージェント`と
+boardは上から`PR・コードレビュー`、`計画・設計 | plan / review / 次`、
+`実装・割り当て | task / agent / state / 次`の順に表示する。独立した`エージェント`と
 `実装taskの進捗`の見出しは置かず、task行を`実装・割り当て`へまとめる。
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
