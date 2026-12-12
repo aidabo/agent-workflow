@@ -364,6 +364,19 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("実装・割り当て | task / agent / state / 次", rendered)
         self.assertIn("pane4  claude  確認待ち", rendered)
 
+    def test_frame_accounts_for_wrapped_plan_action_rows(self):
+        with patch.object(STATUS, "task_records", return_value=[{
+                 "task_id": "task", "plan_id": "plan-" + "p" * 50, "state": "idle",
+                 "task_status": "ready", "pipeline_managed": True,
+             }]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS, "state_records", return_value=[{
+                 "plan_id": "plan-" + "p" * 50, "status": "approved", "task_ids": ["task"]
+             }]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((60, 24))):
+            lines = STATUS.frame(_EmptyReviews()).splitlines()
+        self.assertLessEqual(len(lines), 24)
+
 
 if __name__ == "__main__":
     unittest.main()

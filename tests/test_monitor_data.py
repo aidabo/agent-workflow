@@ -98,7 +98,7 @@ class MonitorDataTests(unittest.TestCase):
             (root / "tasks").mkdir(parents=True)
             (root / "plans/empty.json").write_text(json.dumps({"plan_id": "empty", "status": "draft", "task_ids": []}))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("taskを作成してから内容確認" in line for line in lines))
+            self.assertTrue(any("taskを作成してから内容確認（plan=empty）" in line for line in lines))
             self.assertFalse(any("@orch plan approve empty" in line for line in lines))
 
     def test_plan_action_keeps_long_command_ids_copyable(self):

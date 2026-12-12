@@ -18,6 +18,11 @@ def short_text(value: object, limit: int = 64) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def copyable_id(value: object) -> str:
+    """Remove unsafe control/spacing characters without truncating a command ID."""
+    return short_text(value, 1_000_000)
+
+
 def display_width(text: str) -> int:
     return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
 
@@ -165,7 +170,7 @@ def is_pipeline_unassigned(record: dict) -> bool:
 
 def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     """Return the next human-visible action for a pipeline plan."""
-    plan_id = plan.get("plan_id", "?")
+    plan_id = copyable_id(plan.get("plan_id", "?"))
     status = plan.get("status")
     review = plan.get("ai_review")
     review_status = review.get("status") if isinstance(review, dict) else None
@@ -187,10 +192,10 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
         if review_status == "pending":
             return f"plan review待ち（plan={plan_id}）"
         if not plan_tasks and not plan.get("task_ids"):
-            return "taskを作成してから内容確認"
-        return f"内容確認後 @orch plan approve {plan_id}"
+            return f"taskを作成してから内容確認（plan={plan_id}）"
+        return f"@orch plan approve {plan_id}（内容確認後）"
     if status == "approved" and ready_tasks:
-        task_id = ready_tasks[0].get("task_id", "?")
+        task_id = copyable_id(ready_tasks[0].get("task_id", "?"))
         return f"@orch assign {task_id} <agent>"
     return None
 
