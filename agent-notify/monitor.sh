@@ -29,31 +29,47 @@ workflow_workspace="${AGENT_WORKFLOW_WORKSPACE:-${AGENTS_PROJECT_ROOT:-$(pwd)}}"
 if [[ -z "${AGENT_WORKFLOW_WORKSPACE:-}" && -z "${AGENTS_PROJECT_ROOT:-}" ]]; then
   search_dir="$workflow_workspace"
   while [[ "$search_dir" != "/" ]]; do
-    if [[ -f "$search_dir/agents.yaml" ]]; then
+    if [[ -f "$search_dir/agents.yaml" && "$search_dir" != "$script_dir" ]]; then
       workflow_workspace="$search_dir"
       break
     fi
     search_dir="$(dirname "$search_dir")"
   done
+  if [[ ! -f "$workflow_workspace/agents.yaml" ]]; then
+    workflow_workspace="$(cd "$script_dir/../.." && pwd)"
+  fi
 fi
 workflow_state_root="${AGENT_WORKFLOW_STATE_ROOT:-}"
+if [[ -z "$workflow_state_root" ]]; then
+  workflow_state_root="$workflow_workspace/.agent-workflow/state"
+fi
 workflow_auto_advance="${AGENT_WORKFLOW_AUTO_ADVANCE:-1}"
 if [[ -v AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS ]]; then
   workflow_auto_assign_agents="$AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"
+elif [[ -f "$workflow_state_root/auto-assign.disabled" ]]; then
+  workflow_auto_assign_agents=""
 else
-  agents_config="$workflow_workspace/agents.yaml"
+  agents_config="${AGENTS_YAML:-$workflow_workspace/agents.yaml}"
   [[ -f "$agents_config" ]] || agents_config="$script_dir/agents.yaml"
-  workflow_auto_assign_agents="$(awk -F: '
-    /^[[:space:]]*cli:[[:space:]]*/ {
-      value=$2
-      sub(/[[:space:]]+#.*/, "", value)
-      gsub(/[[:space:]]/, "", value)
-      if (value ~ /^(claude|codex|deepseek)$/ && !seen[value]++) {
-        printf "%s%s", separator, value
-        separator = ","
-      }
-    }
-  ' "$agents_config" 2>/dev/null || true)"
+  workflow_auto_assign_agents="$(python3 - "$agents_config" <<'PY'
+import re
+import sys
+
+seen = []
+try:
+    lines = open(sys.argv[1], encoding="utf-8")
+except OSError:
+    lines = []
+for raw in lines:
+    match = re.match(r"^\s*cli:\s*(.*?)\s*$", raw)
+    if not match:
+        continue
+    value = match.group(1).split(" #", 1)[0].strip().strip('"').strip("'")
+    if value in {"claude", "codex", "deepseek"} and value not in seen:
+        seen.append(value)
+print(",".join(seen))
+PY
+  )"
 fi
 workflow_auto_notify_assignments="${AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS:-1}"
 workflow_assignment_send_delay="${AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY:-0.3}"

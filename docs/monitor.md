@@ -34,7 +34,8 @@ monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`c
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定する。手動で
 monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して同じ一覧を使うため、MERGED検出後に
 人が「進んでください」と入力しなくても次taskへ継続する。`AGENT_WORKFLOW_AUTO_ADVANCE=0`または
-`start-agents.sh --no-assign`で明示的に無効化できる。merge操作自体は行わない。
+`start-agents.sh --no-assign`で明示的に無効化でき、この設定はstate rootのmarkerへ保存されるためmonitorを
+再起動しても維持される。merge操作自体は行わない。
 割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。
 
 monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。
