@@ -186,6 +186,8 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
             return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
         if review_status == "pending":
             return f"plan review待ち（plan={plan_id}）"
+        if not plan_tasks and not plan.get("task_ids"):
+            return "taskを作成してから内容確認"
         return f"内容確認後 @orch plan approve {plan_id}"
     if status == "approved" and ready_tasks:
         task_id = ready_tasks[0].get("task_id", "?")

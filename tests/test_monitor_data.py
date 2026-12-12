@@ -91,6 +91,16 @@ class MonitorDataTests(unittest.TestCase):
             self.assertFalse(any("@orch assign" in line for line in lines))
             self.assertTrue(any("依存待ち" in line for line in lines))
 
+    def test_draft_plan_without_tasks_does_not_advertise_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/empty.json").write_text(json.dumps({"plan_id": "empty", "status": "draft", "task_ids": []}))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("taskを作成してから内容確認" in line for line in lines))
+            self.assertFalse(any("@orch plan approve empty" in line for line in lines))
+
     def test_plan_action_keeps_long_command_ids_copyable(self):
         long_plan = "plan-" + "p" * 50
         long_task = "task-" + "t" * 50
