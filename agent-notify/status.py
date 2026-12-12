@@ -54,7 +54,7 @@ STATES = {
     "busy": ("作業中", CYAN),
     "attention": ("確認待ち", YELLOW + BOLD),
     "typing": ("入力途中", DIM),
-    "idle": ("待機", GREEN),
+    "idle": ("待機", DIM),
 }
 
 TASK_STATE_COLORS = {
@@ -63,12 +63,12 @@ TASK_STATE_COLORS = {
     "needs_human": YELLOW + BOLD,
     "blocked": RED + BOLD,
     "stale": RED + BOLD,
-    "done": GREEN,
-    "idle": GREEN,
+    "done": DIM,
+    "idle": DIM,
 }
-TASK_TEST_COLORS = {"passed": GREEN, "running": CYAN, "failed": RED + BOLD}
+TASK_TEST_COLORS = {"passed": DIM, "running": CYAN, "failed": RED + BOLD}
 TASK_REVIEW_COLORS = {
-    "approved": GREEN,
+    "approved": DIM,
     "pending": YELLOW,
     "changes_requested": RED + BOLD,
     "needs_you": YELLOW + BOLD,
@@ -558,6 +558,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     ORCHESTRATOR_ROWS[0] = orchestrator_rows
     TASK_ROWS[0] = len(tasks)
     header = [f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []
+    provider_lines = [f"{BOLD}{CYAN}provider{RESET} {line.lstrip()}" for line in agents]
     view_label = "全task" if task_view_all else "割当・進行中"
     header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}"
     columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
@@ -565,6 +566,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         header_line = truncate_ansi(header_line, columns)
     return "\n".join([
         header_line,
+        *provider_lines,
         *header,
         *review_lines,
         "",
@@ -574,7 +576,6 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         f"{BOLD}{CYAN}実装・割り当て | task / agent / state / 次{RESET}",
         orchestrator[1],
         *implementation_details,
-        *agents,
         *tasks,
     ])
 
