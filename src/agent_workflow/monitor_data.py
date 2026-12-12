@@ -247,8 +247,14 @@ def plan_guidance(action: str | None) -> str | None:
 
 def unassigned_next_step(reason: str) -> str:
     """Translate an assignment blocker into the action visible to the operator."""
+    if reason == "plan=missing":
+        return "planの作成/登録"
     if reason.startswith("plan="):
         return "planレビュー/承認後に割当"
+    if reason.startswith("revision-review=") and reason.endswith("-invalid"):
+        return "review記録を修復"
+    if reason.startswith("revision-review=") and reason.endswith("-unresolved"):
+        return "指摘を解消→再レビュー"
     if reason.startswith("revision-review="):
         return "revision再レビュー後に割当"
     if reason.startswith("依存待ち="):
@@ -321,7 +327,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         reason = short_text(full_reason, 42)
         line = (
             f"  未割当 {task_id} [{short_text(task.get('task_status', '?'), 12)}] "
-            f"待ち={reason} 次={unassigned_next_step(full_reason)}"
+            f"次={unassigned_next_step(full_reason)} 待ち={reason}"
         )
         if summary:
             line += f" 内容={summary}"

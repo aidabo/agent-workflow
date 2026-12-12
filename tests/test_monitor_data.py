@@ -96,6 +96,15 @@ class MonitorDataTests(unittest.TestCase):
             self.assertTrue(any("次=人:review停止理由を確認" in line for line in lines))
             self.assertTrue(any("案内: 人がreview結果とproviderエラー" in line for line in lines))
 
+    def test_unassigned_next_step_distinguishes_missing_and_invalid_gates(self):
+        from agent_workflow.monitor_data import unassigned_next_step
+        self.assertEqual(unassigned_next_step("plan=missing"), "planの作成/登録")
+        self.assertEqual(unassigned_next_step("plan=draft"), "planレビュー/承認後に割当")
+        self.assertEqual(unassigned_next_step("revision-review=changes_requested-unresolved"), "指摘を解消→再レビュー")
+        self.assertEqual(unassigned_next_step("revision-review=approved-invalid"), "review記録を修復")
+        self.assertEqual(unassigned_next_step("依存待ち=task-a"), "依存task完了待ち")
+        self.assertEqual(unassigned_next_step("空きagent待ち"), "空きagentへ割当")
+
     def test_plan_action_does_not_assign_blocked_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
