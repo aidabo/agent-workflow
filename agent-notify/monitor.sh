@@ -84,9 +84,10 @@ fi
 
 live_script="$script_dir/../cross-review/live.sh"
 supervisor="$script_dir/monitor-supervisor.sh"
+board_command="bash $(printf '%q' "$supervisor") python3 $(printf '%q' "$script_dir/status.py")"
 
 if ! tmux has-session -t "=$session" 2>/dev/null; then
-  board="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -n status -c "$workflow_workspace" "$workflow_env bash $(printf '%q' "$supervisor") python3 $(printf '%q' "$script_dir/status.py")")"
+  board="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -n status -c "$workflow_workspace" "$workflow_env $board_command")"
   tmux select-pane -t "$board" -T "board"
   if [[ -f "$live_script" ]]; then
     live="$(tmux split-window -v -l "${review_live_percent}%" -P -F '#{pane_id}' -t "$board" -c "$workflow_workspace" "bash $(printf '%q' "$supervisor") bash $(printf '%q' "$live_script")")"
@@ -97,8 +98,20 @@ if ! tmux has-session -t "=$session" 2>/dev/null; then
   tmux set-window-option -t "$session:status" pane-border-format ' #{pane_title} ' >/dev/null
   echo "[monitor] Created session '$session'."
 else
-  # Reconcile an existing session too: restarting monitor.sh otherwise only
-  # re-attaches and leaves the old review-live height unchanged.
+  # Reconcile an existing session too. Restarting the board pane applies changed
+  # auto-assign/advance settings without touching worker panes or live review.
+  tmux set-environment -t "$session" AGENT_WORKFLOW_WORKSPACE "$workflow_workspace"
+  tmux set-environment -t "$session" AGENT_WORKFLOW_STATE_ROOT "$workflow_state_root"
+  tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_ADVANCE "$workflow_auto_advance"
+  tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS "$workflow_auto_assign_agents"
+  tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS "$workflow_auto_notify_assignments"
+  tmux set-environment -t "$session" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY "$workflow_assignment_send_delay"
+  board="$(tmux list-panes -t "=$session:status" -F '#{pane_id}\t#{pane_title}' 2>/dev/null \
+    | awk -F '\t' '$2 == "board" { print $1; exit }')"
+  if [[ -n "$board" ]]; then
+    tmux respawn-pane -k -t "$board" -c "$workflow_workspace" "$workflow_env $board_command"
+    tmux select-pane -t "$board" -T "board"
+  fi
   live="$(tmux list-panes -t "=$session:status" -F '#{pane_id}\t#{pane_title}' 2>/dev/null \
     | awk -F '\t' '$2 == "review — live" { print $1; exit }')"
   if [[ -n "$live" ]]; then
