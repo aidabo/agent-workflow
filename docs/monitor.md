@@ -62,12 +62,15 @@ monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`また�
 `r`は更新、`q`は終了、`tmux:prefix+L`は前のtmux sessionへ戻る操作である。標準tmuxではprefixが
 `Ctrl-b`なので、`Ctrl-b`を押してから`Shift-l`を押す。prefixは環境により変更できる。
 
-計画欄は、計画ID、状態、review、task数、次の操作を短い列として表示する。例えば
-`計画 plan-x draft review=approved task= 2 次=approve→内容確認` のように表示する。次の操作は
-`approve→内容確認`、`指摘修正→再レビュー`、`assign`などの短いラベルにし、画面幅が狭くても
-判断できるようにする。実行可能な`@orch ...`は、計画行とは別の`コマンド:`行へ完全な形で表示し、
+計画欄は、計画ID、次の操作、状態、review、task数を短い列として表示する。例えば
+`計画 plan-x 次=人:内容確認→approve draft review=approved task= 2` のように表示する。次の操作を
+plan IDの直後に置き、担当が人かagentかを明記する。agentがtask草案やreview指摘へ対応する段階は
+`案内:`行でprovider paneへの依頼内容と、人が確認するタイミングを示す。実行可能な`@orch ...`は、計画行とは別の`コマンド:`行へ完全な形で表示し、
 省略されないコピー用の情報を確保する。これはmonitorから直接入力するのではなく、表示された
 指示をprovider paneまたは利用者のworkflow入口で実行する。
+
+未割当taskは状態、待機理由、次のステップを順に表示する。例えば `plan=draft` のtaskは
+`次=planレビュー/承認後に割当`と表示し、計画欄でagentか人の担当を確認できるようにする。
 
 幅100列以上のtask行は `agent  phase  task  state  内容  次=...` の空白区切り列で表示する。
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`

@@ -187,7 +187,9 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     ]
 
     if status == "draft":
-        if review_status in {"changes_requested", "needs_human"}:
+        if review_status == "needs_human":
+            return f"人がreview停止理由を確認（plan={plan_id}）"
+        if review_status == "changes_requested":
             return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
         if review_status == "pending":
             return f"plan review待ち（plan={plan_id}）"
@@ -205,15 +207,17 @@ def plan_action_label(action: str | None) -> str:
     if not action:
         return "-"
     if action.startswith("@orch plan approve"):
-        return "approve→内容確認"
+        return "人:内容確認→approve"
     if action.startswith("@orch assign"):
-        return "assign"
+        return "人:担当を選びassign"
     if action.startswith("taskを作成"):
-        return "task作成→内容確認"
+        return "agent:task草案→人確認"
+    if action.startswith("人がreview停止理由を確認"):
+        return "人:review停止理由を確認"
     if "再レビュー" in action:
-        return "指摘修正→再レビュー"
+        return "agent:指摘修正→再レビュー"
     if action.startswith("plan review待ち"):
-        return "review待ち"
+        return "agent:review結果待ち"
     return action
 
 
@@ -226,8 +230,43 @@ def plan_action_command(action: str | None) -> str | None:
     return action.split("（", 1)[0].rstrip()
 
 
+def plan_guidance(action: str | None) -> str | None:
+    """Tell the operator where to ask the agent when no @orch command applies."""
+    if not action:
+        return None
+    if action.startswith("taskを作成"):
+        return "  案内: provider paneでagentへ、このplanのtask草案作成を依頼。草案後に人が内容確認"
+    if action.startswith("人がreview停止理由を確認"):
+        return "  案内: 人がreview結果とproviderエラーを確認し、解消方法を判断"
+    if "再レビュー" in action:
+        return "  案内: provider paneでagentへ、指摘確認・plan修正・再レビューを依頼。人は結果を確認"
+    if action.startswith("plan review待ち"):
+        return "  案内: agentのreview結果待ち。結果が出たら内容を確認"
+    return None
+
+
+def unassigned_next_step(reason: str) -> str:
+    """Translate an assignment blocker into the action visible to the operator."""
+    if reason == "plan=missing":
+        return "planの作成/登録"
+    if reason.startswith("plan="):
+        return "planレビュー/承認後に割当"
+    if reason.startswith("revision-review=") and reason.endswith("-invalid"):
+        return "review記録を修復"
+    if reason.startswith("revision-review=") and reason.endswith("-unresolved"):
+        return "指摘を解消→再レビュー"
+    if reason.startswith("revision-review="):
+        return "revision再レビュー後に割当"
+    if reason.startswith("依存待ち="):
+        return "依存task完了待ち"
+    if reason == "空きagent待ち":
+        return "空きagentへ割当"
+    return "停止理由を確認"
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
-                              max_unassigned: int = 4, max_plan_details: int = 4) -> list[str]:
+                              max_unassigned: int = 4, max_plan_details: int = 4,
+                              include_guidance: bool = True) -> list[str]:
     base = root or state_root()
     records = records if records is not None else task_records(base)
     requirements = state_records("requirements", base)
@@ -268,11 +307,14 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         action = plan_user_action(plan, records)
         line = (
             f"  計画 {short_text(plan.get('plan_id', '?'), 30):<30} "
+            f"次={plan_action_label(action)} "
             f"{short_text(plan.get('status', '?'), 8):<8} "
-            f"review={short_text(review_status, 18):<18} task={task_count:>2} "
-            f"次={plan_action_label(action)}"
+            f"review={short_text(review_status, 18):<18} task={task_count:>2}"
         )
         lines.append(truncate_display(line, width))
+        guidance = plan_guidance(action)
+        if guidance and include_guidance:
+            lines.append(truncate_display(guidance, width))
         command = plan_action_command(action)
         if command:
             lines.append(f"  コマンド: {command}")
@@ -281,11 +323,14 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)
         summary = task_summary(task, 38)
-        reason = short_text(unassigned_reason(task, by_id, plans, records), 42)
-        line = f"  未割当 {task_id} [{short_text(task.get('task_status', '?'), 12)}]"
+        full_reason = unassigned_reason(task, by_id, plans, records)
+        reason = short_text(full_reason, 42)
+        line = (
+            f"  未割当 {task_id} [{short_text(task.get('task_status', '?'), 12)}] "
+            f"次={unassigned_next_step(full_reason)} 待ち={reason}"
+        )
         if summary:
             line += f" 内容={summary}"
-        line += f" 待ち={reason}"
         lines.append(truncate_display(line, width))
     if len(unassigned) > max_unassigned:
         omitted = "、".join(

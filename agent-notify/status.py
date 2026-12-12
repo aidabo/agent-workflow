@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -527,24 +527,29 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     available_orchestrator_rows = max(0, max_orchestrator_rows - 2)
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
-    plan_row_costs = [
-        1 + (visual_rows([f"  コマンド: {action}"], terminal_columns) if action.startswith("@orch ") else 0)
-        for action in visible_plan_actions[:4]
-    ]
-    max_plan_details = 0
-    rendered_plan_rows = 0
-    for row_cost in plan_row_costs:
-        candidate = max_plan_details + 1
-        omission_rows = 1 if visible_plan_count > candidate else 0
-        if rendered_plan_rows + row_cost + omission_rows > plan_budget:
-            break
-        max_plan_details = candidate
-        rendered_plan_rows += row_cost
-    if visible_plan_count > max_plan_details:
-        rendered_plan_rows += 1
+    def plan_rows(with_guidance: bool) -> tuple[int, int]:
+        count = 0
+        used = 0
+        for action in visible_plan_actions[:4]:
+            command = plan_action_command(action)
+            cost = 1 + (visual_rows([f"  コマンド: {command}"], terminal_columns) if command else 0)
+            cost += int(with_guidance and bool(plan_guidance(action)))
+            omission = int(visible_plan_count > count + 1)
+            if used + cost + omission > plan_budget:
+                break
+            count += 1
+            used += cost
+        return count, used + int(visible_plan_count > count)
+
+    max_plan_details, rendered_plan_rows = plan_rows(True)
+    include_guidance = True
+    if visible_plan_count and not max_plan_details:
+        max_plan_details, rendered_plan_rows = plan_rows(False)
+        include_guidance = False
     remaining_orchestrator_rows = max(0, available_orchestrator_rows - rendered_plan_rows)
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
-    orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned, max_plan_details=max_plan_details)
+    orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
+                                            max_plan_details=max_plan_details, include_guidance=include_guidance)
     orchestrator_rows = visual_rows(orchestrator, terminal_columns)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
@@ -564,7 +569,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  計画 ", "  コマンド:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  計画 ", "  コマンド:", "  案内:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
     AGENT_ROWS[0] = len(agents)
