@@ -1254,6 +1254,7 @@ def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) 
         "event": "task_assigned", "agent": agent, "task_id": task.get("task_id"), "assignment_id": event_id,
         "plan_id": task.get("plan_id"), "summary": task.get("summary"),
         "goal": task.get("goal"), "next_action": task.get("next_action"),
+        "plan_work": task.get("plan_work") is True,
         "repo": task.get("repo"), "repo_dir": task.get("repo_dir"), "branch": task.get("branch"),
         "purpose_key": task.get("purpose_key"), "acceptance_criteria": task.get("acceptance_criteria", []),
         "phase": task.get("phase"), "assigned_at": task.get("assigned_at"), "created_at": now(),

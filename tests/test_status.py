@@ -46,6 +46,8 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(json.loads((root / "plans/plan.json").read_text())["status"], "draft")
             self.assertIsNone(json.loads((root / "tasks/implementation.json").read_text())["agent"])
             self.assertEqual(len(list((root / "notifications/codex").glob("*.json"))), 1)
+            event = json.loads(next((root / "notifications/codex").glob("*.json")).read_text())
+            self.assertTrue(event["plan_work"])
 
     def test_plan_work_recovers_unassigned_task_after_interrupted_assignment(self):
         with tempfile.TemporaryDirectory() as tmp:

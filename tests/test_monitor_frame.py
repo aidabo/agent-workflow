@@ -205,6 +205,11 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("plan approve、task assign、merge", prompt)
         self.assertIn("needs_humanとして報告", prompt)
 
+    def test_plan_work_prompt_keeps_implementation_branch_out_of_scope(self):
+        prompt = STATUS.assignment_prompt({"task_id": "plan-work-review-p", "plan_id": "p", "plan_work": True})
+        self.assertIn("計画・レビュー用task", prompt)
+        self.assertNotIn("無ければ専用branchを作成", prompt)
+
     def test_deepseek_pane_title_wins_over_claude_launcher_child(self):
         self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane1 — role [provider=deepseek]"), "deepseek")
         self.assertEqual(STATUS.agent_of(10, {10: ["/usr/local/bin/codex"]}, "pane1 — deepseek-output-check [provider=codex]"), "codex")

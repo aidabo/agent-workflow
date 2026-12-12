@@ -258,7 +258,9 @@ def assignment_prompt(event: dict) -> str:
         "git status、現在のbranch、HEAD、既存PR・review結果・未push変更を確認してください。",
         "plan approve、task assign、merge、未merge・未push・未確認・他task利用中・remote保持方針不明のbranch/worktree削除は勝手に実行せず、矛盾や不明点はneeds_humanとして報告してください。",
         "同じtask_idでstatus begin/heartbeat/test/checkpoint/endを更新してください。",
-        "既存PRや未push変更を確認したうえで、同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。",
+        ("これは計画・レビュー用taskです。planとtask草案をまとめて確認し、実装branchやPRの作成は必要と判断されるまで行わないでください。"
+         if event.get("plan_work") is True else
+         "既存PRや未push変更を確認したうえで、同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。"),
     ])
     return "\n".join(lines)
 

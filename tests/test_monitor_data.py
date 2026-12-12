@@ -133,6 +133,12 @@ class MonitorDataTests(unittest.TestCase):
             self.assertTrue(any("案内: provider paneでagentへ、このplanのtask草案作成" in line for line in lines))
             self.assertFalse(any("@orch plan approve empty" in line for line in lines))
 
+    def test_plan_work_task_does_not_count_as_implementation_draft(self):
+        from agent_workflow.monitor_data import plan_user_action
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": []}
+        planning_task = {"task_id": "plan-work-draft-plan", "plan_id": "plan", "plan_work": True}
+        self.assertIn("taskを作成", plan_user_action(plan, [planning_task]))
+
     def test_plan_action_keeps_long_command_ids_copyable(self):
         long_plan = "plan-" + "p" * 50
         long_task = "task-" + "t" * 50
