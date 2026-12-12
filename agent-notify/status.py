@@ -254,6 +254,9 @@ def assignment_prompt(event: dict) -> str:
     lines.extend([
         "agent-context.json は workspace の read-only context 設定です。product data や task の正本ではありません。",
         "存在する場合は agent-status context --context-file <workspace>/agent-context.json で screenshot/reference/repo の解決結果を確認し、agent-context.json 自体は編集しないでください。",
+        "作業開始前に前セッションのtask内容、対象repositoryのdocs/**、AGENTS.mdなどのルール文書、task JSONと既存checkpointを確認してください。",
+        "git status、現在のbranch、HEAD、既存PR・review結果・未push変更を確認し、既存PRや同じ目的のbranch/worktreeを再利用してください。",
+        "plan approve、task assign、merge、branch/worktree削除など人の承認が必要な操作は勝手に実行せず、矛盾や不明点はneeds_humanとして報告してください。",
         "同じtask_idでstatus begin/heartbeat/test/checkpoint/endを更新してください。",
         "同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。",
     ])

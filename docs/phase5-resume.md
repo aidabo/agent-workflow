@@ -169,6 +169,12 @@ checkpointを確認する。これらの内容に矛盾がある場合は編集�
 復元するものではないため、前セッションの判断を推測せず、PR・review・docs・contextの現在の記録を
 確認してから作業を続ける。
 
+新規assignmentのworkerも同じ確認を行う。assignment notificationを受け取ったら、対象repositoryの
+`docs/**`、`AGENTS.md`などのルール文書、task/checkpoint、git status・branch・HEAD、既存PR・review・
+未push変更を確認する。既存PRや同じ目的のbranch/worktreeを再利用し、plan approve、task assign、merge、
+branch/worktree削除など人の承認が必要な操作は実行しない。不明点や記録間の矛盾は`needs_human`として
+報告する。
+
 branch、PR、head、review、human確認状態に警告があるtaskは自動投入せず、`resume`出力とmonitorで確認する。自動投入後もagentは通常のheartbeat、test、checkpoint、end更新を行う。
 
 ## 状態別の扱い
