@@ -62,7 +62,9 @@ monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`また�
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。
 taskのstate、`test=`、`review=`は既存ANSI色で強調するが、色なしでも文字列だけで状態を判断できる。
-boardは上から`PR・コードレビュー`、`計画・設計レビュー`、`実装・割り当て`、`実装taskの進捗`の順に表示する。
+boardは上から`PR・コードレビュー`、`計画・設計レビュー（要件 / plan / review / 次の操作）`、
+`実装・割り当て（task / agent / state / 内容 / 次）`の順に表示する。独立した`エージェント`と
+`実装taskの進捗`の見出しは置かず、task行を`実装・割り当て`へまとめる。
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
 場合は既存sessionのreview-live高さも設定値へ再調整する。
@@ -92,9 +94,10 @@ monitorはlocal workflow stateから次を別セクションで表示する。
 - 未割当taskのsummaryと待機理由
 - draft planのplan_id、ai_review状態、task数
 
-`実装・割り当て`の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードとpipeline管理外のlegacy taskは`実装taskの進捗`へ残す。
+`実装・割り当て`の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードと
+pipeline管理外のlegacy taskも同じtask行で表示する。
 
-未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。判定は同じlocal state snapshotに基づく。未割当taskは`実装・割り当て`、割当済み・実行中・完了taskは`実装taskの進捗`に表示し、同じpipeline taskを重複表示しない。
+未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中・完了taskは`実装・割り当て`に表示し、同じpipeline taskを重複表示しない。
 
 | 表示 | 対応 |
 |---|---|
