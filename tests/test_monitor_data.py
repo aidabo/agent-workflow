@@ -53,7 +53,8 @@ class MonitorDataTests(unittest.TestCase):
             }))
             lines = format_orchestrator_lines(root)
             self.assertTrue(any("draft" in line and "review=changes_requested" in line for line in lines))
-            self.assertTrue(any("次=指摘修正→再レビュー" in line for line in lines))
+            self.assertTrue(any("次=agent:指摘修正→再レビュー" in line for line in lines))
+            self.assertTrue(any("案内: provider paneでagentへ、指摘確認" in line for line in lines))
             self.assertTrue(any("plan-wait" in line and "plan=draft" in line for line in lines))
             self.assertTrue(any("revision-wait" in line and "revision-review=pending" in line for line in lines))
 
@@ -68,12 +69,12 @@ class MonitorDataTests(unittest.TestCase):
                 "pipeline_managed": True, "agent": None,
             }))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("次=approve→内容確認" in line for line in lines))
+            self.assertTrue(any("次=人:内容確認→approve" in line for line in lines))
             self.assertTrue(any(line == "  コマンド: @orch plan approve plan" for line in lines))
 
             (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("次=assign" in line for line in lines))
+            self.assertTrue(any("次=人:担当を選びassign" in line for line in lines))
             self.assertTrue(any("コマンド: @orch assign task <agent>" in line for line in lines))
 
     def test_plan_action_does_not_assign_blocked_tasks(self):
@@ -100,7 +101,8 @@ class MonitorDataTests(unittest.TestCase):
             (root / "tasks").mkdir(parents=True)
             (root / "plans/empty.json").write_text(json.dumps({"plan_id": "empty", "status": "draft", "task_ids": []}))
             lines = format_orchestrator_lines(root)
-            self.assertTrue(any("次=task作成→内容確認" in line for line in lines))
+            self.assertTrue(any("次=agent:task草案→人確認" in line for line in lines))
+            self.assertTrue(any("案内: provider paneでagentへ、このplanのtask草案作成" in line for line in lines))
             self.assertFalse(any("@orch plan approve empty" in line for line in lines))
 
     def test_plan_action_keeps_long_command_ids_copyable(self):

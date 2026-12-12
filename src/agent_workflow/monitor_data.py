@@ -205,15 +205,15 @@ def plan_action_label(action: str | None) -> str:
     if not action:
         return "-"
     if action.startswith("@orch plan approve"):
-        return "approve→内容確認"
+        return "人:内容確認→approve"
     if action.startswith("@orch assign"):
-        return "assign"
+        return "人:担当を選びassign"
     if action.startswith("taskを作成"):
-        return "task作成→内容確認"
+        return "agent:task草案→人確認"
     if "再レビュー" in action:
-        return "指摘修正→再レビュー"
+        return "agent:指摘修正→再レビュー"
     if action.startswith("plan review待ち"):
-        return "review待ち"
+        return "agent:review結果待ち"
     return action
 
 
@@ -224,6 +224,19 @@ def plan_action_command(action: str | None) -> str | None:
     # plan_user_action adds a human-facing note to the approve action; keep
     # that note in the label but never put it in the executable command.
     return action.split("（", 1)[0].rstrip()
+
+
+def plan_guidance(action: str | None) -> str | None:
+    """Tell the operator where to ask the agent when no @orch command applies."""
+    if not action:
+        return None
+    if action.startswith("taskを作成"):
+        return "  案内: provider paneでagentへ、このplanのtask草案作成を依頼。草案後に人が内容確認"
+    if "再レビュー" in action:
+        return "  案内: provider paneでagentへ、指摘確認・plan修正・再レビューを依頼。人は結果を確認"
+    if action.startswith("plan review待ち"):
+        return "  案内: agentのreview結果待ち。needs_humanならprovider paneで原因確認を依頼"
+    return None
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
@@ -268,11 +281,14 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         action = plan_user_action(plan, records)
         line = (
             f"  計画 {short_text(plan.get('plan_id', '?'), 30):<30} "
+            f"次={plan_action_label(action)} "
             f"{short_text(plan.get('status', '?'), 8):<8} "
-            f"review={short_text(review_status, 18):<18} task={task_count:>2} "
-            f"次={plan_action_label(action)}"
+            f"review={short_text(review_status, 18):<18} task={task_count:>2}"
         )
         lines.append(truncate_display(line, width))
+        guidance = plan_guidance(action)
+        if guidance:
+            lines.append(truncate_display(guidance, width))
         command = plan_action_command(action)
         if command:
             lines.append(f"  コマンド: {command}")

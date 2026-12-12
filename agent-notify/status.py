@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -528,7 +528,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     available_orchestrator_rows = max(0, max_orchestrator_rows - 2)
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
     plan_row_costs = [
-        1 + (visual_rows([f"  コマンド: {action}"], terminal_columns) if action.startswith("@orch ") else 0)
+        1 + (visual_rows([f"  コマンド: {plan_action_command(action)}"], terminal_columns) if plan_action_command(action) else 0)
+        + (1 if plan_guidance(action) else 0)
         for action in visible_plan_actions[:4]
     ]
     max_plan_details = 0
@@ -564,7 +565,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  計画 ", "  コマンド:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  計画 ", "  コマンド:", "  案内:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
     AGENT_ROWS[0] = len(agents)
