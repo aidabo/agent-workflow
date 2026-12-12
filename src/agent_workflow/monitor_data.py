@@ -259,7 +259,8 @@ def unassigned_next_step(reason: str) -> str:
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
-                              max_unassigned: int = 4, max_plan_details: int = 4) -> list[str]:
+                              max_unassigned: int = 4, max_plan_details: int = 4,
+                              include_guidance: bool = True) -> list[str]:
     base = root or state_root()
     records = records if records is not None else task_records(base)
     requirements = state_records("requirements", base)
@@ -306,7 +307,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         )
         lines.append(truncate_display(line, width))
         guidance = plan_guidance(action)
-        if guidance:
+        if guidance and include_guidance:
             lines.append(truncate_display(guidance, width))
         command = plan_action_command(action)
         if command:

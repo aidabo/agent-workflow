@@ -73,6 +73,23 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertLess(rendered.index("計画 p-1"), rendered.index("実装・割り当て"))
         self.assertLess(rendered.index("… 他 4 計画"), rendered.index("実装・割り当て"))
 
+    def test_short_pane_keeps_plan_row_before_optional_guidance(self):
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": [],
+                "ai_review": {"status": "changes_requested"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps(plan))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS, "task_records", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS, "agent_lines", return_value=["agent-a", "agent-b"]), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 15))):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertIn("計画 plan", rendered)
+        self.assertIn("次=agent:指摘修正→再レビュー", rendered)
+        self.assertNotIn("案内:", rendered)
+
     def test_frame_keeps_compact_plan_and_command_rows_together(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \
