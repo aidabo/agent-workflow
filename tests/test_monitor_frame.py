@@ -90,6 +90,28 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("次=agent:指摘修正→再レビュー", rendered)
         self.assertNotIn("案内:", rendered)
 
+    def test_plan_work_notice_keeps_review_rows_visible(self):
+        with patch.object(STATUS, "PLAN_WORK_NOTICE", "待機: plan (malformed_plan)"), \
+             patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.sys, "stdout", _TTY()), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 20))):
+            lines = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["Open", "PR #134", "review"]))).splitlines()
+        self.assertIn("  計画task 待機: plan (malformed_plan)", lines)
+        self.assertIn("PR #134", lines)
+        self.assertLessEqual(len(lines), 20)
+
+    def test_plan_work_notice_does_not_wrap_on_narrow_pane(self):
+        with patch.object(STATUS, "PLAN_WORK_NOTICE", "待機: " + "長い状態" * 30), \
+             patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.sys, "stdout", _TTY()), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((80, 20))):
+            lines = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["Open", "PR #134", "review"]))).splitlines()
+        notice = next(line for line in lines if line.startswith("  計画task"))
+        self.assertLessEqual(STATUS.display_width(notice), 80)
+        self.assertIn("PR #134", lines)
+
     def test_frame_keeps_compact_plan_and_command_rows_together(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \
@@ -193,6 +215,11 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("既存PR・review結果", prompt)
         self.assertIn("plan approve、task assign、merge", prompt)
         self.assertIn("needs_humanとして報告", prompt)
+
+    def test_plan_work_prompt_keeps_implementation_branch_out_of_scope(self):
+        prompt = STATUS.assignment_prompt({"task_id": "plan-work-review-p", "plan_id": "p", "plan_work": True})
+        self.assertIn("計画・レビュー用task", prompt)
+        self.assertNotIn("無ければ専用branchを作成", prompt)
 
     def test_deepseek_pane_title_wins_over_claude_launcher_child(self):
         self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane1 — role [provider=deepseek]"), "deepseek")

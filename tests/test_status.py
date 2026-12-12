@@ -17,6 +17,139 @@ from agent_workflow.status import atomic_write, latest_review, main, sweep_stale
 
 
 class StatusTests(unittest.TestCase):
+    def test_plan_review_work_assigns_idle_agent_without_approving_implementation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "tasks").mkdir()
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [],
+            }))
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft",
+                "task_ids": ["implementation"], "ai_review": {"status": "changes_requested"},
+            }))
+            (root / "tasks/implementation.json").write_text(json.dumps({
+                "task_id": "implementation", "plan_id": "plan", "pipeline_managed": True,
+                "state": "idle", "task_status": "ready", "agent": None,
+            }))
+            command = ["assign-plan-work", "--workspace", tmp, "--agent", "codex"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(command), 0)
+                self.assertEqual(main(command), 0)
+            task = json.loads(next((root / "tasks").glob("plan-work-review-plan-*.json")).read_text())
+            self.assertEqual(task["agent"], "codex")
+            self.assertFalse(task["pipeline_managed"])
+            self.assertIn("planとtask草案をまとめて再レビュー", task["next_action"])
+            self.assertEqual(json.loads((root / "plans/plan.json").read_text())["status"], "draft")
+            self.assertIsNone(json.loads((root / "tasks/implementation.json").read_text())["agent"])
+            self.assertEqual(len(list((root / "notifications/codex").glob("*.json"))), 1)
+            event = json.loads(next((root / "notifications/codex").glob("*.json")).read_text())
+            self.assertTrue(event["plan_work"])
+
+    def test_plan_work_recovers_unassigned_task_after_interrupted_assignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "tasks").mkdir()
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+            }))
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": [],
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "codex"]), 0)
+            task_path = next((root / "tasks").glob("plan-work-*.json"))
+            task = json.loads(task_path.read_text())
+            self.assertEqual(task["agent"], "codex")
+            task.update({"agent": None, "state": "idle", "task_status": "ready", "phase": "docs"})
+            task_path.write_text(json.dumps(task))
+            (root / "agents/codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": []}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "codex"]), 0)
+            self.assertEqual(json.loads(task_path.read_text())["agent"], "codex")
+            self.assertEqual(len(list((root / "tasks").glob("plan-work-*.json"))), 1)
+
+    def test_plan_work_reports_malformed_record_and_assigns_valid_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/a-broken.json").write_text("{")
+            (root / "tasks/plan-work-corrupt.json").write_text("{")
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+            }))
+            (root / "plans/z-valid.json").write_text(json.dumps({
+                "plan_id": "z-valid", "requirement_id": "req", "status": "draft", "task_ids": [],
+            }))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "codex"]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(len(result["assigned"]), 1)
+            self.assertEqual(result["assigned"][0]["agent"], "codex")
+            self.assertIn("malformed_plan", [item["reason"] for item in result["waiting"]])
+            self.assertTrue(any(item["reason"].startswith("malformed_plan_task") for item in result["waiting"]))
+
+    def test_plan_work_requires_confirmed_requirement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": [],
+            }))
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "pending",
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "codex"]), 0)
+            self.assertFalse(list((root / "tasks").glob("plan-work-draft-plan-*.json")))
+
+    def test_plan_work_skips_human_review_and_reassigns_new_review_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "tasks").mkdir()
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [],
+            }))
+            plan_path = root / "plans/plan.json"
+            plan = {"plan_id": "plan", "requirement_id": "req", "status": "draft",
+                    "task_ids": ["implementation"],
+                    "ai_review": {"status": "needs_human", "updated_at": "first"}}
+            plan_path.write_text(json.dumps(plan))
+            command = ["assign-plan-work", "--workspace", tmp, "--agent", "codex"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(command), 0)
+            self.assertFalse(list((root / "tasks").glob("plan-work-*.json")))
+            plan["ai_review"] = {"status": "changes_requested", "updated_at": "first"}
+            plan_path.write_text(json.dumps(plan))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(command), 0)
+            first = next((root / "tasks").glob("plan-work-*.json"))
+            task = json.loads(first.read_text())
+            task["state"] = "done"
+            task["task_status"] = "done"
+            first.write_text(json.dumps(task))
+            (root / "agents/codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": []}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(command), 0)
+            self.assertEqual(len(list((root / "tasks").glob("plan-work-*.json"))), 1)
+            plan["ai_review"]["updated_at"] = "second"
+            plan_path.write_text(json.dumps(plan))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(command), 0)
+            self.assertEqual(len(list((root / "tasks").glob("plan-work-*.json"))), 2)
+
     def test_requirement_create_persists_clarified_artifact_and_questions(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([

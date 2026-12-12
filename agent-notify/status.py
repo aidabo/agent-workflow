@@ -258,7 +258,9 @@ def assignment_prompt(event: dict) -> str:
         "git status、現在のbranch、HEAD、既存PR・review結果・未push変更を確認してください。",
         "plan approve、task assign、merge、未merge・未push・未確認・他task利用中・remote保持方針不明のbranch/worktree削除は勝手に実行せず、矛盾や不明点はneeds_humanとして報告してください。",
         "同じtask_idでstatus begin/heartbeat/test/checkpoint/endを更新してください。",
-        "既存PRや未push変更を確認したうえで、同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。",
+        ("これは計画・レビュー用taskです。planとtask草案をまとめて確認し、実装branchやPRの作成は必要と判断されるまで行わないでください。"
+         if event.get("plan_work") is True else
+         "既存PRや未push変更を確認したうえで、同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。"),
     ])
     return "\n".join(lines)
 
@@ -466,6 +468,7 @@ FRAME_FIXED_ROWS = 6
 # adds its own section header separately, so two rows would hide every PR.
 MIN_REVIEW_ROWS = 3
 LAST_TASK_OFFSET = 0
+PLAN_WORK_NOTICE = ""
 
 
 def decode_monitor_key(keys: str) -> str | None:
@@ -515,7 +518,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
-    max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
+    notice = PLAN_WORK_NOTICE
+    max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS - bool(notice))
     plan_records = state_records("plans")
     visible_plan_actions = [
         plan_user_action(plan, records)
@@ -550,7 +554,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
                                             max_plan_details=max_plan_details, include_guidance=include_guidance)
-    orchestrator_rows = visual_rows(orchestrator, terminal_columns)
+    orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))
@@ -593,6 +597,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         "",
         f"{BOLD}{MAGENTA}計画・設計 | plan / review / 次{RESET}",
         *orchestrator[:1],
+        *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
         f"{BOLD}{CYAN}実装・割り当て | task / agent / state / 次{RESET}",
         orchestrator[1],
@@ -622,7 +627,9 @@ def main() -> int:
         if not advance_lock.acquire(blocking=False):
             return
         def worker() -> None:
+            global PLAN_WORK_NOTICE
             try:
+                PLAN_WORK_NOTICE = ""
                 panes = agent_pane_states() if auto_notify_assignments else {}
                 assignment_agents = auto_agents
                 if auto_advance:
@@ -631,6 +638,30 @@ def main() -> int:
                         subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
                     except (OSError, subprocess.TimeoutExpired):
                         pass
+                    # Planning/review work is a separate task. Only a unique idle pane
+                    # in this workspace may receive it; implementation tasks keep
+                    # their existing plan-approval gate.
+                    eligible = [agent for agent in assignment_agents
+                                if idle_delivery_target(panes.get(agent, []), workflow_workspace, workflow_workspace)]
+                    if eligible and auto_notify_assignments:
+                        command = workflow_status_command(workflow_workspace, workflow_state_root, "assign-plan-work")
+                        for agent in eligible:
+                            command.extend(("--agent", agent))
+                        try:
+                            result = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+                            if result.returncode != 0:
+                                raise ValueError("planning assignment command failed")
+                            payload = json.loads(result.stdout)
+                            assigned = payload.get("assigned", []) if isinstance(payload, dict) else []
+                            waiting = payload.get("waiting", []) if isinstance(payload, dict) else []
+                            if assigned:
+                                PLAN_WORK_NOTICE = f"割当済み: {assigned[0]['task_id']} → {assigned[0]['agent']}"
+                            elif waiting:
+                                PLAN_WORK_NOTICE = f"待機: {waiting[0].get('plan_id')} ({waiting[0].get('reason')})"
+                            else:
+                                PLAN_WORK_NOTICE = ""
+                        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+                            PLAN_WORK_NOTICE = "割当確認に失敗"
                 if auto_notify_assignments:
                     try:
                         deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents, panes)
