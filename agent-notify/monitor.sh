@@ -137,14 +137,14 @@ else
   tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS "$workflow_auto_assign_agents"
   tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS "$workflow_auto_notify_assignments"
   tmux set-environment -t "$session" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY "$workflow_assignment_send_delay"
-  board="$(tmux list-panes -t "=$session:status" -F '#{pane_id}\t#{pane_title}' 2>/dev/null \
-    | awk -F '\t' '$2 == "board" { print $1; exit }')"
+  board="$(tmux list-panes -t "=$session:status" -F '#{pane_id} #{pane_title}' 2>/dev/null \
+    | awk '$2 == "board" { print $1; exit }')"
   if [[ -n "$board" ]]; then
     tmux respawn-pane -k -t "$board" -c "$workflow_workspace" "$workflow_env $board_command"
     tmux select-pane -t "$board" -T "board"
   fi
-  live="$(tmux list-panes -t "=$session:status" -F '#{pane_id}\t#{pane_title}' 2>/dev/null \
-    | awk -F '\t' '$2 == "review — live" { print $1; exit }')"
+  live="$(tmux list-panes -t "=$session:status" -F '#{pane_id} #{pane_title}' 2>/dev/null \
+    | awk '$0 ~ / review — live$/ { print $1; exit }')"
   if [[ -n "$live" ]]; then
     tmux resize-pane -t "$live" -y "${review_live_percent}%" >/dev/null
   fi
