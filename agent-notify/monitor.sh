@@ -49,18 +49,48 @@ if [[ -v AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS ]]; then
 elif [[ -f "$workflow_state_root/auto-assign.disabled" ]]; then
   workflow_auto_assign_agents=""
 else
-  agents_config="${AGENTS_YAML:-$workflow_workspace/agents.yaml}"
-  [[ -f "$agents_config" ]] || agents_config="$script_dir/agents.yaml"
-  workflow_auto_assign_agents="$(python3 - "$agents_config" <<'PY'
+  agents_config="$workflow_workspace/agents.yaml"
+  if [[ -n "${AGENTS_YAML:-}" ]]; then
+    agents_config="$AGENTS_YAML"
+    if [[ ! -f "$agents_config" ]]; then
+      echo "[monitor] WARNING: AGENTS_YAML does not exist; automatic assignment disabled." >&2
+      agents_config=""
+    fi
+  elif [[ ! -f "$agents_config" ]]; then
+    agents_config="$script_dir/agents.yaml"
+  fi
+  if [[ -z "$agents_config" ]]; then
+    workflow_auto_assign_agents=""
+  else
+    workflow_auto_assign_agents="$(python3 - "$agents_config" <<'PY'
 import re
 import sys
 
 seen = []
 try:
-    lines = open(sys.argv[1], encoding="utf-8")
-except OSError:
+    lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+except (OSError, UnicodeDecodeError):
     lines = []
+    print("", end="")
+    raise SystemExit(0)
+in_agent = False
+brief_indent = None
 for raw in lines:
+    stripped = raw.strip()
+    if not stripped or stripped.startswith("#"):
+        continue
+    indent = len(raw) - len(raw.lstrip())
+    if stripped.startswith("- name:"):
+        in_agent = True
+        brief_indent = None
+        continue
+    if not in_agent:
+        continue
+    if stripped.startswith("brief:"):
+        brief_indent = indent
+        continue
+    if brief_indent is not None and indent > brief_indent:
+        continue
     match = re.match(r"^\s*cli:\s*(.*?)\s*$", raw)
     if not match:
         continue
@@ -69,7 +99,8 @@ for raw in lines:
         seen.append(value)
 print(",".join(seen))
 PY
-  )"
+    )"
+  fi
 fi
 workflow_auto_notify_assignments="${AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS:-1}"
 workflow_assignment_send_delay="${AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY:-0.3}"
