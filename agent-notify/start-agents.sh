@@ -256,6 +256,14 @@ print(",".join(seen))
 PY
 )"
 [[ "$auto_assign" == "true" ]] || configured_auto_assign_agents=""
+auto_assign_disabled_marker="$workflow_state_root/auto-assign.disabled"
+if [[ "$auto_assign" == "true" ]]; then
+  rm -f "$auto_assign_disabled_marker"
+else
+  mkdir -p "$workflow_state_root"
+  : > "$auto_assign_disabled_marker"
+  chmod 600 "$auto_assign_disabled_marker"
+fi
 
 # Approved pipeline tasks are assigned automatically when the agent runtime is
 # started. This does not approve plans or create tasks; it only performs the
