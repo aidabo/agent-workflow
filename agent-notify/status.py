@@ -551,7 +551,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith("  計画 ") or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  計画 ", "  コマンド:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
     AGENT_ROWS[0] = len(agents)

@@ -62,10 +62,11 @@ monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`また�
 `r`は更新、`q`は終了、`tmux:prefix+L`は前のtmux sessionへ戻る操作である。標準tmuxではprefixが
 `Ctrl-b`なので、`Ctrl-b`を押してから`Shift-l`を押す。prefixは環境により変更できる。
 
-計画欄には、状態に応じた利用者向けの`次の操作:`を表示する。draftなら内容確認後の
-`@orch plan approve <plan-id>`、review指摘があれば修正・再レビュー、approvedで未割当taskが
-あれば`@orch assign <task-id> <agent>`を示す。これはmonitorから直接入力するのではなく、
-表示された指示をprovider paneまたは利用者のworkflow入口で実行する。
+計画欄は、計画ID、状態、review、task数、次の操作を短い列として表示する。次の操作は
+`approve→内容確認`、`指摘修正→再レビュー`、`assign`などの短いラベルにし、画面幅が狭くても
+判断できるようにする。実行可能な`@orch ...`は、計画行とは別の`コマンド:`行へ完全な形で表示し、
+省略されないコピー用の情報を確保する。これはmonitorから直接入力するのではなく、表示された
+指示をprovider paneまたは利用者のworkflow入口で実行する。
 
 幅100列以上のtask行は `agent  phase  task  state  内容  次=...` の空白区切り列で表示する。
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
@@ -106,7 +107,7 @@ monitorはlocal workflow stateから次を別セクションで表示する。
 `実装・割り当て`の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードと
 pipeline管理外のlegacy taskも同じtask行で表示する。
 
-未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中・完了taskは`実装・割り当て`に表示し、同じpipeline taskを重複表示しない。
+未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。内容と待機理由は端末幅に合わせて短縮する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中・完了taskは`実装・割り当て`に表示し、同じpipeline taskを重複表示しない。
 
 | 表示 | 対応 |
 |---|---|
