@@ -371,6 +371,14 @@ class MonitorFrameTests(unittest.TestCase):
             lines = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews())).splitlines()
         self.assertIn("provider session  codex 作業中", lines[1])
 
+    def test_provider_line_is_width_bounded(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=["  " + "codex " * 30]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((40, 24))), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            lines = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews())).splitlines()
+        self.assertLessEqual(STATUS.display_width(lines[1]), 40)
+
     def test_frame_accounts_for_wrapped_plan_action_rows(self):
         with patch.object(STATUS, "task_records", return_value=[{
                  "task_id": "task", "plan_id": "plan-" + "p" * 50, "state": "idle",

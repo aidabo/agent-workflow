@@ -55,7 +55,7 @@ task欄はpane高さから表示行数を計算し、最大8件まで表示す�
 「割当・進行中」表示で、未割当pipeline taskを除外し、完了taskをactive taskの後に表示する。
 `a`で「全task」表示へ切り替えると、未割当・pending・active・完了・errorを含めて同じtask欄を
 閲覧できる。`j`/`k`または上下矢印で1行ずつスクロールし、`g`/`G`で先頭・末尾へ移動する。
-表示位置は`表示 N-M / 全件数 task`として示す。pane状態行は`実装・割り当て`内に残し、低いpaneでは
+表示位置は`表示 N-M / 全件数 task`として示す。pane状態行はprovider行に表示し、低いpaneでは
 task詳細を先に減らす。
 
 monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`または上下矢印は上下移動、`g/G`は端へ移動、
@@ -85,8 +85,8 @@ review-live paneは既定で画面高の20%を使い、残りをboardの状態�
 `tmux kill-session -t agent-workflow-monitor` を使う。
 
 pane状態行には、agent paneの`作業中`、`確認待ち`、`入力途中`、`待機`などの状態を表示する。
-taskのstateとは別に扱い、確認待ちのpaneを見落とさない。taskがある場合は同じ実装・割り当て欄で
-agent、task、state、内容、次の操作を確認できる。
+taskのstateとは別に扱い、確認待ちのpaneを見落とさない。taskがある場合は実装・割り当て欄で
+agent、task、state、内容、次の操作を確認できる。provider行はboardヘッダー直下に1行で表示する。
 
 タスク欄の`現在の作業task未登録`は、paneの作業内容を推測していない状態を示す。
 手動作業の内容を表示するには、task stateを登録し、agent indexの`current_task_id`を更新する。

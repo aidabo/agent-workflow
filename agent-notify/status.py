@@ -42,7 +42,7 @@ CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
 WORKFLOW_STATUS = HERE.parent / "bin" / "agent-status"
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
-RED, GREEN, YELLOW, MAGENTA, CYAN = "\033[31m", "\033[32m", "\033[33m", "\033[35m", "\033[36m"
+RED, YELLOW, MAGENTA, CYAN = "\033[31m", "\033[33m", "\033[35m", "\033[36m"
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 DIM_SPAN = re.compile(r"\x1b\[2m.*?(\x1b\[0m|\x1b\[22m|$)")
@@ -558,10 +558,13 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     ORCHESTRATOR_ROWS[0] = orchestrator_rows
     TASK_ROWS[0] = len(tasks)
     header = [f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []
-    provider_lines = [f"{BOLD}{CYAN}provider{RESET} {line.lstrip()}" for line in agents]
+    columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
+    provider_lines = [
+        truncate_ansi(f"{BOLD}{CYAN}provider{RESET} {line.lstrip()}", columns or 120)
+        for line in agents
+    ]
     view_label = "全task" if task_view_all else "割当・進行中"
     header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}"
-    columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
     if columns:
         header_line = truncate_ansi(header_line, columns)
     return "\n".join([
