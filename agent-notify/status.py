@@ -461,7 +461,7 @@ class ReviewStatus:
 AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
-FRAME_FIXED_ROWS = 10
+FRAME_FIXED_ROWS = 6
 # cross-review output needs summary + Open + at least one PR row.  The board
 # adds its own section header separately, so two rows would hide every PR.
 MIN_REVIEW_ROWS = 3
@@ -498,7 +498,7 @@ def decode_monitor_key(keys: str) -> str | None:
 
 
 def review_lines_free() -> int:
-    """Reserve board sections (9 rows plus one safety row) before sizing PR review output."""
+    """Reserve compact board sections plus one safety row before sizing PR review output."""
     rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
@@ -555,17 +555,13 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *header,
         *review_lines,
         "",
-        f"{BOLD}{MAGENTA}計画・設計レビュー{RESET}",
+        f"{BOLD}{MAGENTA}計画・設計 | plan / review / 次{RESET}",
         *orchestrator[:1],
         *plan_details,
-        f"{BOLD}{CYAN}実装・割り当て{RESET}",
+        f"{BOLD}{CYAN}実装・割り当て | task / agent / state / 次{RESET}",
         orchestrator[1],
         *implementation_details,
-        "",
-        f"{BOLD}{CYAN}エージェント{RESET}",
         *agents,
-        "",
-        f"{BOLD}{YELLOW}実装taskの進捗{RESET}",
         *tasks,
     ])
 

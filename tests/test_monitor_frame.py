@@ -45,9 +45,9 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews()))
         self.assertIn("PR・コードレビュー", rendered)
-        self.assertIn("計画・設計レビュー", rendered)
-        self.assertIn("実装・割り当て", rendered)
-        self.assertIn("実装taskの進捗", rendered)
+        self.assertIn("計画・設計 | plan / review / 次", rendered)
+        self.assertIn("実装・割り当て | task / agent / state / 次", rendered)
+        self.assertNotIn("実装taskの進捗", rendered)
 
     def test_frame_omits_pr_review_header_when_review_output_is_empty(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
@@ -55,7 +55,7 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
         self.assertNotIn("PR・コードレビュー", rendered)
-        self.assertIn("計画・設計レビュー", rendered)
+        self.assertIn("計画・設計 | plan / review / 次", rendered)
 
     def test_frame_keeps_plan_omission_in_plan_section(self):
         reviews = _EmptyReviews()
@@ -353,8 +353,16 @@ class MonitorFrameTests(unittest.TestCase):
             rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["cross-review", "Open", "PR #120"])))
         self.assertIn("PR・コードレビュー", rendered)
         self.assertIn("PR #120", rendered)
-        self.assertIn("計画・設計レビュー", rendered)
-        self.assertIn("実装taskの進捗", rendered)
+        self.assertIn("計画・設計 | plan / review / 次", rendered)
+        self.assertIn("実装・割り当て | task / agent / state / 次", rendered)
+
+    def test_frame_keeps_pane_attention_state_inside_implementation_section(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=["  pane4  claude  確認待ち"]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 24))):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertIn("実装・割り当て | task / agent / state / 次", rendered)
+        self.assertIn("pane4  claude  確認待ち", rendered)
 
 
 if __name__ == "__main__":
