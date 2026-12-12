@@ -69,6 +69,9 @@ plan IDの直後に置き、担当が人かagentかを明記する。agentがtas
 省略されないコピー用の情報を確保する。これはmonitorから直接入力するのではなく、表示された
 指示をprovider paneまたは利用者のworkflow入口で実行する。
 
+未割当taskは状態、待機理由、次のステップを順に表示する。例えば `plan=draft` のtaskは
+`次=planレビュー/承認後に割当`と表示し、計画欄でagentか人の担当を確認できるようにする。
+
 幅100列以上のtask行は `agent  phase  task  state  内容  次=...` の空白区切り列で表示する。
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。

@@ -187,7 +187,9 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     ]
 
     if status == "draft":
-        if review_status in {"changes_requested", "needs_human"}:
+        if review_status == "needs_human":
+            return f"人がreview停止理由を確認（plan={plan_id}）"
+        if review_status == "changes_requested":
             return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
         if review_status == "pending":
             return f"plan review待ち（plan={plan_id}）"
@@ -210,6 +212,8 @@ def plan_action_label(action: str | None) -> str:
         return "人:担当を選びassign"
     if action.startswith("taskを作成"):
         return "agent:task草案→人確認"
+    if action.startswith("人がreview停止理由を確認"):
+        return "人:review停止理由を確認"
     if "再レビュー" in action:
         return "agent:指摘修正→再レビュー"
     if action.startswith("plan review待ち"):
@@ -232,11 +236,26 @@ def plan_guidance(action: str | None) -> str | None:
         return None
     if action.startswith("taskを作成"):
         return "  案内: provider paneでagentへ、このplanのtask草案作成を依頼。草案後に人が内容確認"
+    if action.startswith("人がreview停止理由を確認"):
+        return "  案内: 人がreview結果とproviderエラーを確認し、解消方法を判断"
     if "再レビュー" in action:
         return "  案内: provider paneでagentへ、指摘確認・plan修正・再レビューを依頼。人は結果を確認"
     if action.startswith("plan review待ち"):
-        return "  案内: agentのreview結果待ち。needs_humanならprovider paneで原因確認を依頼"
+        return "  案内: agentのreview結果待ち。結果が出たら内容を確認"
     return None
+
+
+def unassigned_next_step(reason: str) -> str:
+    """Translate an assignment blocker into the action visible to the operator."""
+    if reason.startswith("plan="):
+        return "planレビュー/承認後に割当"
+    if reason.startswith("revision-review="):
+        return "revision再レビュー後に割当"
+    if reason.startswith("依存待ち="):
+        return "依存task完了待ち"
+    if reason == "空きagent待ち":
+        return "空きagentへ割当"
+    return "停止理由を確認"
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
@@ -297,11 +316,14 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)
         summary = task_summary(task, 38)
-        reason = short_text(unassigned_reason(task, by_id, plans, records), 42)
-        line = f"  未割当 {task_id} [{short_text(task.get('task_status', '?'), 12)}]"
+        full_reason = unassigned_reason(task, by_id, plans, records)
+        reason = short_text(full_reason, 42)
+        line = (
+            f"  未割当 {task_id} [{short_text(task.get('task_status', '?'), 12)}] "
+            f"待ち={reason} 次={unassigned_next_step(full_reason)}"
+        )
         if summary:
             line += f" 内容={summary}"
-        line += f" 待ち={reason}"
         lines.append(truncate_display(line, width))
     if len(unassigned) > max_unassigned:
         omitted = "、".join(
