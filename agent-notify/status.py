@@ -466,6 +466,7 @@ FRAME_FIXED_ROWS = 6
 # adds its own section header separately, so two rows would hide every PR.
 MIN_REVIEW_ROWS = 3
 LAST_TASK_OFFSET = 0
+PLAN_WORK_NOTICE = ""
 
 
 def decode_monitor_key(keys: str) -> str | None:
@@ -515,7 +516,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
-    max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
+    notice = PLAN_WORK_NOTICE
+    max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS - bool(notice))
     plan_records = state_records("plans")
     visible_plan_actions = [
         plan_user_action(plan, records)
@@ -550,7 +552,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
                                             max_plan_details=max_plan_details, include_guidance=include_guidance)
-    orchestrator_rows = visual_rows(orchestrator, terminal_columns)
+    orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - 1))
@@ -593,6 +595,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         "",
         f"{BOLD}{MAGENTA}計画・設計 | plan / review / 次{RESET}",
         *orchestrator[:1],
+        *([f"  計画task {short_text(notice, 90)}"] if notice else []),
         *plan_details,
         f"{BOLD}{CYAN}実装・割り当て | task / agent / state / 次{RESET}",
         orchestrator[1],
@@ -622,6 +625,7 @@ def main() -> int:
         if not advance_lock.acquire(blocking=False):
             return
         def worker() -> None:
+            global PLAN_WORK_NOTICE
             try:
                 panes = agent_pane_states() if auto_notify_assignments else {}
                 assignment_agents = auto_agents
@@ -641,9 +645,18 @@ def main() -> int:
                         for agent in eligible:
                             command.extend(("--agent", agent))
                         try:
-                            subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
-                        except (OSError, subprocess.TimeoutExpired):
-                            pass
+                            result = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+                            payload = json.loads(result.stdout) if result.returncode == 0 else {}
+                            assigned = payload.get("assigned", []) if isinstance(payload, dict) else []
+                            waiting = payload.get("waiting", []) if isinstance(payload, dict) else []
+                            if assigned:
+                                PLAN_WORK_NOTICE = f"割当済み: {assigned[0]['task_id']} → {assigned[0]['agent']}"
+                            elif waiting:
+                                PLAN_WORK_NOTICE = f"待機: {waiting[0].get('plan_id')} ({waiting[0].get('reason')})"
+                            else:
+                                PLAN_WORK_NOTICE = ""
+                        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+                            PLAN_WORK_NOTICE = "割当確認に失敗"
                 if auto_notify_assignments:
                     try:
                         deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents, panes)

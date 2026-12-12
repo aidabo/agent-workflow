@@ -473,15 +473,27 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     agents = [safe_id(agent, "agent") for agent in args.agent]
+    waiting: list[dict[str, str]] = []
+    selected: str | None = None
+    task_id: str | None = None
     with assignment_lock(root):
         for plan_file in sorted((root / "plans").glob("*.json")):
-            plan = read_object(plan_file, "plan")
+            try:
+                plan = read_object(plan_file, "plan")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                waiting.append({"plan_id": plan_file.stem, "reason": "malformed_plan"})
+                continue
             if plan.get("status") != "draft":
                 continue
             requirement_id = plan.get("requirement_id")
             if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
+                waiting.append({"plan_id": plan_file.stem, "reason": "invalid_requirement_id"})
                 continue
-            requirement = read_json(requirement_path(root, requirement_id))
+            try:
+                requirement = read_json(requirement_path(root, requirement_id))
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                waiting.append({"plan_id": plan_file.stem, "reason": "malformed_requirement"})
+                continue
             if (not isinstance(requirement, dict) or requirement.get("status") != "clarified"
                     or requirement.get("confirmation_status") == "pending"
                     or requirement.get("open_questions")):
@@ -496,30 +508,48 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                 next_action = "確認済み要件と既存planを読み、task草案を作り、planとtask草案をまとめてreviewへ出す。人のplan承認・実装task割当は行わない"
             else:
                 continue
-            plan_id = safe_id(plan.get("plan_id"), "plan_id")
-            active_plan_work = any(
-                isinstance(value, dict) and value.get("plan_work") is True
-                and value.get("plan_id") == plan_id
-                and (value.get("agent") or value.get("state") != "idle")
-                and value.get("state") != "done" and value.get("task_status") != "done"
-                for value in (read_json(path) for path in (root / "tasks").glob("plan-work-*.json"))
-            )
+            try:
+                plan_id = safe_id(plan.get("plan_id"), "plan_id")
+            except (ValueError, TypeError):
+                waiting.append({"plan_id": plan_file.stem, "reason": "invalid_plan_id"})
+                continue
+            active_plan_work = False
+            for path in (root / "tasks").glob("plan-work-*.json"):
+                try:
+                    value = read_json(path)
+                except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                    waiting.append({"plan_id": plan_id, "reason": f"malformed_plan_task:{path.stem}"})
+                    continue
+                if (isinstance(value, dict) and value.get("plan_work") is True
+                        and value.get("plan_id") == plan_id
+                        and (value.get("agent") or value.get("state") != "idle")
+                        and value.get("state") != "done" and value.get("task_status") != "done"):
+                    active_plan_work = True
             if active_plan_work:
                 continue
             revision = (review.get("updated_at") if isinstance(review, dict) else None) or plan.get("updated_at") or "initial"
             digest = hashlib.sha256(str(revision).encode()).hexdigest()[:8]
             task_id = safe_id(f"plan-work-{kind}-{plan_id}-{digest}", "task_id")
             task_path = path_for(root, "tasks", task_id)
-            existing = read_json(task_path)
+            try:
+                existing = read_json(task_path)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                waiting.append({"plan_id": plan_id, "reason": "malformed_plan_task"})
+                continue
             if existing and not (isinstance(existing, dict) and existing.get("plan_work") is True
                                  and not existing.get("agent") and existing.get("state") == "idle"):
                 continue
             free = []
             for agent in agents:
-                index = read_json(path_for(root, "agents", agent))
+                try:
+                    index = read_json(path_for(root, "agents", agent))
+                except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                    waiting.append({"plan_id": plan_id, "reason": f"malformed_agent:{agent}"})
+                    continue
                 if not isinstance(index, dict) or not active_ids(index):
                     free.append(agent)
             if not free:
+                waiting.append({"plan_id": plan_id, "reason": "no_free_agent"})
                 break
             task = {
                 "task_id": task_id, "plan_id": plan_id, "agent": None,
@@ -535,14 +565,16 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                 write_assignment_record(task_path, task)
             selected = free[0]
             break
-        else:
-            print(json.dumps({"assigned": []}, ensure_ascii=False))
-            return 0
-    if not free:
-        print(json.dumps({"assigned": []}, ensure_ascii=False))
-        return 0
-    command_assign(argparse.Namespace(workspace=str(workspace), state_root=args.state_root,
-                                      task_id=task_id, agent=selected))
+    assigned = []
+    if selected and task_id:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                command_assign(argparse.Namespace(workspace=str(workspace), state_root=args.state_root,
+                                                  task_id=task_id, agent=selected))
+            assigned.append({"task_id": task_id, "agent": selected})
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            waiting.append({"plan_id": plan_id, "reason": f"assignment_failed:{type(exc).__name__}"})
+    print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
     return 0
 
 

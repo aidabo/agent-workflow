@@ -90,6 +90,17 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("次=agent:指摘修正→再レビュー", rendered)
         self.assertNotIn("案内:", rendered)
 
+    def test_plan_work_notice_keeps_review_rows_visible(self):
+        with patch.object(STATUS, "PLAN_WORK_NOTICE", "待機: plan (malformed_plan)"), \
+             patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.sys, "stdout", _TTY()), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 20))):
+            lines = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["Open", "PR #134", "review"]))).splitlines()
+        self.assertIn("  計画task 待機: plan (malformed_plan)", lines)
+        self.assertIn("PR #134", lines)
+        self.assertLessEqual(len(lines), 20)
+
     def test_frame_keeps_compact_plan_and_command_rows_together(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \

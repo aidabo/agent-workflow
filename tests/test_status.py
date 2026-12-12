@@ -72,6 +72,29 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(json.loads(task_path.read_text())["agent"], "codex")
             self.assertEqual(len(list((root / "tasks").glob("plan-work-*.json"))), 1)
 
+    def test_plan_work_reports_malformed_record_and_assigns_valid_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/a-broken.json").write_text("{")
+            (root / "tasks/plan-work-corrupt.json").write_text("{")
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+            }))
+            (root / "plans/z-valid.json").write_text(json.dumps({
+                "plan_id": "z-valid", "requirement_id": "req", "status": "draft", "task_ids": [],
+            }))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "codex"]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(len(result["assigned"]), 1)
+            self.assertEqual(result["assigned"][0]["agent"], "codex")
+            self.assertIn("malformed_plan", [item["reason"] for item in result["waiting"]])
+            self.assertTrue(any(item["reason"].startswith("malformed_plan_task") for item in result["waiting"]))
+
     def test_plan_work_requires_confirmed_requirement(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"
