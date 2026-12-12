@@ -263,7 +263,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         task_count = len(plan.get("task_ids", [])) if isinstance(plan.get("task_ids"), list) else 0
         action = plan_user_action(plan, records)
         line = (
-            f"  {short_text(plan.get('plan_id', '?'), 30):<30} "
+            f"  計画 {short_text(plan.get('plan_id', '?'), 30):<30} "
             f"{short_text(plan.get('status', '?'), 8):<8} "
             f"review={short_text(review_status, 18):<18} task={task_count:>2} "
             f"次={plan_action_label(action)}"

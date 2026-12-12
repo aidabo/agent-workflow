@@ -517,18 +517,31 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
     max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
     plan_records = state_records("plans")
-    visible_plan_count = sum(
-        1 for plan in plan_records
+    visible_plan_actions = [
+        plan_user_action(plan, records)
+        for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", "")))
         if plan.get("status") in {"draft", "approved"}
         and plan_user_action(plan, records)
-    )
+    ]
+    visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     available_orchestrator_rows = max(0, max_orchestrator_rows - 2)
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
-    max_plan_details = min(4, plan_budget)
-    if visible_plan_count > max_plan_details and max_plan_details == plan_budget:
-        max_plan_details = max(0, max_plan_details - 1)
-    rendered_plan_rows = min(visible_plan_count, max_plan_details) + (1 if visible_plan_count > max_plan_details else 0)
+    plan_row_costs = [
+        1 + (visual_rows([f"  コマンド: {action}"], terminal_columns) if action.startswith("@orch ") else 0)
+        for action in visible_plan_actions[:4]
+    ]
+    max_plan_details = 0
+    rendered_plan_rows = 0
+    for row_cost in plan_row_costs:
+        candidate = max_plan_details + 1
+        omission_rows = 1 if visible_plan_count > candidate else 0
+        if rendered_plan_rows + row_cost + omission_rows > plan_budget:
+            break
+        max_plan_details = candidate
+        rendered_plan_rows += row_cost
+    if visible_plan_count > max_plan_details:
+        rendered_plan_rows += 1
     remaining_orchestrator_rows = max(0, available_orchestrator_rows - rendered_plan_rows)
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned, max_plan_details=max_plan_details)

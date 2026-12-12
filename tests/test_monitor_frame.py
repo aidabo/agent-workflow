@@ -73,6 +73,20 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertLess(rendered.index("計画 p-1"), rendered.index("実装・割り当て"))
         self.assertLess(rendered.index("… 他 4 計画"), rendered.index("実装・割り当て"))
 
+    def test_frame_keeps_compact_plan_and_command_rows_together(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS, "format_orchestrator_lines", return_value=[
+                 "  要件 clarified=1 | 計画 draft=1",
+                 "  task 未割当=0 割当済/実行中=0 完了=0",
+                 "  計画 plan-1                       draft    review=not_started   task= 0 次=approve→内容確認",
+                 "  コマンド: @orch plan approve plan-1",
+             ]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertLess(rendered.index("計画 plan-1"), rendered.index("実装・割り当て"))
+        self.assertLess(rendered.index("コマンド: @orch plan approve plan-1"), rendered.index("実装・割り当て"))
+
     def test_task_status_fields_keep_text_and_add_color(self):
         line = STATUS.color_task_line(
             "  codex  coding  task-1  busy  内容=work  次=test PR=#1 test=passed review=approved",

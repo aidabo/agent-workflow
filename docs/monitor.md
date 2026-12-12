@@ -62,7 +62,8 @@ monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`また�
 `r`は更新、`q`は終了、`tmux:prefix+L`は前のtmux sessionへ戻る操作である。標準tmuxではprefixが
 `Ctrl-b`なので、`Ctrl-b`を押してから`Shift-l`を押す。prefixは環境により変更できる。
 
-計画欄は、計画ID、状態、review、task数、次の操作を短い列として表示する。次の操作は
+計画欄は、計画ID、状態、review、task数、次の操作を短い列として表示する。例えば
+`計画 plan-x draft review=approved task= 2 次=approve→内容確認` のように表示する。次の操作は
 `approve→内容確認`、`指摘修正→再レビュー`、`assign`などの短いラベルにし、画面幅が狭くても
 判断できるようにする。実行可能な`@orch ...`は、計画行とは別の`コマンド:`行へ完全な形で表示し、
 省略されないコピー用の情報を確保する。これはmonitorから直接入力するのではなく、表示された
