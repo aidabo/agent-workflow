@@ -1514,6 +1514,11 @@ def resume_prompt(candidate: dict[str, Any]) -> str:
         lines.append(f"last review: {json.dumps(candidate['review'], ensure_ascii=False, sort_keys=True)}")
     lines.extend([
         "同じworkspace・branchの未完了作業から続けてください。",
+        "前のセッションで担当していた作業内容と未完了のnext actionを確認してから続けてください。",
+        "自分が担当したPR、commit、review結果、未push変更の履歴を確認し、現在のHEADとの差分を確認してください。",
+        "対象workspaceのdocs/**とAGENTS.mdなどの作業ルール文書を確認してください。",
+        "agent-context.jsonが存在する場合はread-onlyのcontext設定として解決結果を確認し、ファイル自体は編集しないでください。",
+        "task JSON、checkpoint、PR、review、docs/**、agent-context.jsonの内容が矛盾する場合は、作業を進めずneeds_humanとして報告してください。",
         "既存の変更、PR、レビュー結果を確認し、新しいtask/PRや重複pushを作らないでください。",
         "branch、PR、head、未commit変更に矛盾があれば、作業を止めて警告してください。",
         "作業開始後は通常どおりstatus heartbeat/test/checkpoint/endを更新してください。",
