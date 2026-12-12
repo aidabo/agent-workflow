@@ -122,6 +122,28 @@ class MonitorDataTests(unittest.TestCase):
             self.assertFalse(any("@orch assign" in line for line in lines))
             self.assertTrue(any("依存待ち" in line for line in lines))
 
+    def test_workflow_table_keeps_review_and_next_step_in_distinct_columns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "changes_requested"},
+            }))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "state": "idle",
+                "task_status": "ready", "pipeline_managed": True, "agent": None,
+            }))
+            lines = format_orchestrator_lines(root, show_headers=True)
+            plan = next(line for line in lines if line.startswith("  計画 "))
+            task = next(line for line in lines if line.startswith("  未割当 "))
+            self.assertIn("review=changes_requested", plan)
+            self.assertIn("次=agent:指摘修正→再レビュー", plan)
+            self.assertEqual(plan.count(" │ "), 4)
+            self.assertEqual(task.count(" │ "), 3)
+            self.assertIn("次=planレビュー/承認後に割当", task)
+
     def test_draft_plan_without_tasks_does_not_advertise_approval(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

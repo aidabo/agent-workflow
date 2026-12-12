@@ -264,9 +264,15 @@ def unassigned_next_step(reason: str) -> str:
     return "停止理由を確認"
 
 
+def table_cell(value: object, width: int) -> str:
+    """Pad by terminal display width so Japanese labels form stable columns."""
+    rendered = truncate_display(str(value), width)
+    return rendered + " " * max(0, width - display_width(rendered))
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4,
-                              include_guidance: bool = True) -> list[str]:
+                              include_guidance: bool = True, show_headers: bool = False) -> list[str]:
     base = root or state_root()
     records = records if records is not None else task_records(base)
     requirements = state_records("requirements", base)
@@ -300,17 +306,28 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         if plan.get("status") in {"draft", "approved"}
         and plan_user_action(plan, records)
     ]
+    if show_headers and visible_plans and max_plan_details:
+        lines.append(truncate_display(
+            "  PLAN " + " │ ".join((table_cell("plan ID", 30), table_cell("次の担当・操作", 30),
+                                  table_cell("状態", 8), table_cell("review", 24), "task")), width))
     for plan in visible_plans[:max_plan_details]:
         review = plan.get("ai_review")
         review_status = review.get("status", "not_started") if isinstance(review, dict) else "not_started"
         task_count = len(plan.get("task_ids", [])) if isinstance(plan.get("task_ids"), list) else 0
         action = plan_user_action(plan, records)
-        line = (
-            f"  計画 {short_text(plan.get('plan_id', '?'), 30):<30} "
-            f"次={plan_action_label(action)} "
-            f"{short_text(plan.get('status', '?'), 8):<8} "
-            f"review={short_text(review_status, 18):<18} task={task_count:>2}"
-        )
+        if show_headers:
+            line = "  計画 " + " │ ".join((
+                table_cell(plan.get("plan_id", "?"), 30),
+                table_cell(f"次={plan_action_label(action)}", 30),
+                table_cell(plan.get("status", "?"), 8),
+                table_cell(f"review={review_status}", 24),
+                f"task={task_count:>2}",
+            ))
+        else:
+            line = (f"  計画 {short_text(plan.get('plan_id', '?'), 30):<30} "
+                    f"次={plan_action_label(action)} "
+                    f"{short_text(plan.get('status', '?'), 8):<8} "
+                    f"review={short_text(review_status, 18):<18} task={task_count:>2}")
         lines.append(truncate_display(line, width))
         guidance = plan_guidance(action)
         if guidance and include_guidance:
@@ -320,17 +337,27 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
             lines.append(f"  コマンド: {command}")
     if len(visible_plans) > max_plan_details:
         lines.append(truncate_display(f"  … 他 {len(visible_plans) - max_plan_details} 計画", width))
+    if show_headers and unassigned and max_unassigned:
+        lines.append(truncate_display(
+            "  TASK " + " │ ".join((table_cell("task ID", 28), table_cell("次のステップ", 30),
+                                  table_cell("状態", 10), "待機理由")), width))
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)
         summary = task_summary(task, 38)
         full_reason = unassigned_reason(task, by_id, plans, records)
         reason = short_text(full_reason, 42)
-        line = (
-            f"  未割当 {task_id} [{short_text(task.get('task_status', '?'), 12)}] "
-            f"次={unassigned_next_step(full_reason)} 待ち={reason}"
-        )
-        if summary:
-            line += f" 内容={summary}"
+        if show_headers:
+            line = "  未割当 " + " │ ".join((
+                table_cell(task_id, 28),
+                table_cell(f"次={unassigned_next_step(full_reason)}", 30),
+                table_cell(task.get("task_status", "?"), 10),
+                f"待ち={reason}",
+            ))
+        else:
+            line = (f"  未割当 {task_id} [{short_text(task.get('task_status', '?'), 12)}] "
+                    f"次={unassigned_next_step(full_reason)} 待ち={reason}")
+            if summary:
+                line += f" 内容={summary}"
         lines.append(truncate_display(line, width))
     if len(unassigned) > max_unassigned:
         omitted = "、".join(

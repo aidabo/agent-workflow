@@ -57,6 +57,28 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertNotIn("PR・コードレビュー", rendered)
         self.assertIn("計画・設計 | plan / review / 次", rendered)
 
+    def test_workflow_table_headers_stay_in_their_sections(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "changes_requested"},
+            }))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "pipeline_managed": True,
+                "agent": None, "state": "idle", "task_status": "ready",
+            }))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+                 patch.object(STATUS, "agent_lines", return_value=[]):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertLess(rendered.index("PLAN plan ID"), rendered.index("実装・割り当て"))
+        self.assertGreater(rendered.index("TASK task ID"), rendered.index("実装・割り当て"))
+        self.assertLess(rendered.index("TASK task ID"), rendered.index("未割当 task"))
+
     def test_frame_keeps_plan_omission_in_plan_section(self):
         reviews = _EmptyReviews()
         records = []

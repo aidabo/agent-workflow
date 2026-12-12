@@ -515,6 +515,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
+    show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
     max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - 1 - MIN_REVIEW_ROWS)
     plan_records = state_records("plans")
     visible_plan_actions = [
@@ -525,7 +526,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     ]
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
-    available_orchestrator_rows = max(0, max_orchestrator_rows - 2)
+    available_orchestrator_rows = max(0, max_orchestrator_rows - 2 - (2 if show_workflow_headers else 0))
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
     def plan_rows(with_guidance: bool) -> tuple[int, int]:
         count = 0
@@ -549,7 +550,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     remaining_orchestrator_rows = max(0, available_orchestrator_rows - rendered_plan_rows)
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
-                                            max_plan_details=max_plan_details, include_guidance=include_guidance)
+                                            max_plan_details=max_plan_details, include_guidance=include_guidance,
+                                            show_headers=show_workflow_headers)
     orchestrator_rows = visual_rows(orchestrator, terminal_columns)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - MIN_REVIEW_ROWS
     # format_task_lines may append one omission row after the visible task rows.
@@ -569,7 +571,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  計画 ", "  コマンド:", "  案内:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  計画 ", "  PLAN ", "  コマンド:", "  案内:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
     AGENT_ROWS[0] = len(agents)
