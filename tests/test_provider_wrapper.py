@@ -8,10 +8,16 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.provider_wrapper import run
+from agent_workflow.provider_wrapper import SYSTEM_PROMPT, run
 
 
 class ProviderWrapperTests(unittest.TestCase):
+    def test_orchestrator_system_prompt_preserves_read_only_approval_boundaries(self):
+        self.assertIn("read-only current source of truth", SYSTEM_PROMPT)
+        self.assertIn("do not implement code, assign", SYSTEM_PROMPT)
+        self.assertIn("tasks, approve plans", SYSTEM_PROMPT)
+        self.assertIn("contradictory", SYSTEM_PROMPT)
+
     def request(self):
         return {
             "schema_version": 1,

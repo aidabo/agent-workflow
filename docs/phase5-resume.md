@@ -160,6 +160,21 @@ last test / last review / checkpoint_at
 next action
 ```
 
+再開promptを受け取った担当agentは、作業を再開する前に前セッションの作業内容と未完了の`next action`、
+自分が担当したPR・commit・review結果・未push変更を確認する。さらに対象workspaceの`docs/**`、
+`AGENTS.md`などのルール文書、`agent-context.json`（存在する場合）のread-only解決結果、task JSONと
+checkpointを確認する。これらの内容に矛盾がある場合は編集・pushせず、`needs_human`として報告する。
+
+`agent-context.json`は参照解決用の設定であり、再開時にも編集してはならない。再開promptは会話履歴を
+復元するものではないため、前セッションの判断を推測せず、PR・review・docs・contextの現在の記録を
+確認してから作業を続ける。
+
+新規assignmentのworkerも同じ確認を行う。assignment notificationを受け取ったら、対象repositoryの
+`docs/**`、`AGENTS.md`などのルール文書、task/checkpoint、git status・branch・HEAD、既存PR・review・
+未push変更を確認する。既存PRや同じ目的のbranch/worktreeを再利用し、plan approve、task assign、merge、
+未merge・未push・未確認・他task利用中・remote保持方針不明のbranch/worktree削除は実行しない。不明点や記録間の矛盾は
+`needs_human`として報告する。
+
 branch、PR、head、review、human確認状態に警告があるtaskは自動投入せず、`resume`出力とmonitorで確認する。自動投入後もagentは通常のheartbeat、test、checkpoint、end更新を行う。
 
 ## 状態別の扱い
