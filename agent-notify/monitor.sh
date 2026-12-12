@@ -26,9 +26,35 @@ if [[ ! "$review_live_percent" =~ ^[0-9]+$ ]] || ((10#$review_live_percent < 10 
   exit 1
 fi
 workflow_workspace="${AGENT_WORKFLOW_WORKSPACE:-${AGENTS_PROJECT_ROOT:-$(pwd)}}"
+if [[ -z "${AGENT_WORKFLOW_WORKSPACE:-}" && -z "${AGENTS_PROJECT_ROOT:-}" ]]; then
+  search_dir="$workflow_workspace"
+  while [[ "$search_dir" != "/" ]]; do
+    if [[ -f "$search_dir/agents.yaml" ]]; then
+      workflow_workspace="$search_dir"
+      break
+    fi
+    search_dir="$(dirname "$search_dir")"
+  done
+fi
 workflow_state_root="${AGENT_WORKFLOW_STATE_ROOT:-}"
 workflow_auto_advance="${AGENT_WORKFLOW_AUTO_ADVANCE:-1}"
-workflow_auto_assign_agents="${AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS:-}"
+if [[ -v AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS ]]; then
+  workflow_auto_assign_agents="$AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"
+else
+  agents_config="$workflow_workspace/agents.yaml"
+  [[ -f "$agents_config" ]] || agents_config="$script_dir/agents.yaml"
+  workflow_auto_assign_agents="$(awk -F: '
+    /^[[:space:]]*cli:[[:space:]]*/ {
+      value=$2
+      sub(/[[:space:]]+#.*/, "", value)
+      gsub(/[[:space:]]/, "", value)
+      if (value ~ /^(claude|codex|deepseek)$/ && !seen[value]++) {
+        printf "%s%s", separator, value
+        separator = ","
+      }
+    }
+  ' "$agents_config" 2>/dev/null || true)"
+fi
 workflow_auto_notify_assignments="${AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS:-1}"
 workflow_assignment_send_delay="${AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY:-0.3}"
 workflow_env="AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workflow_workspace")"
