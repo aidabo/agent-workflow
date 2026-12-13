@@ -252,8 +252,9 @@ def assignment_prompt(event: dict) -> str:
         lines.append("acceptance_criteria:")
         lines.extend(f"- {value}" for value in criteria if isinstance(value, str))
     if event.get("plan_work") is True:
+        plan_kind = "task草案作成" if str(event.get("task_id") or "").startswith("plan-work-draft-") else "plan/taskレビュー"
         lines.extend([
-            "現在: 計画・レビュー",
+            f"現在: {plan_kind}",
             "このpaneで行うこと: planとtask草案、既存review findingsを確認して修正する",
             "完了条件: plan/taskを再レビュー可能な状態にし、確認した内容をnext_actionへ記録する",
             "完了後: 人がreview結果を確認し、必要なら@orch plan approveを実行する",

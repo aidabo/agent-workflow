@@ -128,6 +128,22 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("担当=codex", line)
         self.assertIn("次=完了後にreview確認", line)
 
+    def test_current_workflow_line_distinguishes_assigned_idle_and_approved_history(self):
+        from agent_workflow.monitor_data import current_workflow_line
+        assigned = current_workflow_line(
+            [{"plan_id": "plan", "status": "draft"}],
+            [{"plan_id": "plan", "task_id": "plan-work-review-plan", "plan_work": True,
+              "agent": "claude", "state": "idle", "task_status": "ready"}],
+        )
+        approved = current_workflow_line(
+            [{"plan_id": "plan", "status": "approved"}],
+            [{"plan_id": "plan", "task_id": "plan-work-review-plan", "plan_work": True,
+              "agent": "claude", "state": "busy", "task_status": "in_progress"}],
+        )
+        self.assertIn("計画task着手待ち", assigned)
+        self.assertIn("担当=claude", assigned)
+        self.assertIn("workflow待機中", approved)
+
     def test_current_workflow_line_ignores_completed_plan_work(self):
         from agent_workflow.monitor_data import current_workflow_line
         line = current_workflow_line(
