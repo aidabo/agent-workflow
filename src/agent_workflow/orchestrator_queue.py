@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -317,9 +318,29 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             if completed.returncode != 0:
                 raise ValueError(completed.stderr.strip() or completed.stdout.strip() or "plan approval failed")
             try:
-                return {"plan": json.loads(completed.stdout), "approved": True}
+                result = {"plan": json.loads(completed.stdout), "approved": True}
             except json.JSONDecodeError as exc:
                 raise ValueError("plan-approve returned invalid JSON") from exc
+            configured = [value.strip() for value in os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
+            if not configured:
+                return result
+            try:
+                agents = [safe_id(value, "agent") for value in configured]
+            except ValueError as exc:
+                result["auto_assign"] = {"state": "needs_human", "reason": str(exc)}
+                return result
+            assign_args = [str(ROOT / "bin/agent-status"), "assign-ready", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id]
+            for agent in agents:
+                assign_args.extend(["--agent", agent])
+            assignment = subprocess.run(assign_args, capture_output=True, text=True, check=False)
+            if assignment.returncode != 0:
+                result["auto_assign"] = {"state": "needs_human", "reason": assignment.stderr.strip() or assignment.stdout.strip() or "automatic assignment failed"}
+                return result
+            try:
+                result["auto_assign"] = {"state": "completed", **json.loads(assignment.stdout)}
+            except json.JSONDecodeError:
+                result["auto_assign"] = {"state": "needs_human", "reason": "assign-ready returned invalid JSON"}
+            return result
         requirement_id = params.get("requirement_id")
         requirements_dir = root / "requirements"
         candidates = []
