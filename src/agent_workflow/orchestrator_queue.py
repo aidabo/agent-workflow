@@ -22,6 +22,25 @@ VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 
 
+def resolve_auto_assign_agents(root: Path, workspace: str) -> list[str]:
+    """Resolve assignment providers using the same opt-in order as monitor."""
+    if (root / "auto-assign.disabled").exists():
+        return []
+    configured = os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS")
+    if configured is not None:
+        return [value for value in (item.strip() for item in configured.split(",")) if value in {"claude", "codex", "deepseek"}]
+    candidates = [Path(workspace) / "agents.yaml", ROOT / "agent-notify" / "agents.yaml"]
+    agents_file = next((path for path in candidates if path.is_file()), None)
+    if not agents_file:
+        return []
+    resolved: list[str] = []
+    for raw in agents_file.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^\s*cli:\s*([^\s#]+)", raw)
+        if match and match.group(1) in {"claude", "codex", "deepseek"} and match.group(1) not in resolved:
+            resolved.append(match.group(1))
+    return resolved
+
+
 def queue_root(root: Path) -> Path:
     return root / "orchestrator"
 
@@ -321,7 +340,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 result = {"plan": json.loads(completed.stdout), "approved": True}
             except json.JSONDecodeError as exc:
                 raise ValueError("plan-approve returned invalid JSON") from exc
-            configured = [value.strip() for value in os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
+            configured = resolve_auto_assign_agents(root, command["workspace"])
             if not configured:
                 return result
             try:
