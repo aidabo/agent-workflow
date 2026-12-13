@@ -12,6 +12,8 @@ import subprocess
 import sys
 import uuid
 import tempfile
+import shutil
+from urllib.parse import urlparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1343,6 +1345,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
                     raise ValueError(f"plan {plan_id} has malformed ai_review.{finding_key}")
                 if findings:
                     raise ValueError(f"plan {plan_id} has unresolved {finding_key}")
+        _verify_workflow_docs_pr(workspace, root, plan, args.target_workspace)
         requirement_id = plan.get("requirement_id")
         if requirement_id is not None:
             if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
@@ -1374,6 +1377,92 @@ def command_plan_approve(args: argparse.Namespace) -> int:
         write_assignment_record(path, plan)
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
+
+
+def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], explicit_target: str | None) -> None:
+    """Require the generated docs PR to be merged before approving a workflow plan."""
+    plan_id = safe_id(str(plan.get("plan_id") or ""), "plan_id")
+    targets: list[Path] = []
+    if explicit_target:
+        targets = [expand_path(explicit_target, workspace)]
+    else:
+        task_ids = plan.get("task_ids") if isinstance(plan.get("task_ids"), list) else []
+        repo_dirs = []
+        for task_id in task_ids:
+            if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+                continue
+            task = read_json(path_for(root, "tasks", task_id))
+            if isinstance(task, dict) and isinstance(task.get("repo_dir"), str) and task["repo_dir"]:
+                repo_dirs.append(expand_path(task["repo_dir"], workspace))
+        targets = [Path(value) for value in sorted({str(path) for path in repo_dirs})]
+        if len(targets) > 1:
+            if any(
+                (target / "docs" / "workflows" / plan_id / "workflow.json").is_file()
+                or (target.parent / f"{target.name}-workflow-{plan_id}").is_dir()
+                for target in targets
+            ):
+                raise ValueError(f"plan {plan_id} docs PR target is ambiguous; use --target-workspace")
+            return
+        if not targets:
+            targets = [workspace]
+    manifest_candidates: list[tuple[Path, Path, dict[str, Any]]] = []
+    for target in targets:
+        candidate_roots = [target]
+        workflow_worktree = target.parent / f"{target.name}-workflow-{plan_id}"
+        if workflow_worktree != target and workspace in workflow_worktree.parents:
+            candidate_roots.append(workflow_worktree)
+        for candidate_root in candidate_roots:
+            if not candidate_root.is_dir():
+                continue
+            manifest_path = candidate_root / "docs" / "workflows" / plan_id / "workflow.json"
+            if manifest_path.is_file():
+                check_path(candidate_root, workspace)
+                if manifest_path.is_symlink():
+                    raise ValueError(f"workflow manifest must not be a symlink: {manifest_path}")
+                manifest_candidates.append((candidate_root, manifest_path, read_object(manifest_path, "workflow manifest")))
+            elif candidate_root == workflow_worktree and candidate_root.is_dir():
+                check_path(candidate_root, workspace)
+                raise ValueError(f"plan {plan_id} workflow worktree exists but its manifest is missing")
+    if not manifest_candidates:
+        if any((target.parent / f"{target.name}-workflow-{plan_id}").is_dir() for target in targets):
+            raise ValueError(f"plan {plan_id} workflow docs manifest is missing; docs PR status cannot be verified")
+        return
+    candidates_with_pr = [item for item in manifest_candidates if isinstance(item[2].get("docs_pr"), dict) and item[2].get("docs_pr")]
+    if not candidates_with_pr:
+        raise ValueError(f"plan {plan_id} requires a docs PR before approval")
+    for pr_repo, manifest_path, manifest in candidates_with_pr:
+        docs_pr = manifest.get("docs_pr")
+        if not isinstance(docs_pr, dict) or not docs_pr.get("number"):
+            raise ValueError(f"plan {plan_id} requires a docs PR before approval")
+        number = docs_pr.get("number")
+        if isinstance(number, bool) or (not isinstance(number, int) and not (isinstance(number, str) and number.isdigit())) or int(number) <= 0:
+            raise ValueError(f"plan {plan_id} has invalid docs PR number")
+        pr_url = docs_pr.get("url")
+        parsed_url = urlparse(pr_url) if isinstance(pr_url, str) else None
+        if not parsed_url or parsed_url.scheme != "https" or parsed_url.netloc != "github.com" or not re.fullmatch(r"/[^/]+/[^/]+/pull/[1-9][0-9]*", parsed_url.path):
+            raise ValueError(f"plan {plan_id} has invalid docs PR URL")
+        url_match = re.fullmatch(r"/([^/]+)/([^/]+)/pull/([1-9][0-9]*)", parsed_url.path)
+        remote = subprocess.run(["git", "-C", str(pr_repo), "remote", "get-url", "origin"], capture_output=True, text=True, check=False)
+        remote_match = re.search(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?\s*$", remote.stdout.strip()) if remote.returncode == 0 else None
+        if not url_match or not remote_match or (url_match.group(1), url_match.group(2)) != (remote_match.group(1), remote_match.group(2)) or int(url_match.group(3)) != int(number):
+            raise ValueError(f"plan {plan_id} docs PR URL does not belong to target repository")
+        gh = shutil.which("gh")
+        if not gh:
+            raise ValueError("gh CLI is required to verify the workflow docs PR")
+        pr_ref = str(pr_url)
+        try:
+            completed = subprocess.run([gh, "pr", "view", pr_ref, "--json", "state,mergedAt,url"], cwd=str(pr_repo), capture_output=True, text=True, check=False, timeout=15)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError(f"timed out verifying workflow docs PR #{number}") from exc
+        if completed.returncode != 0:
+            raise ValueError(completed.stderr.strip() or "could not verify workflow docs PR")
+        try:
+            status = json.loads(completed.stdout)
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise ValueError("workflow docs PR returned invalid metadata") from exc
+        if not isinstance(status, dict) or status.get("url") != pr_url or status.get("state") != "MERGED":
+            raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} must be merged before approval")
+        return
 
 
 def command_assign(args: argparse.Namespace) -> int:
@@ -2445,6 +2534,7 @@ def main(argv: list[str] | None = None) -> int:
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")
     plan_approve.add_argument("--plan-id", required=True)
+    plan_approve.add_argument("--target-workspace")
     assign = sub.add_parser("assign")
     assignment_parser(assign, require_agent=True)
     plan_review = sub.add_parser("plan-review")

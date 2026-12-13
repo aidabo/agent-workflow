@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -370,6 +371,69 @@ class StatusTests(unittest.TestCase):
                 "--clear-findings",
             ]), 0)
             self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
+
+    def test_plan_approve_requires_merged_workflow_docs_pr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            target = workspace / "product"
+            target.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=target, check=True)
+            state = workspace / ".agent-workflow/state"
+            for kind in ("plans", "requirements", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed", "open_questions": [],
+            }))
+            (state / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "approved", "critic_findings": [], "verifier_findings": []},
+            }))
+            (state / "tasks/task.json").write_text(json.dumps({"task_id": "task", "plan_id": "plan", "repo_dir": str(target), "depends_on": []}))
+            artifact_dir = target / "docs/workflows/plan"
+            artifact_dir.mkdir(parents=True)
+            (artifact_dir / "workflow.json").write_text(json.dumps({"docs_pr": {"number": 12, "url": "https://github.com/example/product/pull/12", "state": "open"}}))
+            fake_bin = workspace / "fake-bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"OPEN\",\"mergedAt\":null,\"url\":\"https://github.com/example/product/pull/12\"}'\n")
+            gh.chmod(0o755)
+            previous_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 2)
+                gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\",\"url\":\"https://github.com/example/product/pull/12\"}'\n")
+                self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 0)
+            finally:
+                os.environ["PATH"] = previous_path
+
+    def test_plan_approve_finds_manifest_in_workflow_worktree_and_uses_pr_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            target = workspace / "product"
+            target.mkdir()
+            state = workspace / ".agent-workflow/state"
+            for kind in ("plans", "requirements", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "requirements/req.json").write_text(json.dumps({"requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed", "open_questions": []}))
+            (state / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": ["task"], "ai_review": {"status": "approved", "critic_findings": [], "verifier_findings": []}}))
+            (state / "tasks/task.json").write_text(json.dumps({"task_id": "task", "plan_id": "plan", "repo_dir": str(target), "depends_on": []}))
+            worktree = workspace / "product-workflow-plan"
+            (worktree / "docs/workflows/plan").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=worktree, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=worktree, check=True)
+            (worktree / "docs/workflows/plan/workflow.json").write_text(json.dumps({"docs_pr": {"number": 12, "url": "https://github.com/example/product/pull/12", "state": "open"}}))
+            fake_bin = workspace / "fake-bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\",\"url\":\"https://github.com/example/product/pull/12\"}'\n")
+            gh.chmod(0o755)
+            previous_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 0)
+            finally:
+                os.environ["PATH"] = previous_path
 
     def test_plan_approve_rejects_unresolved_requirement_questions(self):
         with tempfile.TemporaryDirectory() as tmp:
