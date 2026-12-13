@@ -367,7 +367,7 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
     plan_status = short_text(plan.get("status") or "未作成", 24)
     if review.get("status") and review.get("status") != "approved":
         plan_status = f"{plan_status}/{short_text(review['status'], 20)}"
-    task_status = short_text(task.get("task_status") or ("未作成" if not task else task.get("state") or "unknown"), 24)
+    task_status = short_text(task.get("task_status") or ("" if not task else task.get("state") or "unknown"), 24)
     provider = short_text(task.get("agent") or "未割当", 20)
     if task.get("agent") and task.get("state"):
         provider = f"{provider}/{short_text(task['state'], 16)}"
@@ -387,15 +387,15 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None) if requirement_id else None
     requirement_name = (requirement or {}).get("desired_outcome") or (requirement or {}).get("title") or requirement_id or "未作成"
     plan_name = plan.get("title") or plan_id or "未作成"
-    lines = [f"  artifact 要件: {short_text(requirement_name, 56)}", f"  artifact plan: {short_text(plan_name, 56)}"]
     tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
     tasks.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    header = f"  対象要件 {table_cell('要件名', 28)}│ {table_cell('plan', 28)}│ {table_cell('task', 40)}"
     if not tasks:
-        lines.append("  artifact task: 未作成")
-    else:
-        for task in tasks[:max_tasks]:
-            task_name = task.get("summary") or task.get("task_id") or "未作成"
-            lines.append(f"  artifact task: {short_text(task_name, 56)}")
+        return [header, f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell('', 40)}"]
+    lines = [header]
+    for task in tasks[:max_tasks]:
+        task_name = task.get("summary") or task.get("task_id") or "未作成"
+        lines.append(f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell(task_name, 40)}")
     return lines
 
 
