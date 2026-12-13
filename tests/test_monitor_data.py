@@ -122,6 +122,50 @@ class MonitorDataTests(unittest.TestCase):
             self.assertFalse(any("@orch assign" in line for line in lines))
             self.assertTrue(any("依存待ち" in line for line in lines))
 
+    def test_workflow_table_keeps_review_and_next_step_in_distinct_columns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "changes_requested"},
+            }))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "state": "idle",
+                "task_status": "ready", "pipeline_managed": True, "agent": None,
+            }))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 40))):
+                lines = format_orchestrator_lines(root, show_headers=True)
+            plan = next(line for line in lines if line.startswith("  計画 "))
+            task = next(line for line in lines if line.startswith("  未割当 "))
+            self.assertIn("review=changes_requested", plan)
+            self.assertIn("次=agent:指摘修正→再レビュー", plan)
+            self.assertEqual(plan.count(" │ "), 4)
+            self.assertEqual(task.count(" │ "), 3)
+            self.assertIn("次=planレビュー/承認後に割当", task)
+            task_header = next(line for line in lines if line.startswith("  TASK "))
+            self.assertEqual(display_width(task_header.split("│", 1)[0]), display_width(task.split("│", 1)[0]))
+
+    def test_workflow_table_sanitizes_control_characters_in_cells(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan\x1b[2J", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "changes_requested"},
+            }))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan\x1b[2J", "pipeline_managed": True,
+                "agent": None, "state": "idle", "task_status": "ready\nunsafe",
+            }))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 40))):
+                lines = format_orchestrator_lines(root, show_headers=True)
+            self.assertFalse(any("\x1b" in line or "\n" in line for line in lines))
+            self.assertTrue(any(line.startswith("  計画 plan[2J") for line in lines))
+            self.assertTrue(any("ready unsafe" in line for line in lines))
+
     def test_draft_plan_without_tasks_does_not_advertise_approval(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
