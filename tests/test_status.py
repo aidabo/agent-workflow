@@ -17,6 +17,40 @@ from agent_workflow.status import atomic_write, latest_review, main, reject_secr
 
 
 class StatusTests(unittest.TestCase):
+    def test_workflow_artifacts_materialize_and_reuse_docs_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            target = Path(tmp) / "product"
+            target.mkdir()
+            for kind in ("plans", "requirements", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "background": "B", "problem": "P", "desired_outcome": "O",
+                "acceptance_criteria": ["C"], "scope": [], "non_goals": [], "constraints": [],
+            }))
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "title": "Plan", "status": "draft",
+                "task_ids": ["task"], "acceptance_criteria": ["C"], "ai_review": {"status": "pending"},
+            }))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "summary": "S", "goal": "G",
+                "next_action": "N", "phase": "docs", "state": "idle", "task_status": "ready",
+            }))
+            args = ["workflow-artifacts", "--workspace", tmp, "--state-root", str(root),
+                    "--plan-id", "plan", "--target-workspace", str(target)]
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main(args), 0)
+                self.assertEqual(main(args), 0)
+            folder = target / "docs/workflows/plan"
+            self.assertTrue((folder / "summary.md").is_file())
+            self.assertTrue((folder / "plan.md").is_file())
+            self.assertTrue((folder / "task-plan.md").is_file())
+            self.assertTrue((folder / "verification-matrix.md").is_file())
+            manifest = json.loads((folder / "workflow.json").read_text())
+            self.assertEqual(manifest["stage"], "plan_review")
+
     def test_plan_review_work_assigns_idle_agent_without_approving_implementation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"
