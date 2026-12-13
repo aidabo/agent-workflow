@@ -251,6 +251,13 @@ def assignment_prompt(event: dict) -> str:
     if isinstance(criteria, list) and criteria:
         lines.append("acceptance_criteria:")
         lines.extend(f"- {value}" for value in criteria if isinstance(value, str))
+    if event.get("plan_work") is True:
+        lines.extend([
+            "現在: 計画・レビュー",
+            "このpaneで行うこと: planとtask草案、既存review findingsを確認して修正する",
+            "完了条件: plan/taskを再レビュー可能な状態にし、確認した内容をnext_actionへ記録する",
+            "完了後: 人がreview結果を確認し、必要なら@orch plan approveを実行する",
+        ])
     lines.extend([
         "agent-context.json は workspace の read-only context 設定です。product data や task の正本ではありません。",
         "存在する場合は agent-status context --context-file <workspace>/agent-context.json で screenshot/reference/repo の解決結果を確認し、agent-context.json 自体は編集しないでください。",

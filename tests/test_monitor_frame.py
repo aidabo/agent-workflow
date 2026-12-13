@@ -288,6 +288,9 @@ class MonitorFrameTests(unittest.TestCase):
     def test_plan_work_prompt_keeps_implementation_branch_out_of_scope(self):
         prompt = STATUS.assignment_prompt({"task_id": "plan-work-review-p", "plan_id": "p", "plan_work": True})
         self.assertIn("計画・レビュー用task", prompt)
+        self.assertIn("現在: 計画・レビュー", prompt)
+        self.assertIn("完了条件: plan/taskを再レビュー可能", prompt)
+        self.assertIn("完了後: 人がreview結果を確認", prompt)
         self.assertNotIn("無ければ専用branchを作成", prompt)
 
     def test_deepseek_pane_title_wins_over_claude_launcher_child(self):
