@@ -266,7 +266,7 @@ def unassigned_next_step(reason: str) -> str:
 
 def table_cell(value: object, width: int) -> str:
     """Pad by terminal display width so Japanese labels form stable columns."""
-    rendered = truncate_display(str(value), width)
+    rendered = truncate_display(short_text(value, 128), width)
     return rendered + " " * max(0, width - display_width(rendered))
 
 
@@ -339,7 +339,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         lines.append(truncate_display(f"  … 他 {len(visible_plans) - max_plan_details} 計画", width))
     if show_headers and unassigned and max_unassigned:
         lines.append(truncate_display(
-            "  TASK " + " │ ".join((table_cell("task ID", 28), table_cell("次のステップ", 30),
+            "  TASK   " + " │ ".join((table_cell("task ID", 28), table_cell("次のステップ", 30),
                                   table_cell("状態", 10), "待機理由")), width))
     for task in unassigned[:max_unassigned]:
         task_id = short_text(task.get("task_id", "?"), 28)

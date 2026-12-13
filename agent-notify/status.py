@@ -526,7 +526,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     ]
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
-    available_orchestrator_rows = max(0, max_orchestrator_rows - 2 - (2 if show_workflow_headers else 0))
+    header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
+    available_orchestrator_rows = max(0, max_orchestrator_rows - 2 - header_count)
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
     def plan_rows(with_guidance: bool) -> tuple[int, int]:
         count = 0
