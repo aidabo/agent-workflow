@@ -75,11 +75,11 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
     if verb == "task-draft":
         params = {}
         index = 0
-        options = {"--plan-id": "plan_id", "--task-id": "task_id", "--summary": "summary", "--goal": "goal", "--next-action": "next_action", "--acceptance-criteria": "acceptance_criteria"}
+        options = {"--plan-id": "plan_id", "--task-id": "task_id", "--summary": "summary", "--goal": "goal", "--next-action": "next_action", "--acceptance-criteria": "acceptance_criteria", "--repo": "repo", "--repo-dir": "repo_dir", "--branch": "branch", "--base-branch": "base_branch", "--purpose-key": "purpose_key"}
         while index < len(tokens):
             key = options.get(tokens[index])
             if not key or index + 1 >= len(tokens):
-                raise ValueError("task-draft accepts --plan-id, --task-id, --summary, --goal, --next-action, and repeated --acceptance-criteria")
+                raise ValueError("task-draft accepts task metadata options and repeated --acceptance-criteria")
             if key == "acceptance_criteria":
                 params.setdefault(key, []).append(tokens[index + 1])
             else:

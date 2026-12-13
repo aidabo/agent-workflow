@@ -1,6 +1,6 @@
 # Workflow artifact lifecycle
 
-状態: 部分実装。`agent-status workflow-artifacts` による成果物生成とmanifest更新は実装済み。docs PR生成、自動cross-review接続、docs PR merge gateは未実装である。
+状態: 部分実装。`agent-status workflow-artifacts` による成果物生成とmanifest更新、および既知の`repo_dir`を持つtask草案後の自動materializeは実装済み。docs PR生成、自動cross-review接続、docs PR merge gateは未実装である。
 
 ## 目的
 
@@ -69,6 +69,8 @@ docs/workflows/<workflow-id>/
 ```
 
 `workflow.json`は対象workspaceの`<workspace>/.agent-workflow/state/`を正本とする派生スナップショットである。controllerが再生成し、利用者やagentが手編集しない。`stage`は保存された状態を置き換えず、`plan.status`、requirement confirmation、taskの`phase`/`state`/`task_status`、docs PRのmerge stateから導出する。再生成時にstateと異なる値を残さない。
+
+task草案に`repo_dir`が記録されている場合、orchestratorはtask作成後にこのmaterializeを自動実行する。`repo_dir`が無い、複数repositoryで対象が曖昧、または対象ディレクトリが安全に確定できない場合は、task作成を消さずに`artifacts.state=needs_human`として理由を返す。
 
 成果物のMarkdownは初回生成時に作成し、既存ファイルは`--force`なしでは保持する。`workflow.json`はcanonical stateから毎回再生成し、既存manifestのdocs PR情報など、stateにまだ保存されていない連携情報だけを保持する。`--force`はMarkdownを上書きし、壊れたまたはobjectでない`workflow.json`を置き換える（その場合、読み取れないmanifestの連携情報は復元できない）。
 
