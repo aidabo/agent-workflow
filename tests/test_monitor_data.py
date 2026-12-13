@@ -349,6 +349,35 @@ class MonitorDataTests(unittest.TestCase):
             self.assertEqual(len(lines), 4)
             self.assertIn("他 9 task", lines[-1])
 
+    def test_completed_tasks_show_newest_first_with_date(self):
+        records = [
+            {"task_id": "old", "state": "done", "updated_at": "2025-01-01", "summary": "Old work"},
+            {"task_id": "new", "state": "done", "updated_at": "2026-12-07", "summary": "New work"},
+        ]
+        lines = format_task_lines(records=records, max_rows=1)
+        self.assertIn("new", lines[0])
+        self.assertIn("完了=2026-12-07", lines[0])
+        self.assertNotIn("old", lines[0])
+
+    def test_completed_at_outranks_later_metadata_update(self):
+        records = [
+            {"task_id": "latest", "state": "done", "completed_at": "2026-12-08T04:00:00+00:00",
+             "updated_at": "2026-12-08T04:00:00+00:00"},
+            {"task_id": "older", "state": "done", "completed_at": "2026-12-07T04:00:00+00:00",
+             "updated_at": "2026-12-10T04:00:00+00:00"},
+        ]
+        lines = format_task_lines(records=records, max_rows=1)
+        self.assertIn("latest", lines[0])
+        self.assertIn("完了=2026-12-08", lines[0])
+
+    def test_full_utc_timestamp_is_a_complete_local_date(self):
+        from agent_workflow.monitor_data import completed_date
+        from datetime import datetime
+        stamp = "2026-12-07T15:30:00+00:00"
+        expected = datetime.fromisoformat(stamp).astimezone().date().isoformat()
+        self.assertEqual(completed_date({"updated_at": stamp}), expected)
+        self.assertEqual(len(completed_date({"updated_at": stamp})), 10)
+
     def test_missing_test_status_is_displayed_as_dash(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

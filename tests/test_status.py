@@ -872,6 +872,8 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main(["end", *args]), 0)
             data = json.loads((Path(tmp) / ".agent-workflow/state/checkpoints/task-1.json").read_text())
             self.assertEqual(data["task_status"], "done")
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
+            self.assertEqual(task["completed_at"], task["updated_at"])
 
     def test_checkpoint_rejects_unknown_task(self):
         with tempfile.TemporaryDirectory() as tmp:

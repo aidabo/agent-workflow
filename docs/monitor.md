@@ -41,6 +41,7 @@ monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して
 monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。確認済み要件に紐づくdraft planの草案作成・指摘対応は、実装taskと別の計画taskとして空きagentへ自動割当する。割当結果・不正なstateの待機理由は計画欄に表示する。担当agentは`status begin/heartbeat/test/checkpoint/end`で計画taskを更新し、完了時に`end`を記録する。
 
 cross-reviewは進行中agent paneを使用せず、review専用worktree上のsubagent/background processで実行する。review結果はinboxへ保存し、作業paneがbusyの間は通知も保留する。reviewのためにagentの`current_task_id`を切り替えない。
+レビュー進捗の`remaining:`には、現行HEADですでに結果を記録したreviewerを再掲しない。DeepSeekはClaude CLIを内部で使用していても、reviewer identityは`deepseek`のまま扱う。
 
 `AGENT_WORKFLOW_AUTO_ADVANCE=0`はMERGED検出と次taskの自動assignだけを止め、既にqueueにあるassignment eventの配送は止めない。配送も止める場合は`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`を併用する。`AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY`はpaste後にEnterを送るまでの0以上の秒数で、既定は`0.3`である。
 
@@ -52,7 +53,8 @@ paneのcurrent pathがtaskの`repo_dir`配下なら配送対象になる。汎�
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。
 
 task欄はpane高さから表示行数を計算し、最大8件まで表示する（省略行を除く）。通常は既存互換の
-「割当・進行中」表示で、未割当pipeline taskを除外し、完了taskをactive taskの後に表示する。
+「割当・進行中」表示で、未割当pipeline taskを除外し、完了taskをactive taskの後に更新日時の新しい順で表示する。
+完了行には`end`またはPR merge時に記録した`completed_at`をローカル日付で表示する。古いtaskにこの値が無い場合だけ`updated_at`を使う。PRのmergeだけでtask stateがdoneになっていなければ、完了行には現れない。
 `a`で「全task」表示へ切り替えると、未割当・pending・active・完了・errorを含めて同じtask欄を
 閲覧できる。`j`/`k`または上下矢印で1行ずつスクロールし、`g`/`G`で先頭・末尾へ移動する。
 表示位置は`表示 N-M / 全件数 task`として示す。pane状態行はprovider行に表示し、低いpaneでは
@@ -86,7 +88,8 @@ boardは上から時刻ヘッダー、`provider` pane状態、`PR・コードレ
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
 場合は既存sessionのreview-live高さも設定値へ再調整する。
-短いboardではcross-reviewのPR一覧を最低3行（summary、Open、PR）確保し、task詳細を先に省略する。
+boardでは画面高の約4分の1（最大10行）と実際に取得したreview行数の小さい方をcross-reviewへ先に確保し、残りを計画・task欄へ配分する。
+短いboardでも最低3行（summary、Open、PR）を確保し、task詳細を先に省略する。
 100列未満は短い従来形式へ切り替える。monitorのboardとreview-liveは異常終了時に
 終了コードが0以外なら3秒後から段階的に再起動する（最大30秒間隔）。
 `q`やCtrl-Cによる正常終了（終了コード0）は再起動しない。再起動ループを止める場合は

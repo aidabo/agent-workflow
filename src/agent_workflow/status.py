@@ -686,6 +686,7 @@ def command_advance(args: argparse.Namespace) -> int:
                 continue
             current.update({
                 "phase": "done", "state": "done", "task_status": "done",
+                "completed_at": current.get("completed_at") or pr_data.get("mergedAt"),
                 "merged_at": pr_data.get("mergedAt"),
                 "merge_commit": (pr_data.get("mergeCommit") or {}).get("oid"),
                 "updated_at": now(),
@@ -2137,6 +2138,8 @@ def command_status(args: argparse.Namespace) -> int:
         "created_at": timestamp if not previous_task else None,
         "updated_at": timestamp,
     }
+    if args.command == "end":
+        task_updates["completed_at"] = previous_task.get("completed_at") or timestamp
     if args.review_status or args.review_summary:
         task_updates["review"] = {
             "status": args.review_status,

@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -411,12 +412,28 @@ def task_summary(record: dict, limit: int = 48) -> str:
     return ""
 
 
+def completed_date(record: dict) -> str:
+    """Prefer the completion timestamp and render it in the monitor's local time."""
+    value = record.get("completed_at") or record.get("updated_at")
+    if not isinstance(value, str) or not value:
+        return "-"
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone().date().isoformat()
+    except ValueError:
+        return short_text(value, 10)
+
+
 def task_display_records(records: list[dict], include_unassigned: bool = True, include_pending: bool = False) -> list[dict]:
     pending = [record for record in records if record.get("state") != "done" and is_assignment_pending(record)]
     active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
     if not include_unassigned:
         active = [record for record in active if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")]
-    completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
+    completed = sorted(
+        (record for record in records if record.get("state") == "done" and not is_assignment_pending(record)),
+        key=lambda record: (short_text(record.get("completed_at") or record.get("updated_at"), 64),
+                            short_text(record.get("task_id"), 64)),
+        reverse=True,
+    )
     return (pending if include_pending else []) + active + completed
 
 
@@ -488,6 +505,8 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         pr = f"#{record['pr']}" if record.get("pr") else "-"
         task_id = short_text(record.get("task_id", "?"), 32)
         goal = task_summary(record)
+        if record.get("state") == "done":
+            goal = f"完了={completed_date(record)} {goal}"
         next_action = short_text(record.get("next_action"), 48)
         detail_action = truncate_display(next_action or '-', 8) if checkpoint_info else next_action or '-'
         detail = f"次={detail_action}"
