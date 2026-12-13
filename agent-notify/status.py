@@ -42,7 +42,7 @@ CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
 WORKFLOW_STATUS = HERE.parent / "bin" / "agent-status"
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
-RED, YELLOW, MAGENTA, CYAN = "\033[31m", "\033[33m", "\033[35m", "\033[36m"
+RED, GREEN, YELLOW, MAGENTA, CYAN, BLINK = "\033[31m", "\033[32m", "\033[33m", "\033[35m", "\033[36m", "\033[5m"
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 DIM_SPAN = re.compile(r"\x1b\[2m.*?(\x1b\[0m|\x1b\[22m|$)")
@@ -398,7 +398,7 @@ def agent_lines(records: list[dict] | None = None) -> list[str]:
         if len(parts) != 5 or parts[0] == me or not parts[3].isdigit():
             continue
         session, index, pane_id, pid, title = parts
-        agent = agent_of(int(pid), children)
+        agent = agent_of(int(pid), children, title)
         if agent:
             pane_count[agent] = pane_count.get(agent, 0) + 1
             pane_rows.append((session, index, pane_id, title, agent))
@@ -536,6 +536,39 @@ def color_workflow_header(line: str) -> str:
     return line
 
 
+def color_workflow_flow(line: str) -> str:
+    """Color completed workflow stages and blink only the next transition."""
+    marker = "  FLOW "
+    if line.startswith(marker):
+        prefix, flow = "", line[len(marker):]
+    elif " | FLOW " in line:
+        prefix, flow = line.split(" | FLOW ", 1)
+        marker = " | FLOW "
+    else:
+        return line
+    stages = flow.split(" → ")
+    completed = [
+        any(token in stage for token in ("[confirmed]", "[clarified]", "[approved]", "[done]"))
+        or (stage.startswith("provider[") and "/done]" in stage)
+        for stage in stages
+    ]
+    current = next((index for index, value in enumerate(completed) if not value), len(stages))
+    colored: list[str] = []
+    for index, stage in enumerate(stages):
+        if index < current:
+            colored.append(f"{GREEN}{stage}{RESET}")
+        elif index == current:
+            colored.append(f"{YELLOW}{BOLD}{stage}{RESET}")
+        else:
+            colored.append(f"{DIM}{stage}{RESET}")
+        if index < len(stages) - 1:
+            arrow = " → "
+            if index == current:
+                arrow = f"{BLINK}{YELLOW}{arrow}{RESET}"
+            colored.append(arrow)
+    return f"{prefix}{marker}{''.join(colored)}"
+
+
 def section_rule(width: int) -> str:
     """Return a one-row separator between the board's major sections."""
     return f"{DIM}{'─' * max(1, width)}{RESET}"
@@ -549,6 +582,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
     review_lines = reviews.render()
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
+    plan_records = state_records("plans")
+    show_workflow_flow = terminal_rows >= 28 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
     show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
     review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
@@ -563,7 +598,6 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     orchestrator_minimum = 4 if terminal_rows < 20 else 2
     compact_safety = int(terminal_rows <= 24)
     max_orchestrator_rows = max(orchestrator_minimum, terminal_rows - FRAME_FIXED_ROWS - section_rule_budget - compact_safety - len(agents) - review_target - task_target - bool(notice))
-    plan_records = state_records("plans")
     visible_plan_actions = [
         plan_user_action(plan, records)
         for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", "")))
@@ -573,7 +607,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
-    available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - header_count)
+    available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - int(show_workflow_flow) - header_count)
     # Compact panes keep plan actions ahead of unassigned detail rows.
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count and terminal_rows >= 24 else 0))
     if terminal_rows < 24 and any(plan_action_command(action) for action in visible_plan_actions):
@@ -601,7 +635,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
                                             max_plan_details=max_plan_details, include_guidance=include_guidance,
-                                            show_headers=show_workflow_headers)
+                                            show_headers=show_workflow_headers, include_flow=show_workflow_flow)
+    orchestrator = [color_workflow_flow(line) for line in orchestrator]
     orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - review_target
     # format_task_lines may append one omission row after the visible task rows.
@@ -620,7 +655,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  FLOW ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     plan_details = [color_workflow_header(line) for line in raw_plan_details]
     implementation_details = [

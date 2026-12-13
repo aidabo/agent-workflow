@@ -9,10 +9,51 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_flow_line
 
 
 class MonitorDataTests(unittest.TestCase):
+    def test_workflow_flow_line_shows_interview_plan_task_and_provider(self):
+        line = workflow_flow_line(
+            [{"requirement_id": "req-1", "status": "clarified", "confirmation_status": "confirmed"}],
+            [{"plan_id": "plan-1", "requirement_id": "req-1", "status": "draft", "ai_review": {"status": "pending"}}],
+            [{"plan_id": "plan-1", "task_id": "task-1", "task_status": "ready", "agent": None}],
+        )
+        self.assertIn("interview(要件)[confirmed]", line)
+        self.assertIn("plan(計画)[draft/pending]", line)
+        self.assertIn("task[ready]", line)
+        self.assertIn("provider[未割当]", line)
+
+    def test_workflow_flow_line_does_not_mix_unrelated_requirement_or_task(self):
+        line = workflow_flow_line(
+            [{"requirement_id": "req-a", "status": "clarified", "confirmation_status": "confirmed", "updated_at": "2026-02-02"},
+             {"requirement_id": "req-b", "status": "clarified", "confirmation_status": "pending", "updated_at": "2026-02-03"}],
+            [{"plan_id": "plan-a", "requirement_id": "req-a", "status": "draft", "updated_at": "2026-02-01"}],
+            [{"task_id": "unrelated", "task_status": "in_progress", "agent": "claude"}],
+        )
+        self.assertIn("interview(要件)[confirmed]", line)
+        self.assertIn("task[未作成]", line)
+        self.assertIn("provider[未割当]", line)
+
+    def test_workflow_flow_line_ignores_done_task_when_active_task_exists(self):
+        line = workflow_flow_line(
+            [{"requirement_id": "req", "confirmation_status": "confirmed"}],
+            [{"plan_id": "plan", "requirement_id": "req", "status": "approved"}],
+            [{"plan_id": "plan", "task_id": "done", "task_status": "done", "state": "done", "agent": "codex", "updated_at": "2026-03-02"},
+             {"plan_id": "plan", "task_id": "next", "task_status": "ready", "state": "idle", "agent": None, "updated_at": "2026-03-01"}],
+        )
+        self.assertIn("task[ready]", line)
+        self.assertIn("provider[未割当]", line)
+        self.assertNotIn("task[done]", line)
+
+    def test_workflow_flow_line_shows_done_task_when_plan_is_complete(self):
+        line = workflow_flow_line(
+            [{"requirement_id": "req", "confirmation_status": "confirmed"}],
+            [{"plan_id": "plan", "requirement_id": "req", "status": "approved"}],
+            [{"plan_id": "plan", "task_id": "done", "task_status": "done", "state": "done", "agent": "codex", "updated_at": "2026-03-02"}],
+        )
+        self.assertIn("task[done]", line)
+        self.assertIn("provider[codex/done]", line)
     def test_orchestrator_lines_show_requirement_plan_and_unassigned_dependency(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

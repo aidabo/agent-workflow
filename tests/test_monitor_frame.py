@@ -32,6 +32,27 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_workflow_flow_colors_completed_current_and_next_arrow(self):
+        line = "  現在: plan review | FLOW interview(要件)[confirmed] → plan(計画)[draft/pending] → task[ready] → provider[未割当]"
+        colored = STATUS.color_workflow_flow(line)
+        self.assertIn(STATUS.GREEN, colored)
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD, colored)
+        self.assertIn(STATUS.BLINK + STATUS.YELLOW, colored)
+
+    def test_workflow_flow_marks_completed_provider_stage_green(self):
+        line = "  FLOW interview(要件)[confirmed] → plan(計画)[approved] → task[done] → provider[codex/done]"
+        colored = STATUS.color_workflow_flow(line)
+        self.assertNotIn(STATUS.YELLOW + STATUS.BOLD + "provider[codex/done]", colored)
+        self.assertIn(STATUS.GREEN + "provider[codex/done]", colored)
+
+    def test_workflow_flow_is_kept_on_its_own_row(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "state_records", side_effect=lambda kind: [{"plan_id": "plan", "status": "draft"}] if kind == "plans" else []), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertIn("FLOW interview(要件)", rendered)
     def test_monitor_key_decoder_prioritizes_arrow_sequences(self):
         self.assertEqual(STATUS.decode_monitor_key("\x1b[A"), "up")
         self.assertEqual(STATUS.decode_monitor_key("\x1b[B"), "down")
@@ -318,6 +339,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane1 — role [provider=deepseek]"), "deepseek")
         self.assertEqual(STATUS.agent_of(10, {10: ["/usr/local/bin/codex"]}, "pane1 — deepseek-output-check [provider=codex]"), "codex")
         self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane4 — claude [provider=claude]"), "claude")
+
+    def test_agent_lines_preserves_deepseek_pane_identity_with_claude_child(self):
+        panes = "ThinkAI-Agents\t1.1\t%1\t123\tpane1 [provider=deepseek]"
+        with patch.object(STATUS, "current_session", return_value="monitor"), \
+             patch.object(STATUS, "process_children", return_value={123: ["claude"]}), \
+             patch.object(STATUS, "run", return_value=panes):
+            lines = STATUS.agent_lines(records=[])
+        self.assertIn("deepseek", lines[0])
 
     def test_delivery_pastes_then_acks_exact_assignment(self):
         event = {
