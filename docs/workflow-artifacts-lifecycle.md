@@ -94,7 +94,9 @@ reviewが`approved`になった後だけ、monitorに次を表示する。
 | `plan_human_review` | `docs_human_review` / `ready_for_review` |
 | `implementation_assign` | approved plan / task `ready` |
 | `implementation` | `assigned`・`coding`・`test` / `in_progress` |
+| `implementation_review` | `code_review` / `ready_for_review` |
 | `code_human_review` | `code_human_review` / `ready_for_review` |
+| `done` | `done` / `done` |
 
 `needs_human`、provider error、review limit、task state矛盾、repository/branch不一致は自動で先へ進めず、理由と担当をmonitorへ表示する。
 

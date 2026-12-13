@@ -26,7 +26,7 @@ agentはplanとtask草案をまとめてreviewする。`needs_human`は自動割
 | interview完了・summary確認待ち | 「仕様summaryを確認し、修正点がなければ確認してください」 |
 | plan draft・review指摘あり | 「planの指摘を確認・修正し、再レビューを依頼してください」 |
 | plan draft・承認待ち | 「planを確認し、`@orch plan approve <plan-id>`を実行してください」 |
-| task生成済み・assign待ち | 「taskを確認し、`@orch assign <task-id> <agent>`を実行してください」 |
+| task生成済み・assign待ち | 「設定時はcontrollerが自動assign。未設定時はtaskを確認し、`@orch assign <task-id> <agent>`を実行してください」 |
 | assign済み・worker待ち | 「agent paneにtask指示を送信済み。workerの開始を待っています」 |
 | worker完了・review待ち | 「成果物とテストを確認し、reviewまたは次の承認を行ってください」 |
 
