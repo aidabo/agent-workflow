@@ -45,7 +45,7 @@ flowchart LR
   R --> P[plan draft]
   P --> PA[人がplan承認]
   PA --> T[plan所属task生成]
-  T --> AS[人がassign承認]
+  T --> AS[設定時: controller自動assign<br/>通常: 人が@orch assign]
   AS --> W[worker実行]
   PA -. spec／planを説明材料として参照 .-> V[@orch explain-video]
   P -. 説明材料 .-> V

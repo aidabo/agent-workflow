@@ -67,6 +67,8 @@ docs/workflows/<workflow-id>/
 }
 ```
 
+`workflow.json`は対象repositoryのstate rootを正本とする派生スナップショットである。`stage`は保存された状態を置き換えず、`plan.status`、requirement confirmation、taskの`phase`/`state`/`task_status`、docs PRのmerge stateから導出する。再生成時にstateと異なる値を残さない。
+
 実装PRのコードは各taskが担当するsource pathを変更する。成果物フォルダはworkflowの共通証跡として使い、すべての実装コードをdocsへ移さない。
 
 ## 自動reviewと人の境界
@@ -80,8 +82,7 @@ reviewが`approved`になった後だけ、monitorに次を表示する。
 現在: plan確認待ち | plan=<plan-id> | 担当=人 | 次=@orch plan approve <plan-id>
 ```
 
-人のplan approve後、pipeline implementation taskがreadyになり、空きprovider paneへ自動assignする。
-実装taskはplan approve前にassignしない。
+人のplan approve後、pipeline implementation taskがreadyになる。`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されている場合だけ、controllerが空きprovider paneへ自動assignする。設定がない場合はmonitorに`@orch assign <task-id> <agent>`を表示し、人がassignする。実装taskはdocs PR mergeとplan approveの両方が完了するまでassignしない。
 
 既存の`phase`/`task_status`との対応は次の通りである。
 
@@ -105,12 +106,12 @@ reviewが`approved`になった後だけ、monitorに次を表示する。
 | `summary_human_review` | summary確認待ち | summaryを確認・修正 | 人がsummaryを確認する |
 | `plan_draft` | plan/task草案作成中 | agentの完了を待つ | docs成果物が揃う |
 | `plan_review` | plan/task review中 | review完了を待つ | provider reviewが完了する |
-| `plan_human_review` | plan確認待ち | `@orch plan approve` | 人がplanを承認する |
+| `plan_human_review` | docs PR merge・plan確認待ち | docs PRを確認・merge後に`@orch plan approve` | docs PR mergeとplan承認が完了する |
 | `implementation_assign` | 実装task割当待ち | 空きagentを待つ | task notificationが配送される |
 | `implementation` | 実装中 | agentのPRを待つ | test・PR・reviewが揃う |
 | `code_human_review` | merge判断待ち | PRを確認・merge | PRがmergeされる |
 
-現在行は表より先に表示する。表は詳細確認用とし、計画欄にはplan id、担当、状態、review、task数、次の操作を表示する。実装欄にはtask id、担当、state、次のステップ、待機理由を表示する。
+現在行は表より先に表示する。表は詳細確認用とし、計画欄にはplan id、担当、状態、review、task数、次の操作を表示する。実装欄にはtask id、担当、state、次のステップ、待機理由を表示する。`stage`はこの現在行用の表示ラベルであり、state rootの正本recordではない。
 
 ## 完了と再開
 
