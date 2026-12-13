@@ -68,7 +68,7 @@ docs/workflows/<workflow-id>/
 }
 ```
 
-`workflow.json`は対象repositoryのstate rootを正本とする派生スナップショットである。`stage`は保存された状態を置き換えず、`plan.status`、requirement confirmation、taskの`phase`/`state`/`task_status`、docs PRのmerge stateから導出する。再生成時にstateと異なる値を残さない。
+`workflow.json`は対象workspaceの`<workspace>/.agent-workflow/state/`を正本とする派生スナップショットである。controllerが再生成し、利用者やagentが手編集しない。`stage`は保存された状態を置き換えず、`plan.status`、requirement confirmation、taskの`phase`/`state`/`task_status`、docs PRのmerge stateから導出する。再生成時にstateと異なる値を残さない。
 
 実装PRのコードは各taskが担当するsource pathを変更する。成果物フォルダはworkflowの共通証跡として使い、すべての実装コードをdocsへ移さない。
 
