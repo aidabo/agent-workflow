@@ -52,7 +52,8 @@ paneのcurrent pathがtaskの`repo_dir`配下なら配送対象になる。汎�
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。
 
 task欄はpane高さから表示行数を計算し、最大8件まで表示する（省略行を除く）。通常は既存互換の
-「割当・進行中」表示で、未割当pipeline taskを除外し、完了taskをactive taskの後に表示する。
+「割当・進行中」表示で、未割当pipeline taskを除外し、完了taskをactive taskの後に更新日時の新しい順で表示する。
+完了行には記録済みの完了日を表示する。PRのmergeだけでtask stateがdoneになっていなければ、完了行には現れない。
 `a`で「全task」表示へ切り替えると、未割当・pending・active・完了・errorを含めて同じtask欄を
 閲覧できる。`j`/`k`または上下矢印で1行ずつスクロールし、`g`/`G`で先頭・末尾へ移動する。
 表示位置は`表示 N-M / 全件数 task`として示す。pane状態行はprovider行に表示し、低いpaneでは
@@ -86,7 +87,8 @@ boardは上から時刻ヘッダー、`provider` pane状態、`PR・コードレ
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
 場合は既存sessionのreview-live高さも設定値へ再調整する。
-短いboardではcross-reviewのPR一覧を最低3行（summary、Open、PR）確保し、task詳細を先に省略する。
+boardでは画面高の約4分の1（最大10行）をcross-reviewのPR一覧へ先に確保し、残りを計画・task欄へ配分する。
+短いboardでも最低3行（summary、Open、PR）を確保し、task詳細を先に省略する。
 100列未満は短い従来形式へ切り替える。monitorのboardとreview-liveは異常終了時に
 終了コードが0以外なら3秒後から段階的に再起動する（最大30秒間隔）。
 `q`やCtrl-Cによる正常終了（終了コード0）は再起動しない。再起動ループを止める場合は

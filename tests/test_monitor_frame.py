@@ -416,6 +416,41 @@ class MonitorFrameTests(unittest.TestCase):
                     os.environ["AGENT_WORKFLOW_STATE_ROOT"] = previous
             self.assertLessEqual(len(lines), 24)
 
+    def test_frame_shows_multiple_open_prs_and_recent_done_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "status": "draft", "task_ids": ["task-0"],
+                "ai_review": {"status": "changes_requested"},
+            }))
+            for index in range(8):
+                (root / f"tasks/unassigned-{index}.json").write_text(json.dumps({
+                    "task_id": f"unassigned-{index}", "plan_id": "plan", "pipeline_managed": True,
+                    "agent": None, "state": "idle", "task_status": "ready",
+                }))
+            for index in range(4):
+                (root / f"tasks/active-{index}.json").write_text(json.dumps({
+                    "task_id": f"active-{index}", "agent": "codex", "state": "busy", "task_status": "in_progress",
+                }))
+            for index in range(6):
+                (root / f"tasks/done-{index}.json").write_text(json.dumps({
+                    "task_id": f"done-{index}", "agent": "codex", "state": "done", "task_status": "done",
+                    "updated_at": f"2026-12-{index + 1:02d}",
+                }))
+            review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(6)), "Done", "merged"])
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((180, 34))), \
+                 patch.object(STATUS, "agent_lines", return_value=["agent-a", "agent-b"]), \
+                 patch.object(STATUS, "PLAN_WORK_NOTICE", ""):
+                lines = STATUS.ANSI.sub("", STATUS.frame(review)).splitlines()
+            self.assertLessEqual(len(lines), 34)
+            self.assertIn("PR #5", "\n".join(lines))
+            self.assertIn("done-5", "\n".join(lines))
+            self.assertNotIn("done-0", "\n".join(lines))
+
     def test_frame_fits_small_terminals_when_task_omission_row_is_present(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

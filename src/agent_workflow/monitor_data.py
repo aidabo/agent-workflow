@@ -416,7 +416,12 @@ def task_display_records(records: list[dict], include_unassigned: bool = True, i
     active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
     if not include_unassigned:
         active = [record for record in active if record.get("agent") or not is_pipeline_unassigned(record) or record.get("error")]
-    completed = [record for record in records if record.get("state") == "done" and not is_assignment_pending(record)]
+    completed = sorted(
+        (record for record in records if record.get("state") == "done" and not is_assignment_pending(record)),
+        key=lambda record: (short_text(record.get("updated_at") or record.get("completed_at"), 64),
+                            short_text(record.get("task_id"), 64)),
+        reverse=True,
+    )
     return (pending if include_pending else []) + active + completed
 
 
@@ -488,6 +493,8 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         pr = f"#{record['pr']}" if record.get("pr") else "-"
         task_id = short_text(record.get("task_id", "?"), 32)
         goal = task_summary(record)
+        if record.get("state") == "done":
+            goal = f"完了={short_text(record.get('updated_at') or record.get('completed_at'), 10) or '-'} {goal}"
         next_action = short_text(record.get("next_action"), 48)
         detail_action = truncate_display(next_action or '-', 8) if checkpoint_info else next_action or '-'
         detail = f"次={detail_action}"

@@ -349,6 +349,16 @@ class MonitorDataTests(unittest.TestCase):
             self.assertEqual(len(lines), 4)
             self.assertIn("他 9 task", lines[-1])
 
+    def test_completed_tasks_show_newest_first_with_date(self):
+        records = [
+            {"task_id": "old", "state": "done", "updated_at": "2025-01-01", "summary": "Old work"},
+            {"task_id": "new", "state": "done", "updated_at": "2026-12-07", "summary": "New work"},
+        ]
+        lines = format_task_lines(records=records, max_rows=1)
+        self.assertIn("new", lines[0])
+        self.assertIn("完了=2026-12-07", lines[0])
+        self.assertNotIn("old", lines[0])
+
     def test_missing_test_status_is_displayed_as_dash(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
