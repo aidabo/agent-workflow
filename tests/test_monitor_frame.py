@@ -103,6 +103,23 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn(f"{STATUS.BOLD}{STATUS.YELLOW}  PLAN ", rendered)
         self.assertIn(f"{STATUS.BOLD}{STATUS.CYAN}  TASK ", rendered)
 
+    def test_major_board_sections_have_horizontal_rules(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            rendered = STATUS.frame(_EmptyReviews())
+        rule = f"{STATUS.DIM}{'─' * 120}{STATUS.RESET}"
+        self.assertEqual(rendered.count(rule), 2)
+
+    def test_short_panes_omit_section_rules_to_keep_plan_visible(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=["agent-a", "agent-b"]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 16))), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertNotIn("─" * 30, rendered)
+
     def test_workflow_table_uses_compact_rows_below_size_threshold(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -288,7 +305,14 @@ class MonitorFrameTests(unittest.TestCase):
     def test_plan_work_prompt_keeps_implementation_branch_out_of_scope(self):
         prompt = STATUS.assignment_prompt({"task_id": "plan-work-review-p", "plan_id": "p", "plan_work": True})
         self.assertIn("計画・レビュー用task", prompt)
+        self.assertIn("現在: plan/taskレビュー", prompt)
+        self.assertIn("完了条件: plan/taskを再レビュー可能", prompt)
+        self.assertIn("完了後: 人がreview結果を確認", prompt)
         self.assertNotIn("無ければ専用branchを作成", prompt)
+
+    def test_plan_work_prompt_names_draft_stage(self):
+        prompt = STATUS.assignment_prompt({"task_id": "plan-work-draft-p", "plan_id": "p", "plan_work": True})
+        self.assertIn("現在: task草案作成", prompt)
 
     def test_deepseek_pane_title_wins_over_claude_launcher_child(self):
         self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane1 — role [provider=deepseek]"), "deepseek")
