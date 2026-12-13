@@ -112,9 +112,9 @@ def _latest_interview(root: Path, run_id: str | None = None) -> dict[str, Any] |
     return max(runs, key=lambda run: str(run.get("updated_at") or run.get("created_at") or ""))
 
 
-def _materialize_workflow_artifacts(command: dict[str, Any], root: Path, plan_id: str, target_workspace: str | None = None, allow_auto_target: bool = False) -> dict[str, Any]:
+def _materialize_workflow_artifacts(command: dict[str, Any], root: Path, plan_id: str, allow_auto_target: bool = False) -> dict[str, Any]:
     """Refresh docs artifacts after a task identifies an unambiguous product repo."""
-    if not target_workspace and not allow_auto_target:
+    if not allow_auto_target:
         return {"state": "needs_human", "reason": "repo_dir is not recorded"}
     args = [str(ROOT / "bin/agent-status"), "workflow-artifacts", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id]
     completed = subprocess.run(args, capture_output=True, text=True, check=False)
@@ -367,15 +367,19 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         acceptance = params.get("acceptance_criteria", [])
         if not isinstance(acceptance, list) or not all(isinstance(item, str) and item.strip() for item in acceptance):
             raise ValueError("task-draft acceptance_criteria must be a list of non-empty strings")
-        metadata_keys = ("repo", "repo_dir", "branch", "base_branch", "purpose_key")
-        for key in metadata_keys:
+        metadata_options = {"repo": "--repo", "repo_dir": "--repo-dir", "branch": "--branch", "base_branch": "--base-branch", "purpose_key": "--purpose-key"}
+        for key in metadata_options:
             value = params.get(key)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"task-draft {key} must be a non-empty string")
         task_id = safe_id(params["task_id"], "task_id")
         existing_task = read_json(root / "tasks" / f"{task_id}.json")
         if isinstance(existing_task, dict) and existing_task:
-            same_metadata = all(existing_task.get(key) == params.get(key) for key in metadata_keys)
+            plan_for_defaults = read_json(root / "plans" / f"{plan_id}.json")
+            expected_metadata = {key: params.get(key) for key in metadata_options}
+            if "purpose_key" not in params:
+                expected_metadata["purpose_key"] = (plan_for_defaults.get("requirement_id") if isinstance(plan_for_defaults, dict) else None) or plan_id
+            same_metadata = all(existing_task.get(key) == value for key, value in expected_metadata.items())
             if all(existing_task.get(key) == params[key] for key in ("plan_id", "summary", "goal", "next_action")) and existing_task.get("acceptance_criteria", []) == acceptance and same_metadata:
                 plan_repaired = False
                 with assignment_lock(root):
@@ -396,7 +400,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         args = [str(ROOT / "bin/agent-status"), "task-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--task-id", task_id, "--summary", params["summary"], "--goal", params["goal"], "--next-action", params["next_action"]]
         for item in acceptance:
             args.extend(["--acceptance-criteria", item])
-        for key, option in (("repo", "--repo"), ("repo_dir", "--repo-dir"), ("branch", "--branch"), ("base_branch", "--base-branch"), ("purpose_key", "--purpose-key")):
+        for key, option in metadata_options.items():
             if params.get(key):
                 args.extend([option, str(params[key])])
         completed = subprocess.run(args, capture_output=True, text=True, check=False)

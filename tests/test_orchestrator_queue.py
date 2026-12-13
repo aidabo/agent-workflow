@@ -313,6 +313,22 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["result"]["artifacts"]["state"], "needs_human")
             self.assertFalse((workspace / "docs/workflows").exists())
 
+    def test_task_draft_reuses_default_purpose_key_on_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified"}))
+            (root / "plans/plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "requirement_id": "req-1", "status": "draft", "task_ids": []}))
+            payload = {"plan_id": "plan-1", "task_id": "task-1", "summary": "S", "goal": "G", "next_action": "N", "acceptance_criteria": []}
+            enqueue(workspace, root, "codex", "task-draft", payload, "retry-purpose-1")
+            self.assertEqual(process_once(root)[0]["state"], "succeeded")
+            enqueue(workspace, root, "codex", "task-draft", payload, "retry-purpose-2")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "succeeded")
+            self.assertTrue(result["result"]["reused"])
+
     def test_task_draft_materializes_artifacts_when_repo_dir_is_known(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
