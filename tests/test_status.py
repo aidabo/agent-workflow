@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -376,6 +377,8 @@ class StatusTests(unittest.TestCase):
             workspace = Path(tmp)
             target = workspace / "product"
             target.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=target, check=True)
             state = workspace / ".agent-workflow/state"
             for kind in ("plans", "requirements", "tasks"):
                 (state / kind).mkdir(parents=True)
@@ -417,6 +420,8 @@ class StatusTests(unittest.TestCase):
             (state / "tasks/task.json").write_text(json.dumps({"task_id": "task", "plan_id": "plan", "repo_dir": str(target), "depends_on": []}))
             worktree = workspace / "product-workflow-plan"
             (worktree / "docs/workflows/plan").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=worktree, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=worktree, check=True)
             (worktree / "docs/workflows/plan/workflow.json").write_text(json.dumps({"docs_pr": {"number": 12, "url": "https://github.com/example/product/pull/12", "state": "open"}}))
             fake_bin = workspace / "fake-bin"
             fake_bin.mkdir()

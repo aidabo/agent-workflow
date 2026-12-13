@@ -1405,10 +1405,6 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
             return
         if not targets:
             targets = [workspace]
-    for target in targets:
-        check_path(target, workspace)
-        if not target.is_dir() or (workspace not in target.parents and target != workspace):
-            raise ValueError(f"workflow docs target must be an existing directory inside workspace: {target}")
     manifest_candidates: list[tuple[Path, Path, dict[str, Any]]] = []
     for target in targets:
         candidate_roots = [target]
@@ -1416,12 +1412,16 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
         if workflow_worktree != target and workspace in workflow_worktree.parents:
             candidate_roots.append(workflow_worktree)
         for candidate_root in candidate_roots:
+            if not candidate_root.is_dir():
+                continue
             manifest_path = candidate_root / "docs" / "workflows" / plan_id / "workflow.json"
             if manifest_path.is_file():
+                check_path(candidate_root, workspace)
                 if manifest_path.is_symlink():
                     raise ValueError(f"workflow manifest must not be a symlink: {manifest_path}")
                 manifest_candidates.append((candidate_root, manifest_path, read_object(manifest_path, "workflow manifest")))
             elif candidate_root == workflow_worktree and candidate_root.is_dir():
+                check_path(candidate_root, workspace)
                 raise ValueError(f"plan {plan_id} workflow worktree exists but its manifest is missing")
     if not manifest_candidates:
         if any((target.parent / f"{target.name}-workflow-{plan_id}").is_dir() for target in targets):
@@ -1441,6 +1441,11 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
         parsed_url = urlparse(pr_url) if isinstance(pr_url, str) else None
         if not parsed_url or parsed_url.scheme != "https" or parsed_url.netloc != "github.com" or not re.fullmatch(r"/[^/]+/[^/]+/pull/[1-9][0-9]*", parsed_url.path):
             raise ValueError(f"plan {plan_id} has invalid docs PR URL")
+        url_match = re.fullmatch(r"/([^/]+)/([^/]+)/pull/([1-9][0-9]*)", parsed_url.path)
+        remote = subprocess.run(["git", "-C", str(pr_repo), "remote", "get-url", "origin"], capture_output=True, text=True, check=False)
+        remote_match = re.search(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?\s*$", remote.stdout.strip()) if remote.returncode == 0 else None
+        if not url_match or not remote_match or (url_match.group(1), url_match.group(2)) != (remote_match.group(1), remote_match.group(2)) or int(url_match.group(3)) != int(number):
+            raise ValueError(f"plan {plan_id} docs PR URL does not belong to target repository")
         gh = shutil.which("gh")
         if not gh:
             raise ValueError("gh CLI is required to verify the workflow docs PR")
