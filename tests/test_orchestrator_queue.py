@@ -311,6 +311,25 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], "succeeded")
             self.assertEqual(result["result"]["task"]["task_id"], "task-1")
 
+    def test_task_draft_materializes_artifacts_when_repo_dir_is_known(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            product = workspace / "product"
+            product.mkdir()
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified", "desired_outcome": "demo"}))
+            (root / "plans/plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "requirement_id": "req-1", "status": "draft", "task_ids": []}))
+            enqueue(workspace, root, "codex", "task-draft", {
+                "plan_id": "plan-1", "task_id": "task-1", "summary": "実装", "goal": "完成", "next_action": "コードを確認",
+                "acceptance_criteria": ["test succeeds"], "repo_dir": str(product),
+            }, "task-artifacts-key")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "succeeded")
+            self.assertEqual(result["result"]["artifacts"]["state"], "materialized")
+            self.assertTrue((product / "docs/workflows/plan-1/plan.md").is_file())
+
     def test_plan_approve_delegates_to_canonical_status_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
