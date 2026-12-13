@@ -43,7 +43,7 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 bin/agent-status plan-approve --workspace "$WORKSPACE" --state-root "$WORKSPACE/.agent-workflow/state" --plan-id plan-001
 ```
 
-plan draftへのtask追加はagent内部の`task-draft` handoffで行う。taskはplanがdraftの間だけ作成され、docs PR mergeとplan approve後にreadyになる。`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されている場合はcontrollerが空きproviderへ自動assignし、設定されていない場合は人が`@orch assign`を実行する。人のassign操作は手動運用・例外対応として残す。
+plan draftへのtask追加はagent内部の`task-draft` handoffで行う。taskはplanがdraftの間だけ作成され、docs PR mergeとplan approve後にreadyになる。`@orch plan approve`自体はassignを実行しない。`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されている場合だけ、agent起動時またはmonitorの次のassign-ready巡回でcontrollerが空きproviderへ自動assignする。設定されていない場合はmonitorに表示された`@orch assign`を人が実行する。人のassign操作は手動運用・例外対応として残す。
 
 `@orch start`／`@orch up`と`@orch stop`／`@orch down`は専用tmux orchestrator sessionをローカル操作する。
 workflow mutationをqueueへ送るcommandではない。`bin/agent-workflow agent orch`はorchestratorをdetach起動してからworker sessionを起動し、orchestratorを起動できない場合もwarningを出してworkerの起動を続ける。

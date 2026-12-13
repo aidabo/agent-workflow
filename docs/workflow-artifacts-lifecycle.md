@@ -53,6 +53,7 @@ docs/workflows/<workflow-id>/
   "requirement_id": "interview-abc123",
   "plan_id": "plan-interview-abc123",
   "stage": "plan_review",
+  "owner": "codex",
   "artifacts": {
     "summary": "summary.md",
     "plan": "plan.md",
@@ -76,7 +77,7 @@ docs/workflows/<workflow-id>/
 summary確認後のplan/task docsはdocs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればplan-work taskへ戻して修正する。docs PRのmergeは人が行い、その後にplan approveを行う。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
-reviewが`approved`になった後だけ、monitorに次を表示する。
+reviewが`approved`になり、docs PRがmergeされた後だけ、monitorに次を表示する。
 
 ```text
 現在: plan確認待ち | plan=<plan-id> | 担当=人 | 次=@orch plan approve <plan-id>
