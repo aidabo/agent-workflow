@@ -518,6 +518,15 @@ def visual_rows(lines: list[str], width: int) -> int:
     return sum(max(1, math.ceil(display_width(ANSI.sub("", line)) / width)) for line in lines)
 
 
+def color_workflow_header(line: str) -> str:
+    """Make table headers distinct from workflow data rows."""
+    if line.startswith("  PLAN "):
+        return f"{BOLD}{YELLOW}{line}{RESET}"
+    if line.startswith("  TASK "):
+        return f"{BOLD}{CYAN}{line}{RESET}"
+    return line
+
+
 def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
     global LAST_TASK_OFFSET
     records = task_records()
@@ -586,11 +595,15 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
     review_budget = max(MIN_REVIEW_ROWS, review_budget)
     review_lines = review_lines[:review_budget]
-    plan_details = [
+    raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  計画 ", "  PLAN ", "  コマンド:", "  案内:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
-    implementation_details = [line for line in orchestrator[2:] if line not in plan_details]
+    plan_details = [color_workflow_header(line) for line in raw_plan_details]
+    implementation_details = [
+        color_workflow_header(line) if line.startswith("  TASK ") else line
+        for line in orchestrator[2:] if line not in raw_plan_details
+    ]
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = orchestrator_rows
     TASK_ROWS[0] = len(tasks)

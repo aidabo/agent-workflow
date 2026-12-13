@@ -40,7 +40,11 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.decode_monitor_key("G"), "end")
 
     def test_frame_names_the_review_plan_assignment_and_execution_sections(self):
-        with patch.object(STATUS, "task_records", return_value=[]), \
+        records = [{"task_id": "task", "plan_id": "plan", "pipeline_managed": True,
+                    "agent": None, "state": "idle", "task_status": "ready"}]
+        plans = [{"plan_id": "plan", "status": "draft", "task_ids": ["task"]}]
+        with patch.object(STATUS, "task_records", return_value=records), \
+             patch.object(STATUS, "state_records", side_effect=lambda kind: plans if kind == "plans" else []), \
              patch.object(STATUS, "agent_lines", return_value=[]), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews()))
@@ -80,6 +84,24 @@ class MonitorFrameTests(unittest.TestCase):
                 self.assertLess(rendered.index("PLAN plan ID"), rendered.index("実装・割り当て"))
                 self.assertGreater(rendered.index("TASK   task ID"), rendered.index("実装・割り当て"))
                 self.assertLess(rendered.index("TASK   task ID"), rendered.index("未割当 task"))
+
+    def test_workflow_table_headers_have_distinct_colors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "draft", "task_ids": ["task"]}))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "pipeline_managed": True,
+                "agent": None, "state": "idle", "task_status": "ready",
+            }))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+                 patch.object(STATUS.sys, "stdout", _TTY()):
+                rendered = STATUS.frame(_EmptyReviews())
+        self.assertIn(f"{STATUS.BOLD}{STATUS.YELLOW}  PLAN ", rendered)
+        self.assertIn(f"{STATUS.BOLD}{STATUS.CYAN}  TASK ", rendered)
 
     def test_workflow_table_uses_compact_rows_below_size_threshold(self):
         with tempfile.TemporaryDirectory() as tmp:

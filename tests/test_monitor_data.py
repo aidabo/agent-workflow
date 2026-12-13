@@ -63,10 +63,59 @@ class MonitorDataTests(unittest.TestCase):
                 "ai_review": {"status": "pending"}}
         work = {"task_id": "plan-work", "plan_id": "plan", "plan_work": True,
                 "state": "busy", "task_status": "in_progress"}
-        from agent_workflow.monitor_data import plan_user_action
+        from agent_workflow.monitor_data import plan_guidance, plan_user_action
         action = plan_user_action(plan, [work])
         self.assertIn("plan/taskレビュー中", action)
         self.assertIn("完了待ち", action)
+
+    def test_plan_work_owner_and_kind_are_reflected_in_next_action(self):
+        from agent_workflow.monitor_data import plan_user_action, plan_guidance
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": [],
+                "ai_review": {"status": "pending"}}
+        for task, expected in [
+            ({"task_id": "plan-work-draft-plan", "plan_id": "plan", "plan_work": True,
+              "state": "busy", "task_status": "in_progress", "agent": "claude"}, "task草案作成中"),
+            ({"task_id": "plan-work-review-plan", "plan_id": "plan", "plan_work": True,
+              "state": "idle", "task_status": "ready", "agent": None}, "計画task割当待ち"),
+            ({"task_id": "plan-work-review-plan", "plan_id": "plan", "plan_work": True,
+              "state": "blocked", "task_status": "needs_human", "agent": "claude"}, "人:plan作業の停止理由を確認"),
+        ]:
+            action = plan_user_action(plan, [task])
+            self.assertIn(expected, action)
+            prefix = "  案内:" if expected.startswith("人:") else "  入力:"
+            self.assertTrue(plan_guidance(action).startswith(prefix))
+
+    def test_stopped_plan_work_takes_priority_over_active_work_label(self):
+        from agent_workflow.monitor_data import plan_user_action
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": []}
+        task = {"task_id": "plan-work-review-plan", "plan_id": "plan", "plan_work": True,
+                "state": "blocked", "task_status": "needs_human", "agent": "claude",
+                "updated_at": "2026-12-13T00:00:00Z"}
+        action = plan_user_action(plan, [task])
+        self.assertIn("人:plan作業の停止理由を確認", action)
+        self.assertNotIn("完了待ち", action)
+
+    def test_latest_plan_work_kind_wins_over_completed_draft_history(self):
+        from agent_workflow.monitor_data import plan_user_action
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": []}
+        old = {"task_id": "plan-work-draft-plan-old", "plan_id": "plan", "plan_work": True,
+               "state": "done", "task_status": "done", "updated_at": "2026-12-12T00:00:00Z"}
+        current = {"task_id": "plan-work-review-plan-new", "plan_id": "plan", "plan_work": True,
+                   "state": "busy", "task_status": "in_progress", "agent": "claude",
+                   "updated_at": "2026-12-13T00:00:00Z"}
+        self.assertIn("plan/taskレビュー中", plan_user_action(plan, [old, current]))
+        self.assertNotIn("task草案作成中", plan_user_action(plan, [old, current]))
+
+    def test_unassigned_plan_work_is_not_reported_as_running(self):
+        from agent_workflow.monitor_data import plan_guidance, plan_user_action
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": [],
+                "ai_review": {"status": "pending"}}
+        task = {"task_id": "plan-work-review-plan", "plan_id": "plan", "plan_work": True,
+                "state": "idle", "task_status": "ready", "agent": None,
+                "updated_at": "2026-12-13T00:00:00Z"}
+        action = plan_user_action(plan, [task])
+        self.assertIn("計画task割当待ち", action)
+        self.assertNotIn("自動送信済み", plan_guidance(action) or "")
 
     def test_orchestrator_lines_show_approve_and_assign_actions(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -191,7 +240,7 @@ class MonitorDataTests(unittest.TestCase):
         from agent_workflow.monitor_data import plan_user_action
         plan = {"plan_id": "plan", "status": "draft", "task_ids": []}
         planning_task = {"task_id": "plan-work-draft-plan", "plan_id": "plan", "plan_work": True}
-        self.assertIn("plan/taskレビュー中", plan_user_action(plan, [planning_task]))
+        self.assertIn("taskを作成", plan_user_action(plan, [planning_task]))
 
     def test_plan_action_keeps_long_command_ids_copyable(self):
         long_plan = "plan-" + "p" * 50
