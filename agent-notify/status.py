@@ -472,6 +472,7 @@ AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
 FRAME_FIXED_ROWS = 6
+SECTION_RULE_ROWS = 2
 # cross-review output needs summary + Open + at least one PR row.  The board
 # adds its own section header separately, so two rows would hide every PR.
 MIN_REVIEW_ROWS = 3
@@ -535,6 +536,11 @@ def color_workflow_header(line: str) -> str:
     return line
 
 
+def section_rule(width: int) -> str:
+    """Return a one-row separator between the board's major sections."""
+    return f"{DIM}{'─' * max(1, width)}{RESET}"
+
+
 def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
     global LAST_TASK_OFFSET
     records = task_records()
@@ -543,6 +549,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
     review_lines = reviews.render()
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
+    show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
     review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
     # On tiny panes keep the plan action and PR row before task detail.
@@ -552,7 +559,10 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     task_target = 0 if terminal_rows < 24 else min(7, max(2, terminal_rows // 5))
     if terminal_rows >= 20:
         task_target = min(task_target, task_capacity + bool(task_capacity))
-    max_orchestrator_rows = max(3, terminal_rows - FRAME_FIXED_ROWS - len(agents) - review_target - task_target - bool(notice))
+    section_rule_budget = SECTION_RULE_ROWS + int(show_section_rules) + 2
+    orchestrator_minimum = 4 if terminal_rows < 20 else 2
+    compact_safety = int(terminal_rows <= 24)
+    max_orchestrator_rows = max(orchestrator_minimum, terminal_rows - FRAME_FIXED_ROWS - section_rule_budget - compact_safety - len(agents) - review_target - task_target - bool(notice))
     plan_records = state_records("plans")
     visible_plan_actions = [
         plan_user_action(plan, records)
@@ -564,7 +574,10 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
     available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - header_count)
-    plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
+    # Compact panes keep plan actions ahead of unassigned detail rows.
+    plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count and terminal_rows >= 24 else 0))
+    if terminal_rows < 24 and any(plan_action_command(action) for action in visible_plan_actions):
+        plan_budget = max(plan_budget, 2)
     def plan_rows(with_guidance: bool) -> tuple[int, int]:
         count = 0
         used = 0
@@ -592,7 +605,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - review_target
     # format_task_lines may append one omission row after the visible task rows.
-    task_rows = max(0, min(8, task_budget - int(task_capacity > task_budget)))
+    task_rows = max(0, min(8, task_budget - int(task_capacity > task_budget) - int(terminal_rows <= 24)))
     task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
     LAST_TASK_OFFSET = task_offset
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
@@ -627,21 +640,26 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}"
     if columns:
         header_line = truncate_ansi(header_line, columns)
-    return "\n".join([
+    output = [
         header_line,
         *provider_lines,
         *header,
         *review_lines,
         "",
+        *([section_rule(terminal_columns)] if show_section_rules else []),
         f"{BOLD}{MAGENTA}計画・設計 | plan / review / 次{RESET}",
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
+        *([section_rule(terminal_columns)] if show_section_rules else []),
         f"{BOLD}{CYAN}実装・割り当て | task / agent / state / 次{RESET}",
         orchestrator[1],
         *implementation_details,
         *tasks,
-    ])
+    ]
+    # The final guard protects against wrapped/optional rows added by future
+    # sections; the tail is task detail, so the current/plan/review rows remain.
+    return "\n".join(output[:terminal_rows])
 
 
 def main() -> int:
