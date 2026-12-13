@@ -77,7 +77,7 @@ docs/workflows/<workflow-id>/
 summary確認後のplan/task docsはdocs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればplan-work taskへ戻して修正する。docs PRのmergeは人が行い、その後にplan approveを行う。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
-設計上、reviewが`approved`になり、docs PRがmergeされた後だけ、monitorに次を表示する。docs PRが未mergeの間は次を表示する。
+設計上、reviewが`approved`になり、docs PRがmergeされた後だけ、monitorにplan approveの次操作を表示する。docs PRが未mergeの間はdocs確認待ちを表示する。
 
 ```text
 現在: plan確認待ち | plan=<plan-id> | 担当=人 | 次=@orch plan approve <plan-id>
@@ -118,8 +118,8 @@ docs PR未merge時:
 | `plan_human_review` | docs PR merge・plan確認待ち | docs PRを確認・merge後に`@orch plan approve` | docs PR mergeとplan承認が完了する |
 | `implementation_assign` | 実装task割当待ち | 設定時: 空きagentを待つ／未設定時: `@orch assign` | task notificationが配送される |
 | `implementation` | 実装中 | agentのPRを待つ | test・PR・reviewが揃う |
-| `code_human_review` | merge判断待ち | PRを確認・merge | PRがmergeされる |
 | `implementation_review` | 実装PR review中 | review完了を待つ | review結果が揃う |
+| `code_human_review` | merge判断待ち | PRを確認・merge | PRがmergeされる |
 | `done` | workflow完了 | 次のworkflowへ | task/PRの完了記録が揃う |
 
 現在行は表より先に表示する。表は詳細確認用とし、計画欄にはplan id、担当、状態、review、task数、次の操作を表示する。実装欄にはtask id、担当、state、次のステップ、待機理由を表示する。`stage`はこの現在行用の表示ラベルであり、state rootの正本recordではない。導出は`needs_human`・矛盾・停止状態を最優先し、次に実行中、割当待ち、plan操作、完了の順で行う。
