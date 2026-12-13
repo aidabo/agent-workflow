@@ -30,7 +30,7 @@ flowchart LR
 
 - interviewを始める前に、対象workspaceのgit/source構成、`docs/**`の一覧・見出し、既存のrequirement/plan/task状態を読み取る
 - preflightのgit、docs、source、workflow stateをread-onlyの現在情報として扱い、欠落・矛盾・未解決質問を推測で補わない
-- plan approve、task assign、実装、merge、PR操作、workflow stateの書き換えを行わず、人の承認境界を維持する
+- plan approve、task assign、実装、merge、PR操作、workflow stateの書き換えをagentが勝手に行わず、人の承認境界を維持する。人のplan approve後、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されたruntimeだけ、agent起動時またはmonitor巡回でcontrollerがtask notificationを自動配送できる。未設定時は人が`@orch assign`を実行する。
 - 背景、利用者、困りごと、期待結果、対象外、制約、完了条件を一問ずつ確認する
 - 曖昧な点を`open_questions`として残す
 - 仮定と人の承認状態を保存する

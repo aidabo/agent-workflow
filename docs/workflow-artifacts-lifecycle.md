@@ -1,0 +1,131 @@
+# Workflow artifact lifecycle
+
+状態: 設計（未実装）。この文書は、runtime materialization・docs PR生成・自動review接続を実装する前の契約である。
+
+## 目的
+
+interview後の判断と成果物を、workflow stateだけでなく対象repositoryの`docs/**`へ集約する。
+利用者がmonitorとagent paneのどちらを見ても、現在の段階、担当、次の操作、完了条件を確認できるようにする。
+
+## 利用者が行う操作
+
+interview以降の通常フローで人が入力するmutation入口は次の2つに限定する。既存の`@orch plan`、`@orch assign`、`@orch explain-video`は廃止せず、手動運用・例外対応・別用途の内部CLIとして残す。
+
+```text
+@orch interview
+@orch plan approve <plan-id>
+```
+
+interview中は自然文で回答する。summaryをagentが提示したら人が確認し、確認後にorchestratorがplanとtask草案を作成する。
+taskの作成、plan review、review import、実装taskのassignはorchestratorが進める。
+
+## 成果物フォルダ
+
+summary確認後、対象repositoryの`docs/workflows/<workflow-id>/`を作成する。
+`workflow-id`はrequirementまたはplanの安全なIDを使い、同じworkflowでは同じフォルダを再利用する。
+
+```text
+docs/workflows/<workflow-id>/
+├── summary.md
+├── plan.md
+├── task-plan.md
+├── verification-matrix.md
+├── review/
+│   ├── claude.md
+│   ├── deepseek.md
+│   └── codex.md
+└── workflow.json
+```
+
+`workflow.json`は次の関係を記録する。
+
+- workflow id、requirement id、plan id
+- summary、plan、task-plan、verification-matrixの相対path
+- review provider、review status、finding、reviewed head
+- docs PR、実装task、実装PR、merge state
+- 現在のstage、担当、次の操作、完了条件
+
+最小例（pathは対象repository rootからの相対path）:
+
+```json
+{
+  "workflow_id": "plan-interview-abc123",
+  "requirement_id": "interview-abc123",
+  "plan_id": "plan-interview-abc123",
+  "stage": "plan_review",
+  "owner": "codex",
+  "artifacts": {
+    "summary": "summary.md",
+    "plan": "plan.md",
+    "task_plan": "task-plan.md",
+    "verification_matrix": "verification-matrix.md",
+    "reviews": ["review/claude.md", "review/deepseek.md"]
+  },
+  "docs_pr": null,
+  "implementation_tasks": [],
+  "next_action": "review結果を待つ",
+  "human_gate": "plan approve"
+}
+```
+
+`workflow.json`は対象workspaceの`<workspace>/.agent-workflow/state/`を正本とする派生スナップショットである。controllerが再生成し、利用者やagentが手編集しない。`stage`は保存された状態を置き換えず、`plan.status`、requirement confirmation、taskの`phase`/`state`/`task_status`、docs PRのmerge stateから導出する。再生成時にstateと異なる値を残さない。
+
+実装PRのコードは各taskが担当するsource pathを変更する。成果物フォルダはworkflowの共通証跡として使い、すべての実装コードをdocsへ移さない。
+
+## 自動reviewと人の境界
+
+summary確認後のplan/task docsはdocs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればplan-work taskへ戻して修正する。docs PRのmergeは人が行い、その後にplan approveを行う。
+reviewが終わるまで人へ`@orch plan approve`を提示しない。
+
+設計上、reviewが`approved`になり、docs PRがmergeされた後だけ、monitorにplan approveの次操作を表示する。docs PRが未mergeの間はdocs確認待ちを表示する。
+
+```text
+現在: plan確認待ち | plan=<plan-id> | 担当=人 | 次=@orch plan approve <plan-id>
+```
+
+docs PR未merge時:
+
+```text
+現在: docs確認待ち | plan=<plan-id> | 担当=人 | 次=docs PRを確認・merge
+```
+
+人のplan approve後、pipeline implementation taskがreadyになる。`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されている場合だけ、controllerが空きprovider paneへ自動assignする。設定がない場合はmonitorに`@orch assign <task-id> <agent>`を表示し、人がassignする。実装taskはdocs PR mergeとplan approveの両方が完了するまでassignしない。
+
+既存の`phase`/`task_status`との対応は次の通りである。
+
+| stage | phase / task_status |
+|---|---|
+| `summary_human_review` | requirement `awaiting_confirmation` |
+| `plan_draft` | `docs` / `in_progress` または `ready` |
+| `plan_review` | `docs_review` / `in_progress` または `ready_for_review` |
+| `plan_human_review` | `docs_human_review` / `ready_for_review` |
+| `implementation_assign` | approved plan / task `ready` |
+| `implementation` | `assigned`・`coding`・`test` / `in_progress` |
+| `implementation_review` | `code_review` / `ready_for_review` |
+| `code_human_review` | `code_human_review` / `ready_for_review` |
+| `done` | `done` / `done` |
+
+`needs_human`、provider error、review limit、task state矛盾、repository/branch不一致は自動で先へ進めず、理由と担当をmonitorへ表示する。
+
+## stageと表示契約
+
+| stage | monitorの現在表示 | 次の操作 | 完了条件 |
+|---|---|---|---|
+| `interview` | summary作成中 | 自然文で回答 | summaryが確認待ちになる |
+| `summary_human_review` | summary確認待ち | summaryを確認・修正 | 人がsummaryを確認する |
+| `plan_draft` | plan/task草案作成中 | agentの完了を待つ | docs成果物が揃う |
+| `plan_review` | plan/task review中 | review完了を待つ | provider reviewが完了する |
+| `plan_human_review` | docs PR merge・plan確認待ち | docs PRを確認・merge後に`@orch plan approve` | docs PR mergeとplan承認が完了する |
+| `implementation_assign` | 実装task割当待ち | 設定時: 空きagentを待つ／未設定時: `@orch assign` | task notificationが配送される |
+| `implementation` | 実装中 | agentのPRを待つ | test・PR・reviewが揃う |
+| `implementation_review` | 実装PR review中 | review完了を待つ | review結果が揃う |
+| `code_human_review` | merge判断待ち | PRを確認・merge | PRがmergeされる |
+| `done` | workflow完了 | 次のworkflowへ | task/PRの完了記録が揃う |
+
+現在行は表より先に表示する。表は詳細確認用とし、計画欄にはplan id、担当、状態、review、task数、次の操作を表示する。実装欄にはtask id、担当、state、次のステップ、待機理由を表示する。`stage`はこの現在行用の表示ラベルであり、state rootの正本recordではない。導出は`needs_human`・矛盾・停止状態を最優先し、次に実行中、割当待ち、plan操作、完了の順で行う。
+
+## 完了と再開
+
+agentは同じtask idで`begin`、`heartbeat`、`test`、`checkpoint`、`end`を更新する。plan-work taskの`end`後、orchestratorはdocs成果物とreview結果を確認し、未解決なら同じworkflow folderへ戻す。
+
+同じworkflowの再レビューでは、同じ成果物フォルダとworkflow idを再利用する。新しいtaskやPRを作る場合も`workflow.json`へ追加し、元のdocs PRと実装PRの関係を失わない。
