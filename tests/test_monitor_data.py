@@ -45,6 +45,15 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("task[ready]", line)
         self.assertIn("provider[未割当]", line)
         self.assertNotIn("task[done]", line)
+
+    def test_workflow_flow_line_shows_done_task_when_plan_is_complete(self):
+        line = workflow_flow_line(
+            [{"requirement_id": "req", "confirmation_status": "confirmed"}],
+            [{"plan_id": "plan", "requirement_id": "req", "status": "approved"}],
+            [{"plan_id": "plan", "task_id": "done", "task_status": "done", "state": "done", "agent": "codex", "updated_at": "2026-03-02"}],
+        )
+        self.assertIn("task[done]", line)
+        self.assertIn("provider[codex/done]", line)
     def test_orchestrator_lines_show_requirement_plan_and_unassigned_dependency(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
