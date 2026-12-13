@@ -552,7 +552,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     task_target = 0 if terminal_rows < 24 else min(7, max(2, terminal_rows // 5))
     if terminal_rows >= 20:
         task_target = min(task_target, task_capacity + bool(task_capacity))
-    max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - review_target - task_target - bool(notice))
+    max_orchestrator_rows = max(3, terminal_rows - FRAME_FIXED_ROWS - len(agents) - review_target - task_target - bool(notice))
     plan_records = state_records("plans")
     visible_plan_actions = [
         plan_user_action(plan, records)
@@ -592,7 +592,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - review_target
     # format_task_lines may append one omission row after the visible task rows.
-    task_rows = max(0, min(8, task_budget - 1))
+    task_rows = max(0, min(8, task_budget - int(task_capacity > task_budget)))
     task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
     LAST_TASK_OFFSET = task_offset
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
