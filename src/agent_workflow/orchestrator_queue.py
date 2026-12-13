@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -19,6 +20,25 @@ COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", 
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
+
+
+def resolve_auto_assign_agents(root: Path, workspace: str) -> list[str]:
+    """Resolve assignment providers using the same opt-in order as monitor."""
+    if (root / "auto-assign.disabled").exists():
+        return []
+    configured = os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS")
+    if configured is not None:
+        return [value for value in (item.strip() for item in configured.split(",")) if value in {"claude", "codex", "deepseek"}]
+    candidates = [Path(workspace) / "agents.yaml", ROOT / "agent-notify" / "agents.yaml"]
+    agents_file = next((path for path in candidates if path.is_file()), None)
+    if not agents_file:
+        return []
+    resolved: list[str] = []
+    for raw in agents_file.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^\s*cli:\s*([^\s#]+)", raw)
+        if match and match.group(1) in {"claude", "codex", "deepseek"} and match.group(1) not in resolved:
+            resolved.append(match.group(1))
+    return resolved
 
 
 def queue_root(root: Path) -> Path:
@@ -317,9 +337,29 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             if completed.returncode != 0:
                 raise ValueError(completed.stderr.strip() or completed.stdout.strip() or "plan approval failed")
             try:
-                return {"plan": json.loads(completed.stdout), "approved": True}
+                result = {"plan": json.loads(completed.stdout), "approved": True}
             except json.JSONDecodeError as exc:
                 raise ValueError("plan-approve returned invalid JSON") from exc
+            configured = resolve_auto_assign_agents(root, command["workspace"])
+            if not configured:
+                return result
+            try:
+                agents = [safe_id(value, "agent") for value in configured]
+            except ValueError as exc:
+                result["auto_assign"] = {"state": "needs_human", "reason": str(exc)}
+                return result
+            assign_args = [str(ROOT / "bin/agent-status"), "assign-ready", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id]
+            for agent in agents:
+                assign_args.extend(["--agent", agent])
+            assignment = subprocess.run(assign_args, capture_output=True, text=True, check=False)
+            if assignment.returncode != 0:
+                result["auto_assign"] = {"state": "needs_human", "reason": assignment.stderr.strip() or assignment.stdout.strip() or "automatic assignment failed"}
+                return result
+            try:
+                result["auto_assign"] = {"state": "completed", **json.loads(assignment.stdout)}
+            except json.JSONDecodeError:
+                result["auto_assign"] = {"state": "needs_human", "reason": "assign-ready returned invalid JSON"}
+            return result
         requirement_id = params.get("requirement_id")
         requirements_dir = root / "requirements"
         candidates = []

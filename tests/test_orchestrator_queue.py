@@ -401,10 +401,63 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], "succeeded")
             self.assertTrue(result["result"]["approved"])
 
+    def test_plan_approve_auto_assigns_ready_tasks_when_configured(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            for kind in ("plans", "requirements", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified", "confirmation_status": "confirmed", "open_questions": []}))
+            (root / "plans/plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "requirement_id": "req-1", "status": "draft", "task_ids": ["task-1"]}))
+            (root / "tasks/task-1.json").write_text(json.dumps({"task_id": "task-1", "plan_id": "plan-1", "pipeline_managed": True, "state": "idle", "task_status": "ready", "agent": None, "depends_on": []}))
+            previous = os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS")
+            os.environ["AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"] = "codex"
+            try:
+                enqueue(workspace, root, "codex", "plan", {"action": "approve", "plan_id": "plan-1"}, "auto-assign-plan")
+                result = process_once(root)[0]
+            finally:
+                if previous is None:
+                    os.environ.pop("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", None)
+                else:
+                    os.environ["AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"] = previous
+            self.assertEqual(result["state"], "succeeded")
+            self.assertTrue(result["result"]["approved"])
+            self.assertEqual(result["result"]["auto_assign"]["state"], "completed")
+            task = json.loads((root / "tasks/task-1.json").read_text())
+            self.assertEqual(task["agent"], "codex")
+            self.assertEqual(task["task_status"], "in_progress")
+
+    def test_plan_approve_respects_auto_assign_disabled_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            for kind in ("plans", "requirements", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "auto-assign.disabled").write_text("")
+            (root / "requirements/req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified", "confirmation_status": "confirmed", "open_questions": []}))
+            (root / "plans/plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "requirement_id": "req-1", "status": "draft", "task_ids": ["task-1"]}))
+            (root / "tasks/task-1.json").write_text(json.dumps({"task_id": "task-1", "plan_id": "plan-1", "pipeline_managed": True, "state": "idle", "task_status": "ready", "agent": None, "depends_on": []}))
+            previous = os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS")
+            os.environ["AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"] = "codex"
+            try:
+                enqueue(workspace, root, "codex", "plan", {"action": "approve", "plan_id": "plan-1"}, "disabled-auto-assign-plan")
+                result = process_once(root)[0]
+            finally:
+                if previous is None:
+                    os.environ.pop("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", None)
+                else:
+                    os.environ["AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"] = previous
+            self.assertEqual(result["state"], "succeeded")
+            self.assertNotIn("auto_assign", result["result"])
+            task = json.loads((root / "tasks/task-1.json").read_text())
+            self.assertIsNone(task["agent"])
+
     def test_interview_requirement_plan_task_approve_flow(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root = state_root(workspace, None)
+            root.mkdir(parents=True)
+            (root / "auto-assign.disabled").write_text("")
             enqueue(workspace, root, "codex", "interview", {"providers": ["codex"], "questions": [], "interactive": True, "run_id": "run-1"}, "flow-interview-key")
             started = process_once(root)[0]["result"]["run"]
             summary = json.dumps({"background": "背景", "users": ["利用者"], "problem": "課題", "desired_outcome": "成果", "scope": ["画面"], "non_goals": [], "constraints": [], "acceptance_criteria": ["テストが通る"], "open_questions": [], "assumptions": [], "risk_level": "medium"}, ensure_ascii=False)
