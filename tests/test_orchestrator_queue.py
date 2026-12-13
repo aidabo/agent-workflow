@@ -45,6 +45,8 @@ agents:
                 custom.write_text("agents:\n  - name: custom\n    cli: deepseek\n")
                 os.environ["AGENTS_YAML"] = str(custom)
                 self.assertEqual(resolve_auto_assign_agents(root, str(workspace)), ["deepseek"])
+                os.environ["AGENTS_YAML"] = str(workspace / "missing-agents.yaml")
+                self.assertEqual(resolve_auto_assign_agents(root, str(workspace)), [])
             finally:
                 if previous_yaml is not None:
                     os.environ["AGENTS_YAML"] = previous_yaml
