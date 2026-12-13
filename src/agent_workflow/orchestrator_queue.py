@@ -28,16 +28,39 @@ def resolve_auto_assign_agents(root: Path, workspace: str) -> list[str]:
         return []
     configured = os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS")
     if configured is not None:
-        return [value for value in (item.strip() for item in configured.split(",")) if value in {"claude", "codex", "deepseek"}]
-    candidates = [Path(workspace) / "agents.yaml", ROOT / "agent-notify" / "agents.yaml"]
+        return list(dict.fromkeys(value for value in (item.strip() for item in configured.split(",")) if value in {"claude", "codex", "deepseek"}))
+    configured_yaml = os.environ.get("AGENTS_YAML")
+    if configured_yaml:
+        candidates = [Path(configured_yaml).expanduser()]
+    else:
+        candidates = [Path(workspace) / "agents.yaml", ROOT / "agent-notify" / "agents.yaml"]
     agents_file = next((path for path in candidates if path.is_file()), None)
     if not agents_file:
         return []
     resolved: list[str] = []
+    in_agent = False
+    brief_indent: int | None = None
     for raw in agents_file.read_text(encoding="utf-8").splitlines():
-        match = re.match(r"^\s*cli:\s*([^\s#]+)", raw)
-        if match and match.group(1) in {"claude", "codex", "deepseek"} and match.group(1) not in resolved:
-            resolved.append(match.group(1))
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if stripped.startswith("- name:"):
+            in_agent = True
+            brief_indent = None
+            continue
+        if not in_agent:
+            continue
+        if stripped.startswith("brief:"):
+            brief_indent = indent
+            continue
+        if brief_indent is not None and indent > brief_indent:
+            continue
+        match = re.match(r"^\s*cli:\s*(.*?)\s*$", raw)
+        if match:
+            value = match.group(1).split(" #", 1)[0].strip().strip('"').strip("'")
+            if value in {"claude", "codex", "deepseek"} and value not in resolved:
+                resolved.append(value)
     return resolved
 
 
