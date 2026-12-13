@@ -83,6 +83,8 @@ bin/agent-workflow-docs-pr \
 
 このcommandは対象repoがcleanで、`origin/<base-branch>`が取得済みであることを確認し、成果物をmaterializeしてdocs branchをpushし、既存の`bin/agent-pr-create`でPRを作成する。PR番号とURLは生成後の`workflow.json`へ記録する。対象repoがdirty、pathが安全でない、または既存workflow worktreeのbranchが異なる場合は停止する。`--dry-run`でworktreeとbranchだけを確認できる。
 
+実行には`gh`の認証と`CROSS_REVIEW_AGENT`（`claude`、`codex`、`deepseek`のいずれか）が必要である。既存の同じdocs branchにopen PRがある場合はPRを再作成せず、そのPR情報をmanifestへ記録する。closed PRやbase branchと同じdocs branchは停止する。既定のworktreeは`<repository>-workflow-<plan-id>`で、対象workspaceの配下に作成される。
+
 成果物のMarkdownは初回生成時に作成し、既存ファイルは`--force`なしでは保持する。`workflow.json`はcanonical stateから毎回再生成し、既存manifestのdocs PR情報など、stateにまだ保存されていない連携情報だけを保持する。`--force`はMarkdownを上書きし、壊れたまたはobjectでない`workflow.json`を置き換える（その場合、読み取れないmanifestの連携情報は復元できない）。
 
 実装PRのコードは各taskが担当するsource pathを変更する。成果物フォルダはworkflowの共通証跡として使い、すべての実装コードをdocsへ移さない。
