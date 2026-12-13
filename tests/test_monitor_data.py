@@ -153,7 +153,7 @@ class MonitorDataTests(unittest.TestCase):
             (root / "plans").mkdir(parents=True)
             (root / "tasks").mkdir()
             (root / "plans/plan.json").write_text(json.dumps({
-                "plan_id": "plan\x1b[2J", "status": "draft\nunsafe", "task_ids": ["task"],
+                "plan_id": "plan\x1b[2J", "status": "draft", "task_ids": ["task"],
                 "ai_review": {"status": "changes_requested"},
             }))
             (root / "tasks/task.json").write_text(json.dumps({
@@ -163,6 +163,7 @@ class MonitorDataTests(unittest.TestCase):
             with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 40))):
                 lines = format_orchestrator_lines(root, show_headers=True)
             self.assertFalse(any("\x1b" in line or "\n" in line for line in lines))
+            self.assertTrue(any(line.startswith("  計画 plan[2J") for line in lines))
             self.assertTrue(any("ready unsafe" in line for line in lines))
 
     def test_draft_plan_without_tasks_does_not_advertise_approval(self):

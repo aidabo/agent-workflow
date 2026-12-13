@@ -70,14 +70,16 @@ class MonitorFrameTests(unittest.TestCase):
                 "task_id": "task", "plan_id": "plan", "pipeline_managed": True,
                 "agent": None, "state": "idle", "task_status": "ready",
             }))
-            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
-                 patch.object(STATUS.sys, "stdout", _TTY()), \
-                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
-                 patch.object(STATUS, "agent_lines", return_value=[]):
-                rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
-        self.assertLess(rendered.index("PLAN plan ID"), rendered.index("実装・割り当て"))
-        self.assertGreater(rendered.index("TASK   task ID"), rendered.index("実装・割り当て"))
-        self.assertLess(rendered.index("TASK   task ID"), rendered.index("未割当 task"))
+            for height in (28, 40):
+                with self.subTest(height=height), patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                     patch.object(STATUS.sys, "stdout", _TTY()), \
+                     patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, height))), \
+                     patch.object(STATUS, "agent_lines", return_value=[]):
+                    rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+                self.assertLessEqual(len(rendered.splitlines()), height)
+                self.assertLess(rendered.index("PLAN plan ID"), rendered.index("実装・割り当て"))
+                self.assertGreater(rendered.index("TASK   task ID"), rendered.index("実装・割り当て"))
+                self.assertLess(rendered.index("TASK   task ID"), rendered.index("未割当 task"))
 
     def test_workflow_table_uses_compact_rows_below_size_threshold(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -99,7 +101,7 @@ class MonitorFrameTests(unittest.TestCase):
                      patch.object(STATUS, "agent_lines", return_value=[]):
                     rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
                 self.assertNotIn("PLAN plan ID", rendered)
-                self.assertNotIn("TASK task ID", rendered)
+                self.assertNotIn("TASK   task ID", rendered)
                 self.assertIn("内容=Readable summary", rendered)
 
     def test_frame_keeps_plan_omission_in_plan_section(self):
