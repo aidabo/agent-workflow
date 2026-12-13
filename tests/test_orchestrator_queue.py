@@ -310,6 +310,8 @@ class OrchestratorQueueTests(unittest.TestCase):
             result = process_once(root)[0]
             self.assertEqual(result["state"], "succeeded")
             self.assertEqual(result["result"]["task"]["task_id"], "task-1")
+            self.assertEqual(result["result"]["artifacts"]["state"], "needs_human")
+            self.assertFalse((workspace / "docs/workflows").exists())
 
     def test_task_draft_materializes_artifacts_when_repo_dir_is_known(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -329,6 +331,30 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertEqual(result["state"], "succeeded")
             self.assertEqual(result["result"]["artifacts"]["state"], "materialized")
             self.assertTrue((product / "docs/workflows/plan-1/plan.md").is_file())
+
+    def test_task_draft_reports_ambiguous_repositories_without_materializing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            first = workspace / "first"
+            second = workspace / "second"
+            first.mkdir()
+            second.mkdir()
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified", "desired_outcome": "demo"}))
+            (root / "plans/plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "requirement_id": "req-1", "status": "draft", "task_ids": []}))
+            first_command = {"plan_id": "plan-1", "task_id": "task-1", "summary": "one", "goal": "one", "next_action": "one", "acceptance_criteria": ["one"], "repo_dir": str(first)}
+            enqueue(workspace, root, "codex", "task-draft", first_command, "ambiguous-first")
+            self.assertEqual(process_once(root)[0]["state"], "succeeded")
+            second_command = {"plan_id": "plan-1", "task_id": "task-2", "summary": "two", "goal": "two", "next_action": "two", "acceptance_criteria": ["two"], "repo_dir": str(second)}
+            enqueue(workspace, root, "codex", "task-draft", second_command, "ambiguous-second")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "succeeded")
+            self.assertEqual(result["result"]["artifacts"]["state"], "needs_human")
+            self.assertIn("multiple task repositories", result["result"]["artifacts"]["reason"])
+            self.assertTrue((first / "docs/workflows").is_dir())
+            self.assertFalse((second / "docs/workflows").exists())
 
     def test_plan_approve_delegates_to_canonical_status_gate(self):
         with tempfile.TemporaryDirectory() as tmp:

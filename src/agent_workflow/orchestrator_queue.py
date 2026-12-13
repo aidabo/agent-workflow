@@ -112,11 +112,11 @@ def _latest_interview(root: Path, run_id: str | None = None) -> dict[str, Any] |
     return max(runs, key=lambda run: str(run.get("updated_at") or run.get("created_at") or ""))
 
 
-def _materialize_workflow_artifacts(command: dict[str, Any], root: Path, plan_id: str, target_workspace: str | None = None) -> dict[str, Any]:
+def _materialize_workflow_artifacts(command: dict[str, Any], root: Path, plan_id: str, target_workspace: str | None = None, allow_auto_target: bool = False) -> dict[str, Any]:
     """Refresh docs artifacts after a task identifies an unambiguous product repo."""
+    if not target_workspace and not allow_auto_target:
+        return {"state": "needs_human", "reason": "repo_dir is not recorded"}
     args = [str(ROOT / "bin/agent-status"), "workflow-artifacts", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id]
-    if target_workspace:
-        args.extend(["--target-workspace", target_workspace])
     completed = subprocess.run(args, capture_output=True, text=True, check=False)
     if completed.returncode != 0:
         return {"state": "needs_human", "reason": completed.stderr.strip() or completed.stdout.strip() or "workflow artifact materialization failed"}
@@ -384,7 +384,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                         plan["updated_at"] = now()
                         atomic_write(root / "plans" / f"{plan_id}.json", plan)
                         plan_repaired = True
-                artifacts = _materialize_workflow_artifacts(command, root, plan_id, existing_task.get("repo_dir"))
+                artifacts = _materialize_workflow_artifacts(command, root, plan_id, allow_auto_target=bool(existing_task.get("repo_dir")))
                 return {"task": existing_task, "plan_id": plan_id, "reused": True, "plan_repaired": plan_repaired, "artifacts": artifacts}
         args = [str(ROOT / "bin/agent-status"), "task-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--task-id", task_id, "--summary", params["summary"], "--goal", params["goal"], "--next-action", params["next_action"]]
         for item in acceptance:
@@ -397,7 +397,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(completed.stderr.strip() or completed.stdout.strip() or "task creation failed")
         try:
             task = json.loads(completed.stdout)
-            return {"task": task, "plan_id": plan_id, "artifacts": _materialize_workflow_artifacts(command, root, plan_id, task.get("repo_dir"))}
+            return {"task": task, "plan_id": plan_id, "artifacts": _materialize_workflow_artifacts(command, root, plan_id, allow_auto_target=bool(task.get("repo_dir")))}
         except json.JSONDecodeError as exc:
             raise ValueError("task-create returned invalid JSON") from exc
     if verb == "summary":
