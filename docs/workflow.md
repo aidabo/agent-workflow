@@ -1,5 +1,8 @@
 # workflowの状態機械
 
+summary確認後の成果物集約、plan/task docs review、plan approve、実装task assignの契約は
+[workflow artifact lifecycle](workflow-artifacts-lifecycle.md)を参照する。
+
 ## workflow全体
 
 ```mermaid
