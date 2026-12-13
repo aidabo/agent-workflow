@@ -47,11 +47,19 @@ agents:
                 self.assertEqual(resolve_auto_assign_agents(root, str(workspace)), ["deepseek"])
                 os.environ["AGENTS_YAML"] = str(workspace / "missing-agents.yaml")
                 self.assertEqual(resolve_auto_assign_agents(root, str(workspace)), [])
+                unreadable = workspace / "unreadable-agents.yaml"
+                unreadable.write_bytes(b"agents:\n  - cli: \xff\n")
+                os.environ["AGENTS_YAML"] = str(unreadable)
+                self.assertEqual(resolve_auto_assign_agents(root, str(workspace)), [])
             finally:
                 if previous_yaml is not None:
                     os.environ["AGENTS_YAML"] = previous_yaml
+                else:
+                    os.environ.pop("AGENTS_YAML", None)
                 if previous_assign is not None:
                     os.environ["AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"] = previous_assign
+                else:
+                    os.environ.pop("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", None)
 
     def test_two_agent_inputs_are_durable_and_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
