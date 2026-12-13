@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.orchestrator_queue import enqueue, process_once
+from agent_workflow.orchestrator_queue import enqueue, process_once, resolve_auto_assign_agents
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 
@@ -23,6 +23,34 @@ from agent_workflow.status import state_root
 
 
 class OrchestratorQueueTests(unittest.TestCase):
+    def test_auto_assign_provider_resolution_matches_agents_yaml_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "agents.yaml").parent.mkdir(parents=True)
+            (workspace / "agents.yaml").write_text("""
+agents:
+  - name: primary
+    cli: "codex"
+    brief:
+      cli: deepseek
+  - name: secondary
+    cli: claude
+""")
+            previous_yaml = os.environ.pop("AGENTS_YAML", None)
+            previous_assign = os.environ.pop("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", None)
+            try:
+                self.assertEqual(resolve_auto_assign_agents(root, str(workspace)), ["codex", "claude"])
+                custom = workspace / "custom-agents.yaml"
+                custom.write_text("agents:\n  - name: custom\n    cli: deepseek\n")
+                os.environ["AGENTS_YAML"] = str(custom)
+                self.assertEqual(resolve_auto_assign_agents(root, str(workspace)), ["deepseek"])
+            finally:
+                if previous_yaml is not None:
+                    os.environ["AGENTS_YAML"] = previous_yaml
+                if previous_assign is not None:
+                    os.environ["AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"] = previous_assign
+
     def test_two_agent_inputs_are_durable_and_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

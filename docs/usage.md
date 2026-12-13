@@ -76,7 +76,7 @@ REPOS=(
 
 worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
 
-`agent orch`と`monitor`は利用者向けの主要commandである。通常のinterview後フローでは利用者のmutation入力は`@orch interview`と、docs PR確認・merge後の`@orch plan approve`である。実装taskのassignは`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`設定時はcontrollerが行い、未設定時または例外時だけ`@orch assign`を人が使う。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、exit `2`が通常のBLOCKED、exit `78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
+`agent orch`と`monitor`は利用者向けの主要commandである。通常のinterview後フローでは利用者のmutation入力は`@orch interview`と、docs PR確認・merge後の`@orch plan approve`である。実装taskのassignは、明示した`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`、または`AGENTS_YAML`／workspaceの`agents.yaml`／同梱`agent-notify/agents.yaml`から解決したproviderを使ってcontrollerが行う。providerを1つも解決できない場合や例外時だけ`@orch assign`を人が使う。`auto-assign.disabled`がある場合は自動assignを停止する。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、exit `2`が通常のBLOCKED、exit `78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
 
 `shutdown --detach`はagentを停止せず、現在のtmux clientだけを切断します。`shutdown --terminate`はactive taskをcheckpoint保存してからworker／orchestrator sessionを終了し、次回のresume確認・起動commandを表示して`<state-root>/shutdown/last-resume.sh`へ保存します。orchestrator内のmonitor paneは同時に終了し、別途起動した`agent-workflow-monitor` sessionは既定では残ります。checkpoint保存に失敗した場合はsessionを終了しません。別monitor sessionも終了する場合だけ`--include-monitor`を指定します。
 
