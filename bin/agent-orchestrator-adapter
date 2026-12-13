@@ -79,7 +79,7 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
         while index < len(tokens):
             key = options.get(tokens[index])
             if not key or index + 1 >= len(tokens):
-                raise ValueError("task-draft accepts task metadata options and repeated --acceptance-criteria")
+                raise ValueError("task-draft accepts " + ", ".join(options) + " and repeated --acceptance-criteria")
             if key == "acceptance_criteria":
                 params.setdefault(key, []).append(tokens[index + 1])
             else:
