@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from .context import expand_path
+from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment
 
 
@@ -2298,6 +2298,7 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
         target = Path(unique[0]) if unique else workspace
     if not target.is_dir() or (workspace not in target.parents and target != workspace):
         raise ValueError("target workspace must be an existing directory inside workspace")
+    check_path(target, workspace)
     artifact_dir = target / "docs" / "workflows" / plan_id
     for component in (target / "docs", target / "docs" / "workflows", artifact_dir, artifact_dir / "review"):
         if component.exists() and component.is_symlink():

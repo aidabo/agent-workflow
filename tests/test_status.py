@@ -92,6 +92,19 @@ class StatusTests(unittest.TestCase):
             self.assertIn("docs PR", manifest["next_action"])
             self.assertIn("not_started", (folder / "plan.md").read_text())
 
+    def test_workflow_artifacts_rejects_sensitive_target_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            target = Path(tmp) / ".ssh"
+            target.mkdir()
+            for kind in ("plans", "requirements", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req.json").write_text(json.dumps({"requirement_id": "req", "status": "clarified"}))
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": []}))
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["workflow-artifacts", "--workspace", tmp, "--state-root", str(root), "--plan-id", "plan", "--target-workspace", str(target)]), 2)
+            self.assertFalse((target / "docs").exists())
+
     def test_plan_review_work_assigns_idle_agent_without_approving_implementation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"
