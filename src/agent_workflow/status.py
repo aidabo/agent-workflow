@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from .context import expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment
 
 
@@ -2245,8 +2246,12 @@ def command_summary(args: argparse.Namespace) -> int:
 
 
 def _workflow_stage(plan: dict[str, Any], tasks: list[dict[str, Any]]) -> tuple[str, str]:
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    if plan.get("ai_review") is not None and not isinstance(plan.get("ai_review"), dict):
+        raise ValueError("plan has malformed ai_review")
     if plan.get("status") != "approved":
-        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        if review.get("status") == "approved":
+            return "plan_human_review", "docs PRをmerge後にplan approve"
         return ("plan_review", "review結果を待つ") if review.get("status") in {"pending", "changes_requested"} else ("plan_draft", "plan/task草案を完成させる")
     if any(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
         if all(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
@@ -2280,19 +2285,24 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
     requirement = read_object(requirement_path(root, requirement_id), "requirement")
     task_ids = plan.get("task_ids") if isinstance(plan.get("task_ids"), list) else []
     tasks = [read_object(path_for(root, "tasks", safe_id(str(task_id), "task_id")), "task") for task_id in task_ids]
-    target = Path(args.target_workspace).expanduser().resolve() if args.target_workspace else None
+    target = expand_path(args.target_workspace, workspace) if args.target_workspace else None
     if target is None:
-        repo_dirs = [Path(task["repo_dir"]).expanduser() for task in tasks if isinstance(task.get("repo_dir"), str) and task.get("repo_dir")]
-        target = repo_dirs[0].resolve() if repo_dirs else workspace
+        repo_dirs = [expand_path(task["repo_dir"], workspace) for task in tasks if isinstance(task.get("repo_dir"), str) and task.get("repo_dir")]
+        unique = sorted({str(path) for path in repo_dirs})
+        if len(unique) > 1:
+            raise ValueError("multiple task repositories require --target-workspace")
+        target = Path(unique[0]) if unique else workspace
     if not target.is_dir() or (workspace not in target.parents and target != workspace):
         raise ValueError("target workspace must be an existing directory inside workspace")
     artifact_dir = target / "docs" / "workflows" / plan_id
-    if artifact_dir.exists() and artifact_dir.is_symlink():
-        raise ValueError("workflow artifact directory must not be a symlink")
+    for component in (target / "docs", target / "docs" / "workflows", artifact_dir):
+        if component.exists() and component.is_symlink():
+            raise ValueError(f"workflow artifact path must not be a symlink: {component}")
     artifact_dir.mkdir(parents=True, exist_ok=True)
     if target not in artifact_dir.resolve().parents:
         raise ValueError("workflow artifact directory escapes target workspace")
     from .workflow_summary import render_workflow_summary
+    (artifact_dir / "review").mkdir(exist_ok=True)
     summary = render_workflow_summary(root, plan_id)["markdown"]
     plan_md = "\n".join([
         f"# Plan: {plan.get('title') or plan_id}", "",
@@ -2327,7 +2337,8 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
         "next_action": next_action,
         "human_gate": "plan approve",
     }
-    manifest["artifacts"]["reviews"] = existing_manifest.get("artifacts", {}).get("reviews", []) if isinstance(existing_manifest.get("artifacts"), dict) else []
+    review_dir = artifact_dir / "review"
+    manifest["artifacts"]["reviews"] = sorted(path.name for path in review_dir.glob("*.md") if not path.is_symlink())
     for name, content in (("summary.md", summary), ("plan.md", plan_md), ("task-plan.md", task_md), ("verification-matrix.md", matrix)):
         path = artifact_dir / name
         _write_workflow_file(path, content, args.force)
