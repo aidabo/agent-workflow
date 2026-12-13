@@ -117,6 +117,17 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("計画task割当待ち", action)
         self.assertNotIn("自動送信済み", plan_guidance(action) or "")
 
+    def test_current_workflow_line_names_active_plan_work_and_next_gate(self):
+        from agent_workflow.monitor_data import current_workflow_line
+        line = current_workflow_line(
+            [{"plan_id": "plan", "status": "draft"}],
+            [{"plan_id": "plan", "task_id": "plan-work-review-plan", "plan_work": True,
+              "agent": "codex", "state": "busy", "task_status": "in_progress"}],
+        )
+        self.assertIn("現在: plan/taskレビュー中", line)
+        self.assertIn("担当=codex", line)
+        self.assertIn("次=完了後にreview確認", line)
+
     def test_orchestrator_lines_show_approve_and_assign_actions(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
