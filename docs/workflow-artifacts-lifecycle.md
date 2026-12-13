@@ -1,6 +1,6 @@
 # Workflow artifact lifecycle
 
-状態: 設計（未実装）。この文書は、runtime materialization・docs PR生成・自動review接続を実装する前の契約である。
+状態: 部分実装。`agent-status workflow-artifacts` による成果物生成とmanifest更新は実装済み。docs PR生成、自動cross-review接続、docs PR merge gateは未実装である。
 
 ## 目的
 
@@ -69,6 +69,8 @@ docs/workflows/<workflow-id>/
 ```
 
 `workflow.json`は対象workspaceの`<workspace>/.agent-workflow/state/`を正本とする派生スナップショットである。controllerが再生成し、利用者やagentが手編集しない。`stage`は保存された状態を置き換えず、`plan.status`、requirement confirmation、taskの`phase`/`state`/`task_status`、docs PRのmerge stateから導出する。再生成時にstateと異なる値を残さない。
+
+成果物のMarkdownは初回生成時に作成し、既存ファイルは`--force`なしでは保持する。`workflow.json`はcanonical stateから毎回再生成し、既存manifestのdocs PR情報など、stateにまだ保存されていない連携情報だけを保持する。
 
 実装PRのコードは各taskが担当するsource pathを変更する。成果物フォルダはworkflowの共通証跡として使い、すべての実装コードをdocsへ移さない。
 

@@ -2252,6 +2252,8 @@ def _workflow_stage(plan: dict[str, Any], tasks: list[dict[str, Any]]) -> tuple[
     if plan.get("status") != "approved":
         if review.get("status") == "approved":
             return "plan_human_review", "docs PRをmerge後にplan approve"
+        if review.get("status") == "needs_human":
+            return "plan_human_review", "review停止理由を人が確認"
         return ("plan_review", "review結果を待つ") if review.get("status") in {"pending", "changes_requested"} else ("plan_draft", "plan/task草案を完成させる")
     if any(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
         if all(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
@@ -2298,16 +2300,16 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
     for component in (target / "docs", target / "docs" / "workflows", artifact_dir):
         if component.exists() and component.is_symlink():
             raise ValueError(f"workflow artifact path must not be a symlink: {component}")
-    artifact_dir.mkdir(parents=True, exist_ok=True)
     if target not in artifact_dir.resolve().parents:
         raise ValueError("workflow artifact directory escapes target workspace")
+    artifact_dir.mkdir(parents=True, exist_ok=True)
     from .workflow_summary import render_workflow_summary
     (artifact_dir / "review").mkdir(exist_ok=True)
     summary = render_workflow_summary(root, plan_id)["markdown"]
     plan_md = "\n".join([
         f"# Plan: {plan.get('title') or plan_id}", "",
         f"- plan_id: `{plan_id}`", f"- requirement_id: `{requirement_id}`",
-        f"- status: `{plan.get('status', 'unknown')}`", f"- review: `{(plan.get('ai_review') or {}).get('status', 'not_started')}`",
+        f"- status: `{plan.get('status', 'unknown')}`", f"- review: `{plan.get('ai_review', {}).get('status', 'not_started') if isinstance(plan.get('ai_review'), dict) else 'invalid'}`",
         "", "## 目的", "", str(plan.get("requirement") or requirement.get("desired_outcome") or "未記載"), "",
         "## 完了条件", "", "\n".join(f"- {item}" for item in plan.get("acceptance_criteria", []) or ["未記載"]), "",
     ])
@@ -2328,7 +2330,13 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
         try:
             existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            raise ValueError("existing workflow.json is invalid; use --force to replace")
+            if not args.force:
+                raise ValueError("existing workflow.json is invalid; use --force to replace")
+            existing_manifest = {}
+        if not isinstance(existing_manifest, dict):
+            if not args.force:
+                raise ValueError("existing workflow.json must contain an object; use --force to replace")
+            existing_manifest = {}
     manifest = {
         "workflow_id": plan_id, "requirement_id": requirement_id, "plan_id": plan_id,
         "stage": stage, "owner": owner,
