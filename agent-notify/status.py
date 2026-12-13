@@ -524,11 +524,15 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     agents = agent_lines(records)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
+    review_lines = reviews.render()
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
     notice = PLAN_WORK_NOTICE
-    review_target = preferred_review_rows(terminal_rows)
+    review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
     # On tiny panes keep the plan action and PR row before task detail.
+    task_capacity = task_display_count(records, task_view_all, task_view_all)
     task_target = 1 if terminal_rows < 20 else min(7, max(2, terminal_rows // 5))
+    if terminal_rows >= 20:
+        task_target = min(task_target, task_capacity + bool(task_capacity))
     max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - review_target - task_target - bool(notice))
     plan_records = state_records("plans")
     visible_plan_actions = [
@@ -574,7 +578,6 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     LAST_TASK_OFFSET = task_offset
     tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
     tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
-    review_lines = reviews.render()
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
     # The PR list is the monitor's primary status surface.  On a short pane,
     # drop task detail rows before allowing the cross-review list to vanish.

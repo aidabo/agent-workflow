@@ -451,6 +451,44 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertIn("done-5", "\n".join(lines))
             self.assertNotIn("done-0", "\n".join(lines))
 
+    def test_few_reviews_release_unused_rows_to_tasks(self):
+        records = [
+            {"task_id": f"active-{index}", "agent": "codex", "state": "busy", "task_status": "in_progress"}
+            for index in range(6)
+        ]
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+             patch.object(STATUS, "task_records", return_value=records), \
+             patch.object(STATUS, "state_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=["agent-a", "agent-b"]), \
+             patch.object(STATUS, "PLAN_WORK_NOTICE", ""), \
+             patch.object(STATUS.sys, "stdout", _TTY()), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 20))):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["summary", "Open", "PR #1"])))
+        self.assertIn("active-5", rendered)
+        self.assertIn("PR #1", rendered)
+
+    def test_short_board_keeps_copyable_plan_command_with_task_rows(self):
+        records = [
+            {"task_id": f"active-{index}", "agent": "codex", "state": "busy", "task_status": "in_progress"}
+            for index in range(4)
+        ]
+        records.append({"task_id": "draft-task", "plan_id": "plan", "pipeline_managed": True,
+                        "state": "idle", "task_status": "ready", "agent": None})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "draft", "task_ids": ["draft-task"]}))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS, "task_records", return_value=records), \
+                 patch.object(STATUS, "agent_lines", return_value=["agent-a", "agent-b"]), \
+                 patch.object(STATUS, "PLAN_WORK_NOTICE", ""), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 20))):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["summary", "Open", "PR #1"])))
+        self.assertIn("コマンド: @orch plan approve plan", rendered)
+        self.assertIn("PR #1", rendered)
+
     def test_frame_fits_small_terminals_when_task_omission_row_is_present(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

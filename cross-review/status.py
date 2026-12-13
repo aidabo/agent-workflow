@@ -275,7 +275,7 @@ def expected_reviewers(author: str, work: Path) -> list[str]:
     return selected or [agent for agent in ("claude", "codex", "deepseek") if agent != author]
 
 
-def review_progress(wt: str, author: str) -> str:
+def review_progress(wt: str, author: str, completed: set[str] | None = None) -> str:
     """What a running review is doing, from <worktree>/.cross-review written by cross-review.sh."""
     work = Path(wt) / ".cross-review"
     try:
@@ -284,7 +284,7 @@ def review_progress(wt: str, author: str) -> str:
     except (OSError, ValueError):
         return "starting"
     now = time.time()
-    reviewers = expected_reviewers(author, work)
+    reviewers = [who for who in expected_reviewers(author, work) if who not in (completed or set())]
     events = {ev.name.split(".")[0]: ev for ev in work.glob("*.events.jsonl")}
     if phase == "tests":
         queued = ", ".join(reviewers) or "(none)"
@@ -301,7 +301,7 @@ def review_progress(wt: str, author: str) -> str:
         alive = f"{GREEN}active{RESET}" if quiet < 45 else f"{YELLOW}quiet {mmss(quiet)}{RESET}"
         parts.append(f"{CYAN}{who}{RESET} {fit(last, 34).rstrip()} · {steps} steps · {alive}")
     elapsed = f"{mmss(now - start_ts)}"
-    return (" | ".join(parts) + f" · {elapsed}") if parts else f"starting reviewers {elapsed}"
+    return ("remaining: " + " | ".join(parts) + f" · {elapsed}") if parts else f"review finalizing · {elapsed}"
 
 
 def inbox_for(inbox: Path, repo: str, num: int) -> list[tuple[str, bool]]:
@@ -413,7 +413,7 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
         elif f" {author_login} " not in trusted:
             key, note = "skipped", f"author {author_login} not trusted"
         elif (repo, str(num)) in running:
-            key, note = "running", review_progress(f"{cfg.get('wt', '')}-pr{num}", agent)
+            key, note = "running", review_progress(f"{cfg.get('wt', '')}-pr{num}", agent, set(reviews))
         elif not reviews and (Path(cfg["state_dir"]) / f"{repo}-{num}.limit").exists():
             key, note = "needs_you", f"review stopped — merge on GitHub, or cross-review.sh {repo} {num} --force"
         elif not reviews:

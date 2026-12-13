@@ -154,6 +154,17 @@ class Classify(unittest.TestCase):
         self.assertIn("active", note)
         self.assertIn("deepseek waiting", note)
 
+    def test_running_review_progress_omits_completed_reviewer(self):
+        work = Path(self.tmp.name) / "work"
+        cross = work / ".cross-review"
+        cross.mkdir(parents=True)
+        (cross / "phase").write_text(f"review {time.time()}\n", encoding="utf-8")
+        (cross / "reviewers").write_text("claude\ndeepseek\n", encoding="utf-8")
+        (cross / "claude.events.jsonl").write_text('{"type":"assistant"}\n', encoding="utf-8")
+        note = S.review_progress(str(work), "codex", {"claude"})
+        self.assertIn("remaining: deepseek waiting", note)
+        self.assertNotIn("claude", note)
+
     def test_merged_rows_fall_back_to_legacy_review_history(self):
         legacy_state = Path(self.tmp.name) / "legacy-state"
         legacy_reports = Path(self.tmp.name) / "legacy-reports"
