@@ -36,14 +36,14 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 `explain-video`は、`requirements/<requirement_id>.json`が`status: clarified`で、`requirement_id`に紐づくapproved planが存在する場合だけ、spec／plan／plan所属taskをまとめたvideo request manifestを作成する。`--plan-id`でplanを指定でき、省略時は最新のapproved planを使う。`--lang`は`ja`／`en`／`zh`／`zh-TW`、`--voice`は`voicevox:84`のような形式、`--bgm`はworkspace相対の公開済みassetだけを指定する。出力は`.agent-workflow/state/orchestrator/video-requests/<command-id>.json`。動画runnerの実行は別境界で行い、未確定仕様から動画を生成しない。
 
 `plan`はclarified requirementからdraft planを作成する。clarified requirementが複数ある場合は`--requirement-id`が必須で、黙って選択しない。plan IDを省略すると`plan-<requirement_id>`が使われ、同じ`plan_id`・同じrequirementの既存draft／approved planは再利用する。別のrequirement、または別statusの既存planに同じIDを使う場合は拒否する。planはdraftのまま生成され、人の承認（plan-approve）まではtask assignや実装へ進まない。
-`@orch plan approve PLAN_ID`は人が内容を確認した後だけ実行する。approveはtask依存関係とclarified requirementを検証し、`ai_review`がある場合はapproved状態かつ未解決findingがないことも検証する。成功後にassign可能になる。
+`@orch plan approve PLAN_ID`は人が内容を確認した後だけ実行する。approveはtask依存関係とclarified requirementを検証し、`ai_review`がある場合はapproved状態かつ未解決findingがないことも検証する。workflow成果物フォルダがあるplanでは、紐づくdocs PRのGitHub状態も確認し、MERGEDでなければ承認しない。成功後にassign可能になる。
 この人の承認境界は現在、provider promptと運用で守る信頼境界である。`@orch`のactor値は自己申告なので、agentが人間を名乗ることをコードだけでは防げない。強い承認が必要なrepositoryでは、内容確認後にprovider pane外の人間terminalから次を実行する。
 
 ```bash
 bin/agent-status plan-approve --workspace "$WORKSPACE" --state-root "$WORKSPACE/.agent-workflow/state" --plan-id plan-001
 ```
 
-plan draftへのtask追加はagent内部の`task-draft` handoffで行う。現行CLIではtaskは作成時点で`task_status: ready`になり、plan approve後にassign可能になる。`@orch plan approve`自体はdocs PR merge状態の検証もassignもまだ行わない（docs PR merge gateはworkflow-artifacts-lifecycleの設計であり未実装）。`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されている場合でも、自動assignはagent起動時の`assign-ready`またはMERGED検出後の`advance`でだけ実行される。設定されていない場合はmonitorに表示された`@orch assign`を人が実行する。人のassign操作は手動運用・例外対応として残す。
+plan draftへのtask追加はagent内部の`task-draft` handoffで行う。現行CLIではtaskは作成時点で`task_status: ready`になり、plan approve後にassign可能になる。`@orch plan approve`はworkflow成果物のdocs PR merge状態を検証するが、assign自体は行わない。`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されている場合でも、自動assignはagent起動時の`assign-ready`またはMERGED検出後の`advance`でだけ実行される。設定されていない場合はmonitorに表示された`@orch assign`を人が実行する。人のassign操作は手動運用・例外対応として残す。
 
 `@orch start`／`@orch up`と`@orch stop`／`@orch down`は専用tmux orchestrator sessionをローカル操作する。
 workflow mutationをqueueへ送るcommandではない。`bin/agent-workflow agent orch`はorchestratorをdetach起動してからworker sessionを起動し、orchestratorを起動できない場合もwarningを出してworkerの起動を続ける。

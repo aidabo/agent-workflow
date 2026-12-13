@@ -371,6 +371,39 @@ class StatusTests(unittest.TestCase):
             ]), 0)
             self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
 
+    def test_plan_approve_requires_merged_workflow_docs_pr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            target = workspace / "product"
+            target.mkdir()
+            state = workspace / ".agent-workflow/state"
+            for kind in ("plans", "requirements", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed", "open_questions": [],
+            }))
+            (state / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "approved", "critic_findings": [], "verifier_findings": []},
+            }))
+            (state / "tasks/task.json").write_text(json.dumps({"task_id": "task", "plan_id": "plan", "repo_dir": str(target), "depends_on": []}))
+            artifact_dir = target / "docs/workflows/plan"
+            artifact_dir.mkdir(parents=True)
+            (artifact_dir / "workflow.json").write_text(json.dumps({"docs_pr": {"number": 12, "url": "https://example.invalid/12", "state": "open"}}))
+            fake_bin = workspace / "fake-bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"OPEN\",\"mergedAt\":null}'\n")
+            gh.chmod(0o755)
+            previous_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 2)
+                gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\"}'\n")
+                self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 0)
+            finally:
+                os.environ["PATH"] = previous_path
+
     def test_plan_approve_rejects_unresolved_requirement_questions(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([

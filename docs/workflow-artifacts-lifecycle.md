@@ -1,6 +1,6 @@
 # Workflow artifact lifecycle
 
-状態: 部分実装。`agent-status workflow-artifacts` による成果物生成とmanifest更新、既知の`repo_dir`を持つtask草案後の自動materialize、専用worktreeからのdocs PR生成は実装済み。docs PRのmerge gateとmerge後のplan approve自動接続は未実装である。
+状態: 部分実装。`agent-status workflow-artifacts` による成果物生成とmanifest更新、既知の`repo_dir`を持つtask草案後の自動materialize、専用worktreeからのdocs PR生成、plan approve時のdocs PR merge gateは実装済み。merge後のplan approve自動実行とimplementation task自動assignは未実装である。
 
 ## 目的
 
@@ -94,7 +94,7 @@ bin/agent-workflow-docs-pr \
 summary確認後のplan/task docsはdocs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればplan-work taskへ戻して修正する。docs PRのmergeは人が行い、その後にplan approveを行う。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
-設計上、reviewが`approved`になり、docs PRがmergeされた後だけ、monitorにplan approveの次操作を表示する。docs PRが未mergeの間はdocs確認待ちを表示する。
+reviewが`approved`になり、docs PRがmergeされた後だけ、monitorにplan approveの次操作を表示する。`agent-status plan-approve`も対象workflowのdocs PRをGitHubで再確認し、未mergeなら承認を拒否する。docs PRが未mergeの間はdocs確認待ちを表示する。
 
 ```text
 現在: plan確認待ち | plan=<plan-id> | 担当=人 | 次=@orch plan approve <plan-id>

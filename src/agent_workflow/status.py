@@ -12,6 +12,7 @@ import subprocess
 import sys
 import uuid
 import tempfile
+import shutil
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1343,6 +1344,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
                     raise ValueError(f"plan {plan_id} has malformed ai_review.{finding_key}")
                 if findings:
                     raise ValueError(f"plan {plan_id} has unresolved {finding_key}")
+        _verify_workflow_docs_pr(workspace, root, plan, args.target_workspace)
         requirement_id = plan.get("requirement_id")
         if requirement_id is not None:
             if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
@@ -1374,6 +1376,53 @@ def command_plan_approve(args: argparse.Namespace) -> int:
         write_assignment_record(path, plan)
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
+
+
+def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], explicit_target: str | None) -> None:
+    """Require the generated docs PR to be merged before approving a workflow plan."""
+    plan_id = safe_id(str(plan.get("plan_id") or ""), "plan_id")
+    targets: list[Path] = []
+    if explicit_target:
+        targets = [expand_path(explicit_target, workspace)]
+    else:
+        task_ids = plan.get("task_ids") if isinstance(plan.get("task_ids"), list) else []
+        repo_dirs = []
+        for task_id in task_ids:
+            if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
+                continue
+            task = read_json(path_for(root, "tasks", task_id))
+            if isinstance(task, dict) and isinstance(task.get("repo_dir"), str) and task["repo_dir"]:
+                repo_dirs.append(expand_path(task["repo_dir"], workspace))
+        targets = [Path(value) for value in sorted({str(path) for path in repo_dirs})]
+        if len(targets) > 1:
+            if any((target / "docs" / "workflows" / plan_id / "workflow.json").is_file() for target in targets):
+                raise ValueError(f"plan {plan_id} docs PR target is ambiguous; use --target-workspace")
+            return
+        if not targets:
+            targets = [workspace]
+    for target in targets:
+        manifest_path = target / "docs" / "workflows" / plan_id / "workflow.json"
+        if not manifest_path.exists():
+            continue
+        if manifest_path.is_symlink():
+            raise ValueError(f"workflow manifest must not be a symlink: {manifest_path}")
+        manifest = read_object(manifest_path, "workflow manifest")
+        docs_pr = manifest.get("docs_pr")
+        if not isinstance(docs_pr, dict) or not docs_pr.get("number"):
+            raise ValueError(f"plan {plan_id} requires a docs PR before approval")
+        gh = shutil.which("gh")
+        if not gh:
+            raise ValueError("gh CLI is required to verify the workflow docs PR")
+        completed = subprocess.run([gh, "pr", "view", str(docs_pr["number"]), "--json", "state,mergedAt"], capture_output=True, text=True, check=False)
+        if completed.returncode != 0:
+            raise ValueError(completed.stderr.strip() or "could not verify workflow docs PR")
+        try:
+            status = json.loads(completed.stdout)
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise ValueError("workflow docs PR returned invalid metadata") from exc
+        if not isinstance(status, dict) or (status.get("state") != "MERGED" and not status.get("mergedAt")):
+            raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} must be merged before approval")
+        return
 
 
 def command_assign(args: argparse.Namespace) -> int:
@@ -2445,6 +2494,7 @@ def main(argv: list[str] | None = None) -> int:
     plan_approve.add_argument("--workspace", default=".")
     plan_approve.add_argument("--state-root")
     plan_approve.add_argument("--plan-id", required=True)
+    plan_approve.add_argument("--target-workspace")
     assign = sub.add_parser("assign")
     assignment_parser(assign, require_agent=True)
     plan_review = sub.add_parser("plan-review")
