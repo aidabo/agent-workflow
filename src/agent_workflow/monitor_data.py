@@ -218,7 +218,8 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
         if stopped_plan_work:
             return f"人:plan作業の停止理由を確認（plan={plan_id}）"
         if active_plan_work:
-            kind = "task草案作成中" if any(str(task.get("task_id", "")).startswith("plan-work-draft-") for task in plan_work_tasks) else "plan/taskレビュー中"
+            active_task = latest_plan_work
+            kind = "task草案作成中" if active_task and str(active_task.get("task_id", "")).startswith("plan-work-draft-") else "plan/taskレビュー中"
             return f"agent:{kind}→完了待ち（plan={plan_id}）"
         if pending_plan_work:
             return f"agent:計画task割当待ち（plan={plan_id}）"
@@ -286,7 +287,7 @@ def plan_guidance(action: str | None) -> str | None:
     if action.startswith("agent:plan/taskレビュー中"):
         return "  入力: 自動送信済み。agentがplan/taskレビュー中。完了後にreview結果を確認"
     if action.startswith("人:plan作業の停止理由を確認"):
-        return "  入力: 人が停止理由とagent paneを確認し、再開または修正を判断"
+        return "  案内: 人が停止理由とagent paneを確認し、再開または修正を判断"
     if action.startswith("agent:計画task割当待ち"):
         return "  入力: 空きagent待ち。割当後に自動送信"
     if "再レビュー" in action:

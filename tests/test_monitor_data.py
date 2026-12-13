@@ -82,7 +82,8 @@ class MonitorDataTests(unittest.TestCase):
         ]:
             action = plan_user_action(plan, [task])
             self.assertIn(expected, action)
-            self.assertTrue(plan_guidance(action).startswith("  入力:"))
+            prefix = "  案内:" if expected.startswith("人:") else "  入力:"
+            self.assertTrue(plan_guidance(action).startswith(prefix))
 
     def test_stopped_plan_work_takes_priority_over_active_work_label(self):
         from agent_workflow.monitor_data import plan_user_action
@@ -93,6 +94,17 @@ class MonitorDataTests(unittest.TestCase):
         action = plan_user_action(plan, [task])
         self.assertIn("人:plan作業の停止理由を確認", action)
         self.assertNotIn("完了待ち", action)
+
+    def test_latest_plan_work_kind_wins_over_completed_draft_history(self):
+        from agent_workflow.monitor_data import plan_user_action
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": []}
+        old = {"task_id": "plan-work-draft-plan-old", "plan_id": "plan", "plan_work": True,
+               "state": "done", "task_status": "done", "updated_at": "2026-12-12T00:00:00Z"}
+        current = {"task_id": "plan-work-review-plan-new", "plan_id": "plan", "plan_work": True,
+                   "state": "busy", "task_status": "in_progress", "agent": "claude",
+                   "updated_at": "2026-12-13T00:00:00Z"}
+        self.assertIn("plan/taskレビュー中", plan_user_action(plan, [old, current]))
+        self.assertNotIn("task草案作成中", plan_user_action(plan, [old, current]))
 
     def test_unassigned_plan_work_is_not_reported_as_running(self):
         from agent_workflow.monitor_data import plan_guidance, plan_user_action
