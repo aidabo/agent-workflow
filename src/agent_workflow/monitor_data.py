@@ -354,20 +354,22 @@ def _current_workflow_text(plan_records: list[dict], records: list[dict]) -> str
 
 def workflow_flow_line(requirements: list[dict], plan_records: list[dict], records: list[dict]) -> str:
     """Render the compact interview-to-provider workflow pipeline."""
-    requirement = max(requirements, key=lambda item: str(item.get("updated_at") or ""), default={})
     plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
     plan_id = plan.get("plan_id")
-    tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
+    requirement_id = plan.get("requirement_id")
+    requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None)
+    requirement = requirement or max(requirements, key=lambda item: str(item.get("updated_at") or ""), default={})
+    tasks = [item for item in records if plan_id is not None and item.get("plan_id") == plan_id and item.get("plan_work") is not True]
     task = max(tasks, key=lambda item: str(item.get("updated_at") or ""), default={})
-    confirmation = requirement.get("confirmation_status") or requirement.get("status") or "未作成"
+    confirmation = short_text(requirement.get("confirmation_status") or requirement.get("status") or "未作成", 24)
     review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
-    plan_status = plan.get("status") or "未作成"
+    plan_status = short_text(plan.get("status") or "未作成", 24)
     if review.get("status") and review.get("status") != "approved":
-        plan_status = f"{plan_status}/{review['status']}"
-    task_status = task.get("task_status") or ("未作成" if not task else task.get("state") or "unknown")
-    provider = task.get("agent") or "未割当"
+        plan_status = f"{plan_status}/{short_text(review['status'], 20)}"
+    task_status = short_text(task.get("task_status") or ("未作成" if not task else task.get("state") or "unknown"), 24)
+    provider = short_text(task.get("agent") or "未割当", 20)
     if task.get("agent") and task.get("state"):
-        provider = f"{provider}/{task['state']}"
+        provider = f"{provider}/{short_text(task['state'], 16)}"
     return (
         f"  FLOW interview(要件)[{confirmation}] → plan(計画)[{plan_status}] "
         f"→ task[{task_status}] → provider[{provider}]"
@@ -375,15 +377,14 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
 
 
 def current_workflow_line(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None) -> str:
-    """Combine the current action with the compact interview-to-provider flow."""
-    current = _current_workflow_text(plan_records, records)
-    flow = workflow_flow_line(requirements or [], plan_records, records)
-    return f"{current} | {flow.strip()}"
+    """Return the current action; the workflow pipeline is rendered on its own row."""
+    return _current_workflow_text(plan_records, records)
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4,
-                              include_guidance: bool = True, show_headers: bool = False) -> list[str]:
+                              include_guidance: bool = True, show_headers: bool = False,
+                              include_flow: bool = True) -> list[str]:
     base = root or state_root()
     records = records if records is not None else task_records(base)
     requirements = state_records("requirements", base)
@@ -400,6 +401,8 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
         current_workflow_line(plan_records, records, requirements),
     ]
+    if include_flow:
+        lines.append(workflow_flow_line(requirements, plan_records, records))
     lines = [truncate_display(line, width) for line in lines]
     # On short terminals the frame may have no row for unassigned details.
     # Keep the first task discoverable instead of showing only an aggregate

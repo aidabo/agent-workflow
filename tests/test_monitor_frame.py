@@ -38,6 +38,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn(STATUS.GREEN, colored)
         self.assertIn(STATUS.YELLOW + STATUS.BOLD, colored)
         self.assertIn(STATUS.BLINK + STATUS.YELLOW, colored)
+
+    def test_workflow_flow_is_kept_on_its_own_row(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertIn("FLOW interview(要件)", rendered)
     def test_monitor_key_decoder_prioritizes_arrow_sequences(self):
         self.assertEqual(STATUS.decode_monitor_key("\x1b[A"), "up")
         self.assertEqual(STATUS.decode_monitor_key("\x1b[B"), "down")

@@ -23,6 +23,17 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("plan(計画)[draft/pending]", line)
         self.assertIn("task[ready]", line)
         self.assertIn("provider[未割当]", line)
+
+    def test_workflow_flow_line_does_not_mix_unrelated_requirement_or_task(self):
+        line = workflow_flow_line(
+            [{"requirement_id": "req-a", "status": "clarified", "confirmation_status": "confirmed", "updated_at": "2026-02-02"},
+             {"requirement_id": "req-b", "status": "clarified", "confirmation_status": "pending", "updated_at": "2026-02-03"}],
+            [{"plan_id": "plan-a", "requirement_id": "req-a", "status": "draft", "updated_at": "2026-02-01"}],
+            [{"task_id": "unrelated", "task_status": "in_progress", "agent": "claude"}],
+        )
+        self.assertIn("interview(要件)[confirmed]", line)
+        self.assertIn("task[未作成]", line)
+        self.assertIn("provider[未割当]", line)
     def test_orchestrator_lines_show_requirement_plan_and_unassigned_dependency(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
