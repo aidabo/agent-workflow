@@ -39,7 +39,10 @@ ALLOWED_PHASE_STATUS = {
 }
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 SECRET_VALUE = re.compile(
-    r"(AKIA[0-9A-Z]{16}|(?<![A-Za-z0-9])(?:sk|rk)-[A-Za-z0-9_-]{20,}|"
+    # sk-/rk- keys must not be preceded by an identifier character, so ids such as
+    # "plan-work-review-..." (…wo"rk-") or "task_sk-..." are not mistaken for keys;
+    # "sk-…" at the start, after "=", a space or a quote is still rejected.
+    r"(AKIA[0-9A-Z]{16}|(?<![A-Za-z0-9_])(?:sk|rk)-[A-Za-z0-9_-]{20,}|"
     r"(?:gh[pousr]|github_pat|xox[baprs])_[A-Za-z0-9_-]{20,}|"
     r"https://[^\s/]+/api/webhooks/[A-Za-z0-9_/-]{20,}|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|"

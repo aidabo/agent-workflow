@@ -399,9 +399,18 @@ class StatusTests(unittest.TestCase):
         task_id = "plan-work-review-plan-interview-3f0d5ed3-1e58-459d-b0e8-fa751e3a5608-accfbe35"
         reject_secret(task_id, "task_id")
         reject_secret("desk-" + "a" * 24, "task_id")
+        reject_secret("task_sk-" + "a" * 24, "task_id")
         for secret in ("sk-" + "A1" * 12, "rk-live_" + "a" * 24, "key=sk-" + "a" * 24):
             with self.subTest(secret=secret), self.assertRaises(ValueError):
                 reject_secret(secret, "task_id")
+
+    def test_begin_accepts_generated_plan_work_task_id(self):
+        task_id = "plan-work-review-plan-interview-3f0d5ed3-1e58-459d-b0e8-fa751e3a5608-accfbe35"
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", task_id, "--phase", "coding",
+            ]), 0)
+            self.assertTrue((Path(tmp) / f".agent-workflow/state/tasks/{task_id}.json").exists())
 
     def test_requirement_interview_rejects_secret_like_answers(self):
         with tempfile.TemporaryDirectory() as tmp:
