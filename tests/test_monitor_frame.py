@@ -333,6 +333,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.agent_of(10, {10: ["/usr/local/bin/codex"]}, "pane1 — deepseek-output-check [provider=codex]"), "codex")
         self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane4 — claude [provider=claude]"), "claude")
 
+    def test_agent_lines_preserves_deepseek_pane_identity_with_claude_child(self):
+        panes = "ThinkAI-Agents\t1.1\t%1\t123\tpane1 [provider=deepseek]"
+        with patch.object(STATUS, "current_session", return_value="monitor"), \
+             patch.object(STATUS, "process_children", return_value={123: ["claude"]}), \
+             patch.object(STATUS, "run", return_value=panes):
+            lines = STATUS.agent_lines(records=[])
+        self.assertIn("deepseek", lines[0])
+
     def test_delivery_pastes_then_acks_exact_assignment(self):
         event = {
             "task_id": "task-1", "assignment_id": "abc123", "created_at": "2026-01-01",

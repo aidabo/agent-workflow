@@ -398,7 +398,7 @@ def agent_lines(records: list[dict] | None = None) -> list[str]:
         if len(parts) != 5 or parts[0] == me or not parts[3].isdigit():
             continue
         session, index, pane_id, pid, title = parts
-        agent = agent_of(int(pid), children)
+        agent = agent_of(int(pid), children, title)
         if agent:
             pane_count[agent] = pane_count.get(agent, 0) + 1
             pane_rows.append((session, index, pane_id, title, agent))
