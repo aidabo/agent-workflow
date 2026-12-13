@@ -325,7 +325,8 @@ def table_cell(value: object, width: int) -> str:
 def current_workflow_line(plan_records: list[dict], records: list[dict]) -> str:
     """Summarize the single state that currently drives the workflow."""
     plan_by_id = {p.get("plan_id"): p for p in plan_records}
-    work = [t for t in records if t.get("plan_work") is True and t.get("plan_id") in plan_by_id]
+    work = [t for t in records if t.get("plan_work") is True and t.get("plan_id") in plan_by_id
+            and t.get("state") not in {"done", "stale"} and t.get("task_status") != "done"]
     latest = max(work, key=lambda t: str(t.get("updated_at") or ""), default=None)
     if latest:
         plan_id = short_text(latest.get("plan_id"), 30)
@@ -337,6 +338,8 @@ def current_workflow_line(plan_records: list[dict], records: list[dict]) -> str:
             return f"  現在: {kind}中 | plan={plan_id} | 担当={agent} | 入力=自動送信済み | 次=完了後にreview確認"
         return f"  現在: 計画task割当待ち | plan={plan_id} | 次=空きagentへ自動送信"
     for plan in sorted(plan_records, key=lambda p: str(p.get("updated_at") or ""), reverse=True):
+        if plan.get("status") not in {"draft", "approved"}:
+            continue
         action = plan_user_action(plan, records)
         if action:
             return f"  現在: {plan_action_label(action)} | plan={short_text(plan.get('plan_id'), 30)}"
