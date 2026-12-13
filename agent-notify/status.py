@@ -42,7 +42,7 @@ CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
 WORKFLOW_STATUS = HERE.parent / "bin" / "agent-status"
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
-RED, YELLOW, MAGENTA, CYAN = "\033[31m", "\033[33m", "\033[35m", "\033[36m"
+RED, GREEN, YELLOW, MAGENTA, CYAN, BLINK = "\033[31m", "\033[32m", "\033[33m", "\033[35m", "\033[36m", "\033[5m"
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 DIM_SPAN = re.compile(r"\x1b\[2m.*?(\x1b\[0m|\x1b\[22m|$)")
@@ -536,6 +536,31 @@ def color_workflow_header(line: str) -> str:
     return line
 
 
+def color_workflow_flow(line: str) -> str:
+    """Color completed workflow stages and blink only the next transition."""
+    marker = " | FLOW "
+    if marker not in line:
+        return line
+    prefix, flow = line.split(marker, 1)
+    stages = flow.split(" → ")
+    completed = [any(token in stage for token in ("[confirmed]", "[clarified]", "[approved]", "[done]")) for stage in stages]
+    current = next((index for index, value in enumerate(completed) if not value), len(stages) - 1)
+    colored: list[str] = []
+    for index, stage in enumerate(stages):
+        if index < current:
+            colored.append(f"{GREEN}{stage}{RESET}")
+        elif index == current:
+            colored.append(f"{YELLOW}{BOLD}{stage}{RESET}")
+        else:
+            colored.append(f"{DIM}{stage}{RESET}")
+        if index < len(stages) - 1:
+            arrow = " → "
+            if index == current:
+                arrow = f"{BLINK}{YELLOW}{arrow}{RESET}"
+            colored.append(arrow)
+    return f"{prefix}{marker}{''.join(colored)}"
+
+
 def section_rule(width: int) -> str:
     """Return a one-row separator between the board's major sections."""
     return f"{DIM}{'─' * max(1, width)}{RESET}"
@@ -602,6 +627,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
                                             max_plan_details=max_plan_details, include_guidance=include_guidance,
                                             show_headers=show_workflow_headers)
+    orchestrator = [color_workflow_flow(line) for line in orchestrator]
     orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - review_target
     # format_task_lines may append one omission row after the visible task rows.

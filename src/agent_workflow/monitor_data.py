@@ -324,7 +324,7 @@ def table_cell(value: object, width: int) -> str:
     return rendered + " " * max(0, width - display_width(rendered))
 
 
-def current_workflow_line(plan_records: list[dict], records: list[dict]) -> str:
+def _current_workflow_text(plan_records: list[dict], records: list[dict]) -> str:
     """Summarize the single state that currently drives the workflow."""
     plan_by_id = {p.get("plan_id"): p for p in plan_records if p.get("status") == "draft"}
     work = [t for t in records if t.get("plan_work") is True and t.get("plan_id") in plan_by_id
@@ -352,6 +352,35 @@ def current_workflow_line(plan_records: list[dict], records: list[dict]) -> str:
     return "  現在: workflow待機中"
 
 
+def workflow_flow_line(requirements: list[dict], plan_records: list[dict], records: list[dict]) -> str:
+    """Render the compact interview-to-provider workflow pipeline."""
+    requirement = max(requirements, key=lambda item: str(item.get("updated_at") or ""), default={})
+    plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
+    plan_id = plan.get("plan_id")
+    tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
+    task = max(tasks, key=lambda item: str(item.get("updated_at") or ""), default={})
+    confirmation = requirement.get("confirmation_status") or requirement.get("status") or "未作成"
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    plan_status = plan.get("status") or "未作成"
+    if review.get("status") and review.get("status") != "approved":
+        plan_status = f"{plan_status}/{review['status']}"
+    task_status = task.get("task_status") or ("未作成" if not task else task.get("state") or "unknown")
+    provider = task.get("agent") or "未割当"
+    if task.get("agent") and task.get("state"):
+        provider = f"{provider}/{task['state']}"
+    return (
+        f"  FLOW interview(要件)[{confirmation}] → plan(計画)[{plan_status}] "
+        f"→ task[{task_status}] → provider[{provider}]"
+    )
+
+
+def current_workflow_line(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None) -> str:
+    """Combine the current action with the compact interview-to-provider flow."""
+    current = _current_workflow_text(plan_records, records)
+    flow = workflow_flow_line(requirements or [], plan_records, records)
+    return f"{current} | {flow.strip()}"
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4,
                               include_guidance: bool = True, show_headers: bool = False) -> list[str]:
@@ -369,7 +398,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     lines = [
         f"  要件 {status_summary(requirements)} | 計画 {status_summary(plan_records)}",
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
-        current_workflow_line(plan_records, records),
+        current_workflow_line(plan_records, records, requirements),
     ]
     lines = [truncate_display(line, width) for line in lines]
     # On short terminals the frame may have no row for unassigned details.

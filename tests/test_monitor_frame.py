@@ -32,6 +32,12 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_workflow_flow_colors_completed_current_and_next_arrow(self):
+        line = "  現在: plan review | FLOW interview(要件)[confirmed] → plan(計画)[draft/pending] → task[ready] → provider[未割当]"
+        colored = STATUS.color_workflow_flow(line)
+        self.assertIn(STATUS.GREEN, colored)
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD, colored)
+        self.assertIn(STATUS.BLINK + STATUS.YELLOW, colored)
     def test_monitor_key_decoder_prioritizes_arrow_sequences(self):
         self.assertEqual(STATUS.decode_monitor_key("\x1b[A"), "up")
         self.assertEqual(STATUS.decode_monitor_key("\x1b[B"), "down")

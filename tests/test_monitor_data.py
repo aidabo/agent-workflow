@@ -9,10 +9,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_flow_line
 
 
 class MonitorDataTests(unittest.TestCase):
+    def test_workflow_flow_line_shows_interview_plan_task_and_provider(self):
+        line = workflow_flow_line(
+            [{"status": "clarified", "confirmation_status": "confirmed"}],
+            [{"plan_id": "plan-1", "status": "draft", "ai_review": {"status": "pending"}}],
+            [{"plan_id": "plan-1", "task_id": "task-1", "task_status": "ready", "agent": None}],
+        )
+        self.assertIn("interview(要件)[confirmed]", line)
+        self.assertIn("plan(計画)[draft/pending]", line)
+        self.assertIn("task[ready]", line)
+        self.assertIn("provider[未割当]", line)
     def test_orchestrator_lines_show_requirement_plan_and_unassigned_dependency(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
