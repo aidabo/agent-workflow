@@ -389,17 +389,17 @@ class StatusTests(unittest.TestCase):
             (state / "tasks/task.json").write_text(json.dumps({"task_id": "task", "plan_id": "plan", "repo_dir": str(target), "depends_on": []}))
             artifact_dir = target / "docs/workflows/plan"
             artifact_dir.mkdir(parents=True)
-            (artifact_dir / "workflow.json").write_text(json.dumps({"docs_pr": {"number": 12, "url": "https://example.invalid/12", "state": "open"}}))
+            (artifact_dir / "workflow.json").write_text(json.dumps({"docs_pr": {"number": 12, "url": "https://github.com/example/product/pull/12", "state": "open"}}))
             fake_bin = workspace / "fake-bin"
             fake_bin.mkdir()
             gh = fake_bin / "gh"
-            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"OPEN\",\"mergedAt\":null}'\n")
+            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"OPEN\",\"mergedAt\":null,\"url\":\"https://github.com/example/product/pull/12\"}'\n")
             gh.chmod(0o755)
             previous_path = os.environ.get("PATH", "")
             os.environ["PATH"] = f"{fake_bin}:{previous_path}"
             try:
                 self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 2)
-                gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\"}'\n")
+                gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\",\"url\":\"https://github.com/example/product/pull/12\"}'\n")
                 self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 0)
             finally:
                 os.environ["PATH"] = previous_path
@@ -421,7 +421,7 @@ class StatusTests(unittest.TestCase):
             fake_bin = workspace / "fake-bin"
             fake_bin.mkdir()
             gh = fake_bin / "gh"
-            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\"}'\n")
+            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\",\"url\":\"https://github.com/example/product/pull/12\"}'\n")
             gh.chmod(0o755)
             previous_path = os.environ.get("PATH", "")
             os.environ["PATH"] = f"{fake_bin}:{previous_path}"

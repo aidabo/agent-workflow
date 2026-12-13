@@ -13,6 +13,7 @@ import sys
 import uuid
 import tempfile
 import shutil
+from urllib.parse import urlparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1404,7 +1405,11 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
             return
         if not targets:
             targets = [workspace]
-    manifest_candidates: list[tuple[Path, Path]] = []
+    for target in targets:
+        check_path(target, workspace)
+        if not target.is_dir() or (workspace not in target.parents and target != workspace):
+            raise ValueError(f"workflow docs target must be an existing directory inside workspace: {target}")
+    manifest_candidates: list[tuple[Path, Path, dict[str, Any]]] = []
     for target in targets:
         candidate_roots = [target]
         workflow_worktree = target.parent / f"{target.name}-workflow-{plan_id}"
@@ -1413,32 +1418,44 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
         for candidate_root in candidate_roots:
             manifest_path = candidate_root / "docs" / "workflows" / plan_id / "workflow.json"
             if manifest_path.is_file():
-                manifest_candidates.append((candidate_root, manifest_path))
+                if manifest_path.is_symlink():
+                    raise ValueError(f"workflow manifest must not be a symlink: {manifest_path}")
+                manifest_candidates.append((candidate_root, manifest_path, read_object(manifest_path, "workflow manifest")))
             elif candidate_root == workflow_worktree and candidate_root.is_dir():
                 raise ValueError(f"plan {plan_id} workflow worktree exists but its manifest is missing")
     if not manifest_candidates:
         if any((target.parent / f"{target.name}-workflow-{plan_id}").is_dir() for target in targets):
             raise ValueError(f"plan {plan_id} workflow docs manifest is missing; docs PR status cannot be verified")
         return
-    for pr_repo, manifest_path in manifest_candidates:
-        if manifest_path.is_symlink():
-            raise ValueError(f"workflow manifest must not be a symlink: {manifest_path}")
-        manifest = read_object(manifest_path, "workflow manifest")
+    candidates_with_pr = [item for item in manifest_candidates if isinstance(item[2].get("docs_pr"), dict) and item[2].get("docs_pr")]
+    if not candidates_with_pr:
+        raise ValueError(f"plan {plan_id} requires a docs PR before approval")
+    for pr_repo, manifest_path, manifest in candidates_with_pr:
         docs_pr = manifest.get("docs_pr")
         if not isinstance(docs_pr, dict) or not docs_pr.get("number"):
             raise ValueError(f"plan {plan_id} requires a docs PR before approval")
+        number = docs_pr.get("number")
+        if isinstance(number, bool) or (not isinstance(number, int) and not (isinstance(number, str) and number.isdigit())) or int(number) <= 0:
+            raise ValueError(f"plan {plan_id} has invalid docs PR number")
+        pr_url = docs_pr.get("url")
+        parsed_url = urlparse(pr_url) if isinstance(pr_url, str) else None
+        if not parsed_url or parsed_url.scheme != "https" or parsed_url.netloc != "github.com" or not re.fullmatch(r"/[^/]+/[^/]+/pull/[1-9][0-9]*", parsed_url.path):
+            raise ValueError(f"plan {plan_id} has invalid docs PR URL")
         gh = shutil.which("gh")
         if not gh:
             raise ValueError("gh CLI is required to verify the workflow docs PR")
-        pr_ref = str(docs_pr.get("url") or docs_pr["number"])
-        completed = subprocess.run([gh, "pr", "view", pr_ref, "--json", "state,mergedAt"], cwd=str(pr_repo), capture_output=True, text=True, check=False)
+        pr_ref = str(pr_url)
+        try:
+            completed = subprocess.run([gh, "pr", "view", pr_ref, "--json", "state,mergedAt,url"], cwd=str(pr_repo), capture_output=True, text=True, check=False, timeout=15)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError(f"timed out verifying workflow docs PR #{number}") from exc
         if completed.returncode != 0:
             raise ValueError(completed.stderr.strip() or "could not verify workflow docs PR")
         try:
             status = json.loads(completed.stdout)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ValueError("workflow docs PR returned invalid metadata") from exc
-        if not isinstance(status, dict) or status.get("state") != "MERGED":
+        if not isinstance(status, dict) or status.get("url") != pr_url or status.get("state") != "MERGED":
             raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} must be merged before approval")
         return
 
