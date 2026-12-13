@@ -357,10 +357,11 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
     plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
     plan_id = plan.get("plan_id")
     requirement_id = plan.get("requirement_id")
-    requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None)
-    requirement = requirement or max(requirements, key=lambda item: str(item.get("updated_at") or ""), default={})
+    requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None) if requirement_id else {}
+    requirement = requirement or (max(requirements, key=lambda item: str(item.get("updated_at") or ""), default={}) if not plan else {})
     tasks = [item for item in records if plan_id is not None and item.get("plan_id") == plan_id and item.get("plan_work") is not True]
-    task = max(tasks, key=lambda item: str(item.get("updated_at") or ""), default={})
+    active_tasks = [item for item in tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    task = max(active_tasks, key=lambda item: str(item.get("updated_at") or ""), default={})
     confirmation = short_text(requirement.get("confirmation_status") or requirement.get("status") or "未作成", 24)
     review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
     plan_status = short_text(plan.get("status") or "未作成", 24)

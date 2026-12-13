@@ -41,6 +41,7 @@ class MonitorFrameTests(unittest.TestCase):
 
     def test_workflow_flow_is_kept_on_its_own_row(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "state_records", side_effect=lambda kind: [{"plan_id": "plan", "status": "draft"}] if kind == "plans" else []), \
              patch.object(STATUS, "agent_lines", return_value=[]), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
              patch.object(STATUS.sys, "stdout", _TTY()):
