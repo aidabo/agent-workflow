@@ -68,6 +68,22 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("plan/taskレビュー中", action)
         self.assertIn("完了待ち", action)
 
+    def test_plan_work_owner_and_kind_are_reflected_in_next_action(self):
+        from agent_workflow.monitor_data import plan_user_action, plan_guidance
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": [],
+                "ai_review": {"status": "pending"}}
+        for task, expected in [
+            ({"task_id": "plan-work-draft-plan", "plan_id": "plan", "plan_work": True,
+              "state": "busy", "task_status": "in_progress", "agent": "claude"}, "task草案作成中"),
+            ({"task_id": "plan-work-review-plan", "plan_id": "plan", "plan_work": True,
+              "state": "idle", "task_status": "ready", "agent": None}, "計画task割当待ち"),
+            ({"task_id": "plan-work-review-plan", "plan_id": "plan", "plan_work": True,
+              "state": "blocked", "task_status": "needs_human", "agent": "claude"}, "人:plan作業の停止理由を確認"),
+        ]:
+            action = plan_user_action(plan, [task])
+            self.assertIn(expected, action)
+            self.assertTrue(plan_guidance(action).startswith("  入力:"))
+
     def test_orchestrator_lines_show_approve_and_assign_actions(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"
@@ -191,7 +207,7 @@ class MonitorDataTests(unittest.TestCase):
         from agent_workflow.monitor_data import plan_user_action
         plan = {"plan_id": "plan", "status": "draft", "task_ids": []}
         planning_task = {"task_id": "plan-work-draft-plan", "plan_id": "plan", "plan_work": True}
-        self.assertIn("plan/taskレビュー中", plan_user_action(plan, [planning_task]))
+        self.assertIn("taskを作成", plan_user_action(plan, [planning_task]))
 
     def test_plan_action_keeps_long_command_ids_copyable(self):
         long_plan = "plan-" + "p" * 50

@@ -169,6 +169,15 @@ def is_pipeline_unassigned(record: dict) -> bool:
     )
 
 
+def is_active_plan_work(task: dict) -> bool:
+    """Return true only after a planning task was assigned and started."""
+    return (
+        task.get("plan_work") is True
+        and task.get("state") == "busy"
+        and task.get("task_status") == "in_progress"
+    )
+
+
 def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     """Return the next human-visible action for a pipeline plan."""
     plan_id = copyable_id(plan.get("plan_id", "?"))
@@ -179,13 +188,13 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     plans[plan.get("plan_id")] = plan
     by_id = {value.get("task_id"): value for value in tasks if isinstance(value.get("task_id"), str)}
     plan_tasks = [task for task in tasks if task.get("plan_id") == plan.get("plan_id") and task.get("plan_work") is not True]
-    active_plan_work = any(
-        task.get("plan_id") == plan.get("plan_id")
-        and task.get("plan_work") is True
-        and task.get("state") not in {"done", "stale"}
-        and task.get("task_status") != "done"
-        for task in tasks
-    )
+    plan_work_tasks = [task for task in tasks
+                       if task.get("plan_id") == plan.get("plan_id") and task.get("plan_work") is True]
+    active_plan_work = any(is_active_plan_work(task) for task in plan_work_tasks)
+    stopped_plan_work = any(task.get("state") in {"needs_human", "blocked", "waiting_user"}
+                            or task.get("task_status") == "needs_human" for task in plan_work_tasks)
+    pending_plan_work = any(task.get("state") == "idle" and task.get("task_status") == "ready"
+                            and not task.get("agent") for task in plan_work_tasks)
     ready_tasks = [
         task for task in plan_tasks
         if is_pipeline_unassigned(task)
@@ -196,7 +205,12 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
 
     if status == "draft":
         if active_plan_work:
-            return f"agent:plan/taskレビュー中→完了待ち（plan={plan_id}）"
+            kind = "task草案作成中" if any(str(task.get("task_id", "")).startswith("plan-work-draft-") for task in plan_work_tasks) else "plan/taskレビュー中"
+            return f"agent:{kind}→完了待ち（plan={plan_id}）"
+        if stopped_plan_work:
+            return f"人:plan作業の停止理由を確認（plan={plan_id}）"
+        if pending_plan_work:
+            return f"agent:計画task割当待ち（plan={plan_id}）"
         if review_status == "needs_human":
             return f"人がreview停止理由を確認（plan={plan_id}）"
         if review_status == "changes_requested":
@@ -224,8 +238,14 @@ def plan_action_label(action: str | None) -> str:
         return "agent:task草案→人確認"
     if action.startswith("人がreview停止理由を確認"):
         return "人:review停止理由を確認"
+    if action.startswith("agent:task草案作成中"):
+        return "agent:task草案作成中→完了待ち"
     if action.startswith("agent:plan/taskレビュー中"):
         return "agent:plan/taskレビュー中→完了待ち"
+    if action.startswith("人:plan作業の停止理由を確認"):
+        return "人:plan作業の停止理由を確認"
+    if action.startswith("agent:計画task割当待ち"):
+        return "agent:計画task割当待ち"
     if "再レビュー" in action:
         return "agent:指摘修正→再レビュー"
     if action.startswith("plan review待ち"):
@@ -250,8 +270,14 @@ def plan_guidance(action: str | None) -> str | None:
         return "  入力: agentへのtask草案依頼文をprovider paneへ貼付して送信。草案後に人が内容確認"
     if action.startswith("人がreview停止理由を確認"):
         return "  案内: 人がreview結果とproviderエラーを確認し、解消方法を判断"
+    if action.startswith("agent:task草案作成中"):
+        return "  入力: 自動送信済み。agentがtask草案を作成中。完了後にplan/taskを確認"
     if action.startswith("agent:plan/taskレビュー中"):
         return "  入力: 自動送信済み。agentがplan/taskレビュー中。完了後にreview結果を確認"
+    if action.startswith("人:plan作業の停止理由を確認"):
+        return "  入力: 人が停止理由とagent paneを確認し、再開または修正を判断"
+    if action.startswith("agent:計画task割当待ち"):
+        return "  入力: 空きagent待ち。割当後に自動送信"
     if "再レビュー" in action:
         return "  入力: agentへの指摘修正・再レビュー依頼文をprovider paneへ貼付して送信。人は結果を確認"
     if action.startswith("plan review待ち"):
