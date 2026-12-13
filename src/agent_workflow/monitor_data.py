@@ -177,7 +177,7 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     plans = {value.get("plan_id"): value for value in tasks if isinstance(value.get("plan_id"), str)}
     plans[plan.get("plan_id")] = plan
     by_id = {value.get("task_id"): value for value in tasks if isinstance(value.get("task_id"), str)}
-    plan_tasks = [task for task in tasks if task.get("plan_id") == plan.get("plan_id")]
+    plan_tasks = [task for task in tasks if task.get("plan_id") == plan.get("plan_id") and task.get("plan_work") is not True]
     ready_tasks = [
         task for task in plan_tasks
         if is_pipeline_unassigned(task)
