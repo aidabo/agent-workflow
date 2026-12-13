@@ -94,7 +94,7 @@ bin/agent-workflow-docs-pr \
 summary確認後のplan/task docsはdocs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればplan-work taskへ戻して修正する。docs PRのmergeは人が行い、その後にplan approveを行う。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
-reviewが`approved`になり、docs PRがmergeされた後だけ、monitorにplan approveの次操作を表示する。`agent-status plan-approve`も対象workflowのdocs PRをGitHubで再確認し、未mergeなら承認を拒否する。docs PRが未mergeの間はdocs確認待ちを表示する。
+reviewが`approved`になり、docs PRがmergeされた後だけ、monitorにplan approveの次操作を表示する。`agent-status plan-approve`も対象workflowのdocs PRをGitHubで再確認し、product repoまたは決定的なworkflow専用worktreeのmanifestを使って、未mergeなら承認を拒否する。PR URLがmanifestにある場合はそのURLを使って対象repositoryを固定する。docs PRが未mergeの間はdocs確認待ちを表示する。
 
 ```text
 現在: plan確認待ち | plan=<plan-id> | 担当=人 | 次=@orch plan approve <plan-id>

@@ -1395,15 +1395,32 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
                 repo_dirs.append(expand_path(task["repo_dir"], workspace))
         targets = [Path(value) for value in sorted({str(path) for path in repo_dirs})]
         if len(targets) > 1:
-            if any((target / "docs" / "workflows" / plan_id / "workflow.json").is_file() for target in targets):
+            if any(
+                (target / "docs" / "workflows" / plan_id / "workflow.json").is_file()
+                or (target.parent / f"{target.name}-workflow-{plan_id}").is_dir()
+                for target in targets
+            ):
                 raise ValueError(f"plan {plan_id} docs PR target is ambiguous; use --target-workspace")
             return
         if not targets:
             targets = [workspace]
+    manifest_candidates: list[tuple[Path, Path]] = []
     for target in targets:
-        manifest_path = target / "docs" / "workflows" / plan_id / "workflow.json"
-        if not manifest_path.exists():
-            continue
+        candidate_roots = [target]
+        workflow_worktree = target.parent / f"{target.name}-workflow-{plan_id}"
+        if workflow_worktree != target and workspace in workflow_worktree.parents:
+            candidate_roots.append(workflow_worktree)
+        for candidate_root in candidate_roots:
+            manifest_path = candidate_root / "docs" / "workflows" / plan_id / "workflow.json"
+            if manifest_path.is_file():
+                manifest_candidates.append((candidate_root, manifest_path))
+            elif candidate_root == workflow_worktree and candidate_root.is_dir():
+                raise ValueError(f"plan {plan_id} workflow worktree exists but its manifest is missing")
+    if not manifest_candidates:
+        if any((target.parent / f"{target.name}-workflow-{plan_id}").is_dir() for target in targets):
+            raise ValueError(f"plan {plan_id} workflow docs manifest is missing; docs PR status cannot be verified")
+        return
+    for pr_repo, manifest_path in manifest_candidates:
         if manifest_path.is_symlink():
             raise ValueError(f"workflow manifest must not be a symlink: {manifest_path}")
         manifest = read_object(manifest_path, "workflow manifest")
@@ -1413,14 +1430,15 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
         gh = shutil.which("gh")
         if not gh:
             raise ValueError("gh CLI is required to verify the workflow docs PR")
-        completed = subprocess.run([gh, "pr", "view", str(docs_pr["number"]), "--json", "state,mergedAt"], capture_output=True, text=True, check=False)
+        pr_ref = str(docs_pr.get("url") or docs_pr["number"])
+        completed = subprocess.run([gh, "pr", "view", pr_ref, "--json", "state,mergedAt"], cwd=str(pr_repo), capture_output=True, text=True, check=False)
         if completed.returncode != 0:
             raise ValueError(completed.stderr.strip() or "could not verify workflow docs PR")
         try:
             status = json.loads(completed.stdout)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ValueError("workflow docs PR returned invalid metadata") from exc
-        if not isinstance(status, dict) or (status.get("state") != "MERGED" and not status.get("mergedAt")):
+        if not isinstance(status, dict) or status.get("state") != "MERGED":
             raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} must be merged before approval")
         return
 
