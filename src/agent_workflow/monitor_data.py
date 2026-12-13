@@ -223,6 +223,8 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
             return f"agent:{kind}→完了待ち（plan={plan_id}）"
         if pending_plan_work:
             return f"agent:計画task割当待ち（plan={plan_id}）"
+        if latest_plan_work and latest_plan_work.get("task_status") == "ready_for_review":
+            return f"人:plan/taskのreview結果を確認（plan={plan_id}）"
         if review_status == "needs_human":
             return f"人がreview停止理由を確認（plan={plan_id}）"
         if review_status == "changes_requested":
@@ -336,6 +338,8 @@ def current_workflow_line(plan_records: list[dict], records: list[dict]) -> str:
         if is_active_plan_work(latest):
             kind = "task草案作成" if str(latest.get("task_id", "")).startswith("plan-work-draft-") else "plan/taskレビュー"
             return f"  現在: {kind}中 | plan={plan_id} | 担当={agent} | 入力=自動送信済み | 次=完了後にreview確認"
+        if latest.get("task_status") == "ready_for_review":
+            return f"  現在: review確認待ち | plan={plan_id} | 担当={agent} | 次=人がreview結果を確認"
         if latest.get("agent"):
             return f"  現在: 計画task着手待ち | plan={plan_id} | 担当={agent} | 次=agentの作業開始"
         return f"  現在: 計画task割当待ち | plan={plan_id} | 次=空きagentへ自動送信"
