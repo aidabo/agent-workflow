@@ -111,7 +111,7 @@ tmux set-option -p -t "$pane" @aw_role orchestrator
 if [[ "$with_agents" == true ]]; then
   workflow_root="$(dirname "$script_dir")"
   state_root="${AGENT_WORKFLOW_STATE_ROOT:-$workspace/.agent-workflow/state}"
-  tmux send-keys -t "$pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session"); $(printf '%q' "$workflow_root/bin/agent-orchestrator-controller") --workspace $(printf '%q' "$workspace")" C-m
+  tmux send-keys -t "$pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENTS_YAML=$(printf '%q' "${AGENTS_YAML:-}") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session"); $(printf '%q' "$workflow_root/bin/agent-orchestrator-controller") --workspace $(printf '%q' "$workspace")" C-m
 
   agents_yaml="${AGENTS_YAML:-$workspace/agents.yaml}"
   [[ -f "$agents_yaml" ]] || agents_yaml="$script_dir/../agent-notify/agents.yaml"

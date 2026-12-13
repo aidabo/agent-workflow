@@ -23,7 +23,7 @@ VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 
 
 def resolve_auto_assign_agents(root: Path, workspace: str) -> list[str]:
-    """Resolve assignment providers using the same opt-in order as monitor."""
+    """Resolve providers with the controller safety order: marker, env, AGENTS_YAML, workspace, bundled config."""
     if (root / "auto-assign.disabled").exists():
         return []
     configured = os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS")
@@ -40,7 +40,11 @@ def resolve_auto_assign_agents(root: Path, workspace: str) -> list[str]:
     resolved: list[str] = []
     in_agent = False
     brief_indent: int | None = None
-    for raw in agents_file.read_text(encoding="utf-8").splitlines():
+    try:
+        lines = agents_file.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    for raw in lines:
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             continue
