@@ -356,6 +356,20 @@ class OrchestratorQueueTests(unittest.TestCase):
             self.assertTrue((first / "docs/workflows").is_dir())
             self.assertFalse((second / "docs/workflows").exists())
 
+    def test_task_draft_rejects_non_string_repository_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "status": "draft", "task_ids": []}))
+            enqueue(workspace, root, "codex", "task-draft", {
+                "plan_id": "plan-1", "task_id": "task-1", "summary": "S", "goal": "G", "next_action": "N",
+                "acceptance_criteria": [], "repo_dir": ["not", "a", "path"],
+            }, "invalid-repo-dir")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "failed")
+            self.assertIn("repo_dir must be a non-empty string", result["error"])
+
     def test_plan_approve_delegates_to_canonical_status_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
