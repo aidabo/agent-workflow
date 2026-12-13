@@ -547,8 +547,12 @@ def color_workflow_flow(line: str) -> str:
     else:
         return line
     stages = flow.split(" → ")
-    completed = [any(token in stage for token in ("[confirmed]", "[clarified]", "[approved]", "[done]")) for stage in stages]
-    current = next((index for index, value in enumerate(completed) if not value), len(stages) - 1)
+    completed = [
+        any(token in stage for token in ("[confirmed]", "[clarified]", "[approved]", "[done]"))
+        or (stage.startswith("provider[") and "/done]" in stage)
+        for stage in stages
+    ]
+    current = next((index for index, value in enumerate(completed) if not value), len(stages))
     colored: list[str] = []
     for index, stage in enumerate(stages):
         if index < current:
@@ -578,7 +582,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
     review_lines = reviews.render()
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
-    show_workflow_flow = terminal_rows >= 28 and bool(state_records("plans"))
+    plan_records = state_records("plans")
+    show_workflow_flow = terminal_rows >= 28 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
     show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
     review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
@@ -593,7 +598,6 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     orchestrator_minimum = 4 if terminal_rows < 20 else 2
     compact_safety = int(terminal_rows <= 24)
     max_orchestrator_rows = max(orchestrator_minimum, terminal_rows - FRAME_FIXED_ROWS - section_rule_budget - compact_safety - len(agents) - review_target - task_target - bool(notice))
-    plan_records = state_records("plans")
     visible_plan_actions = [
         plan_user_action(plan, records)
         for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", "")))

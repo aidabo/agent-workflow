@@ -39,6 +39,12 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn(STATUS.YELLOW + STATUS.BOLD, colored)
         self.assertIn(STATUS.BLINK + STATUS.YELLOW, colored)
 
+    def test_workflow_flow_marks_completed_provider_stage_green(self):
+        line = "  FLOW interview(要件)[confirmed] → plan(計画)[approved] → task[done] → provider[codex/done]"
+        colored = STATUS.color_workflow_flow(line)
+        self.assertNotIn(STATUS.YELLOW + STATUS.BOLD + "provider[codex/done]", colored)
+        self.assertIn(STATUS.GREEN + "provider[codex/done]", colored)
+
     def test_workflow_flow_is_kept_on_its_own_row(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "state_records", side_effect=lambda kind: [{"plan_id": "plan", "status": "draft"}] if kind == "plans" else []), \
