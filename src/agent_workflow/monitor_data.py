@@ -170,11 +170,21 @@ def is_pipeline_unassigned(record: dict) -> bool:
 
 
 def is_active_plan_work(task: dict) -> bool:
-    """Return true only after a planning task was assigned and started."""
+    """Return true only after a planning task was assigned and started for display."""
     return (
         task.get("plan_work") is True
         and task.get("state") == "busy"
         and task.get("task_status") == "in_progress"
+    )
+
+
+def blocks_plan_work_assignment(task: dict) -> bool:
+    """Keep a non-finished assigned/stopped plan task from being duplicated."""
+    return (
+        task.get("plan_work") is True
+        and task.get("state") not in {"done", "stale"}
+        and task.get("task_status") != "done"
+        and (task.get("agent") or task.get("state") != "idle")
     )
 
 
@@ -190,11 +200,12 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     plan_tasks = [task for task in tasks if task.get("plan_id") == plan.get("plan_id") and task.get("plan_work") is not True]
     plan_work_tasks = [task for task in tasks
                        if task.get("plan_id") == plan.get("plan_id") and task.get("plan_work") is True]
-    active_plan_work = any(is_active_plan_work(task) for task in plan_work_tasks)
-    stopped_plan_work = any(task.get("state") in {"needs_human", "blocked", "waiting_user"}
-                            or task.get("task_status") == "needs_human" for task in plan_work_tasks)
-    pending_plan_work = any(task.get("state") == "idle" and task.get("task_status") == "ready"
-                            and not task.get("agent") for task in plan_work_tasks)
+    latest_plan_work = max(plan_work_tasks, key=lambda task: str(task.get("updated_at") or ""), default=None)
+    active_plan_work = is_active_plan_work(latest_plan_work) if latest_plan_work else False
+    stopped_plan_work = bool(latest_plan_work and (latest_plan_work.get("state") in {"needs_human", "blocked", "waiting_user"}
+                            or latest_plan_work.get("task_status") == "needs_human"))
+    pending_plan_work = bool(latest_plan_work and latest_plan_work.get("state") == "idle"
+                             and latest_plan_work.get("task_status") == "ready" and not latest_plan_work.get("agent"))
     ready_tasks = [
         task for task in plan_tasks
         if is_pipeline_unassigned(task)
@@ -204,11 +215,11 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     ]
 
     if status == "draft":
+        if stopped_plan_work:
+            return f"人:plan作業の停止理由を確認（plan={plan_id}）"
         if active_plan_work:
             kind = "task草案作成中" if any(str(task.get("task_id", "")).startswith("plan-work-draft-") for task in plan_work_tasks) else "plan/taskレビュー中"
             return f"agent:{kind}→完了待ち（plan={plan_id}）"
-        if stopped_plan_work:
-            return f"人:plan作業の停止理由を確認（plan={plan_id}）"
         if pending_plan_work:
             return f"agent:計画task割当待ち（plan={plan_id}）"
         if review_status == "needs_human":

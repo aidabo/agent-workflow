@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from agent_workflow.monitor_data import is_active_plan_work
+from agent_workflow.monitor_data import blocks_plan_work_assignment
 
 
 PHASES = {
@@ -524,7 +524,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                 except (OSError, ValueError, TypeError, json.JSONDecodeError):
                     waiting.append({"plan_id": plan_id, "reason": f"malformed_plan_task:{path.stem}"})
                     continue
-                if isinstance(value, dict) and value.get("plan_id") == plan_id and is_active_plan_work(value):
+                if isinstance(value, dict) and value.get("plan_id") == plan_id and blocks_plan_work_assignment(value):
                     active_plan_work = True
             if active_plan_work:
                 continue

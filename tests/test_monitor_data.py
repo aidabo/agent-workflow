@@ -63,7 +63,7 @@ class MonitorDataTests(unittest.TestCase):
                 "ai_review": {"status": "pending"}}
         work = {"task_id": "plan-work", "plan_id": "plan", "plan_work": True,
                 "state": "busy", "task_status": "in_progress"}
-        from agent_workflow.monitor_data import plan_user_action
+        from agent_workflow.monitor_data import plan_guidance, plan_user_action
         action = plan_user_action(plan, [work])
         self.assertIn("plan/taskレビュー中", action)
         self.assertIn("完了待ち", action)
@@ -83,6 +83,27 @@ class MonitorDataTests(unittest.TestCase):
             action = plan_user_action(plan, [task])
             self.assertIn(expected, action)
             self.assertTrue(plan_guidance(action).startswith("  入力:"))
+
+    def test_stopped_plan_work_takes_priority_over_active_work_label(self):
+        from agent_workflow.monitor_data import plan_user_action
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": []}
+        task = {"task_id": "plan-work-review-plan", "plan_id": "plan", "plan_work": True,
+                "state": "blocked", "task_status": "needs_human", "agent": "claude",
+                "updated_at": "2026-12-13T00:00:00Z"}
+        action = plan_user_action(plan, [task])
+        self.assertIn("人:plan作業の停止理由を確認", action)
+        self.assertNotIn("完了待ち", action)
+
+    def test_unassigned_plan_work_is_not_reported_as_running(self):
+        from agent_workflow.monitor_data import plan_guidance, plan_user_action
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": [],
+                "ai_review": {"status": "pending"}}
+        task = {"task_id": "plan-work-review-plan", "plan_id": "plan", "plan_work": True,
+                "state": "idle", "task_status": "ready", "agent": None,
+                "updated_at": "2026-12-13T00:00:00Z"}
+        action = plan_user_action(plan, [task])
+        self.assertIn("計画task割当待ち", action)
+        self.assertNotIn("自動送信済み", plan_guidance(action) or "")
 
     def test_orchestrator_lines_show_approve_and_assign_actions(self):
         with tempfile.TemporaryDirectory() as tmp:
