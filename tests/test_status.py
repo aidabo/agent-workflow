@@ -112,6 +112,26 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "codex"]), 0)
             self.assertFalse(list((root / "tasks").glob("plan-work-draft-plan-*.json")))
 
+    def test_plan_work_can_target_one_existing_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [],
+            }))
+            for plan_id in ("plan-a", "plan-b"):
+                (root / f"plans/{plan_id}.json").write_text(json.dumps({
+                    "plan_id": plan_id, "requirement_id": "req", "status": "draft", "task_ids": [],
+                }))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--plan-id", "plan-b", "--agent", "codex"]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["assigned"][0]["task_id"].split("-")[4], "b")
+            self.assertFalse(list((root / "tasks").glob("*plan-a*")))
+
     def test_plan_work_skips_human_review_and_reassigns_new_review_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"

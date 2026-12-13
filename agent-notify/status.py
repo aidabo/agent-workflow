@@ -234,6 +234,19 @@ def idle_delivery_target(rows: list[tuple[str, str, str]], workspace: str, repo_
     return matches[0] if len(matches) == 1 else None
 
 
+def planning_delivery_target(rows: list[tuple[str, str, str]], workspace: str) -> str | None:
+    """Choose any idle same-workspace pane for planning work."""
+    workspace_path = Path(workspace).expanduser().resolve()
+    matches = []
+    for pane_id, state, current_path in rows:
+        if state != "idle" or not current_path:
+            continue
+        pane_path = Path(current_path).expanduser().resolve()
+        if pane_path == workspace_path or workspace_path in pane_path.parents:
+            matches.append(pane_id)
+    return matches[0] if matches else None
+
+
 def assignment_prompt(event: dict) -> str:
     lines = [
         "これはagent-workflowから自動割当されたtaskです。内容を確認して作業を開始してください。",
@@ -323,7 +336,9 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         assignment_id = event.get("assignment_id")
         if not isinstance(assignment_id, str) or not assignment_id:
             continue
-        pane_id = idle_delivery_target(rows, workspace, event.get("repo_dir"))
+        pane_id = (planning_delivery_target(rows, workspace)
+                   if event.get("plan_work") is True
+                   else idle_delivery_target(rows, workspace, event.get("repo_dir")))
         if not pane_id:
             continue
         buffer_name = f"agent-workflow-{assignment_id}"
@@ -657,7 +672,7 @@ def main() -> int:
                     # in this workspace may receive it; implementation tasks keep
                     # their existing plan-approval gate.
                     eligible = [agent for agent in assignment_agents
-                                if idle_delivery_target(panes.get(agent, []), workflow_workspace, workflow_workspace)]
+                                if planning_delivery_target(panes.get(agent, []), workflow_workspace)]
                     if eligible and auto_notify_assignments:
                         command = workflow_status_command(workflow_workspace, workflow_state_root, "assign-plan-work")
                         for agent in eligible:

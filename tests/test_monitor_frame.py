@@ -235,6 +235,14 @@ class MonitorFrameTests(unittest.TestCase):
             "%7",
         )
 
+    def test_planning_delivery_target_accepts_one_of_multiple_idle_provider_panes(self):
+        self.assertEqual(
+            STATUS.planning_delivery_target(
+                [("%1", "idle", "/workspace"), ("%2", "idle", "/workspace")], "/workspace"
+            ),
+            "%1",
+        )
+
     def test_advance_command_has_no_assignment_agents_when_not_configured(self):
         command = STATUS.advance_status_command("/workspace", "/state", [])
         self.assertNotIn("--assign-agent", command)

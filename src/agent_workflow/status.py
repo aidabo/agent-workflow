@@ -473,6 +473,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     agents = [safe_id(agent, "agent") for agent in args.agent]
+    selected_plan = safe_id(args.plan_id, "plan_id") if args.plan_id else None
     waiting: list[dict[str, str]] = []
     selected: str | None = None
     task_id: str | None = None
@@ -484,6 +485,8 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                 waiting.append({"plan_id": plan_file.stem, "reason": "malformed_plan"})
                 continue
             if plan.get("status") != "draft":
+                continue
+            if selected_plan and plan.get("plan_id") != selected_plan:
                 continue
             requirement_id = plan.get("requirement_id")
             if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
@@ -2300,6 +2303,7 @@ def main(argv: list[str] | None = None) -> int:
     assign_plan_work = sub.add_parser("assign-plan-work")
     assign_plan_work.add_argument("--workspace", default=".")
     assign_plan_work.add_argument("--state-root")
+    assign_plan_work.add_argument("--plan-id")
     assign_plan_work.add_argument("--agent", action="append", required=True)
     advance = sub.add_parser("advance")
     advance.add_argument("--workspace", default=".")
