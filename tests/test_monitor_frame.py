@@ -103,6 +103,23 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn(f"{STATUS.BOLD}{STATUS.YELLOW}  PLAN ", rendered)
         self.assertIn(f"{STATUS.BOLD}{STATUS.CYAN}  TASK ", rendered)
 
+    def test_major_board_sections_have_horizontal_rules(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            rendered = STATUS.frame(_EmptyReviews())
+        rule = f"{STATUS.DIM}{'─' * 120}{STATUS.RESET}"
+        self.assertEqual(rendered.count(rule), 2)
+
+    def test_short_panes_omit_section_rules_to_keep_plan_visible(self):
+        with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "agent_lines", return_value=["agent-a", "agent-b"]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 16))), \
+             patch.object(STATUS.sys, "stdout", _TTY()):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+        self.assertNotIn("─" * 30, rendered)
+
     def test_workflow_table_uses_compact_rows_below_size_threshold(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
