@@ -322,6 +322,30 @@ def table_cell(value: object, width: int) -> str:
     return rendered + " " * max(0, width - display_width(rendered))
 
 
+def current_workflow_line(plan_records: list[dict], records: list[dict]) -> str:
+    """Summarize the single state that currently drives the workflow."""
+    plan_by_id = {p.get("plan_id"): p for p in plan_records}
+    work = [t for t in records if t.get("plan_work") is True and t.get("plan_id") in plan_by_id
+            and t.get("state") not in {"done", "stale"} and t.get("task_status") != "done"]
+    latest = max(work, key=lambda t: str(t.get("updated_at") or ""), default=None)
+    if latest:
+        plan_id = short_text(latest.get("plan_id"), 30)
+        agent = short_text(latest.get("agent") or "未割当", 16)
+        if latest.get("state") in {"needs_human", "blocked", "waiting_user"} or latest.get("task_status") == "needs_human":
+            return f"  現在: 人が停止理由を確認 | plan={plan_id} | 担当={agent} | 次=再開または修正"
+        if is_active_plan_work(latest):
+            kind = "task草案作成" if str(latest.get("task_id", "")).startswith("plan-work-draft-") else "plan/taskレビュー"
+            return f"  現在: {kind}中 | plan={plan_id} | 担当={agent} | 入力=自動送信済み | 次=完了後にreview確認"
+        return f"  現在: 計画task割当待ち | plan={plan_id} | 次=空きagentへ自動送信"
+    for plan in sorted(plan_records, key=lambda p: str(p.get("updated_at") or ""), reverse=True):
+        if plan.get("status") not in {"draft", "approved"}:
+            continue
+        action = plan_user_action(plan, records)
+        if action:
+            return f"  現在: {plan_action_label(action)} | plan={short_text(plan.get('plan_id'), 30)}"
+    return "  現在: workflow待機中"
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4,
                               include_guidance: bool = True, show_headers: bool = False) -> list[str]:
@@ -339,6 +363,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     lines = [
         f"  要件 {status_summary(requirements)} | 計画 {status_summary(plan_records)}",
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
+        current_workflow_line(plan_records, records),
     ]
     lines = [truncate_display(line, width) for line in lines]
     # On short terminals the frame may have no row for unassigned details.

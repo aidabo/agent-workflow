@@ -117,6 +117,43 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("計画task割当待ち", action)
         self.assertNotIn("自動送信済み", plan_guidance(action) or "")
 
+    def test_current_workflow_line_names_active_plan_work_and_next_gate(self):
+        from agent_workflow.monitor_data import current_workflow_line
+        line = current_workflow_line(
+            [{"plan_id": "plan", "status": "draft"}],
+            [{"plan_id": "plan", "task_id": "plan-work-review-plan", "plan_work": True,
+              "agent": "codex", "state": "busy", "task_status": "in_progress"}],
+        )
+        self.assertIn("現在: plan/taskレビュー中", line)
+        self.assertIn("担当=codex", line)
+        self.assertIn("次=完了後にreview確認", line)
+
+    def test_current_workflow_line_ignores_completed_plan_work(self):
+        from agent_workflow.monitor_data import current_workflow_line
+        line = current_workflow_line(
+            [{"plan_id": "plan", "status": "draft", "updated_at": "2026-12-13T01:00:00Z"}],
+            [{"plan_id": "plan", "task_id": "plan-work-review-plan", "plan_work": True,
+              "agent": "codex", "state": "done", "task_status": "done",
+              "updated_at": "2026-12-13T02:00:00Z"}],
+        )
+        self.assertIn("agent:task草案→人確認", line)
+        self.assertNotIn("割当待ち", line)
+
+    def test_current_workflow_line_reports_pending_and_stopped_plan_work(self):
+        from agent_workflow.monitor_data import current_workflow_line
+        pending = current_workflow_line(
+            [{"plan_id": "plan", "status": "draft"}],
+            [{"plan_id": "plan", "task_id": "plan-work-review-plan", "plan_work": True,
+              "agent": None, "state": "idle", "task_status": "ready"}],
+        )
+        stopped = current_workflow_line(
+            [{"plan_id": "plan", "status": "draft"}],
+            [{"plan_id": "plan", "task_id": "plan-work-review-plan", "plan_work": True,
+              "agent": "codex", "state": "blocked", "task_status": "needs_human"}],
+        )
+        self.assertIn("計画task割当待ち", pending)
+        self.assertIn("人が停止理由を確認", stopped)
+
     def test_orchestrator_lines_show_approve_and_assign_actions(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

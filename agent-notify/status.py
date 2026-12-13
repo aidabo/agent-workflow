@@ -539,7 +539,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
     # On tiny panes keep the plan action and PR row before task detail.
     task_capacity = task_display_count(records, task_view_all, task_view_all)
-    task_target = 1 if terminal_rows < 20 else min(7, max(2, terminal_rows // 5))
+    # Under 24 rows, reserve no task detail: current workflow and PR/plan action
+    # are more useful than a partial task list.
+    task_target = 0 if terminal_rows < 24 else min(7, max(2, terminal_rows // 5))
     if terminal_rows >= 20:
         task_target = min(task_target, task_capacity + bool(task_capacity))
     max_orchestrator_rows = max(2, terminal_rows - FRAME_FIXED_ROWS - len(agents) - review_target - task_target - bool(notice))
@@ -553,7 +555,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
-    available_orchestrator_rows = max(0, max_orchestrator_rows - 2 - header_count)
+    available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - header_count)
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count else 0))
     def plan_rows(with_guidance: bool) -> tuple[int, int]:
         count = 0
@@ -597,7 +599,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     plan_details = [color_workflow_header(line) for line in raw_plan_details]
     implementation_details = [
