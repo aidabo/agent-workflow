@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Create the human-reviewable docs PR for a canonical workflow plan.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+workspace=""
+state_root=""
+target_repo=""
+plan_id=""
+base_branch="main"
+docs_branch=""
+title=""
+body=""
+force=false
+dry_run=false
+
+usage() {
+  cat >&2 <<'EOF'
+usage: agent-workflow-docs-pr --workspace DIR --plan-id ID --target-repo DIR [options]
+  --state-root DIR       canonical state root (optional)
+  --base-branch NAME     target repository base branch (default: main)
+  --branch NAME          docs PR branch (default: docs/workflow-ID)
+  --title TEXT           PR title
+  --body TEXT            PR body
+  --force                replace generated Markdown in the workflow folder
+  --dry-run              validate and print the planned worktree/branch only
+EOF
+}
+
+while (($#)); do
+  case "$1" in
+    --workspace) workspace="$2"; shift 2 ;;
+    --state-root) state_root="$2"; shift 2 ;;
+    --target-repo) target_repo="$2"; shift 2 ;;
+    --plan-id) plan_id="$2"; shift 2 ;;
+    --base-branch) base_branch="$2"; shift 2 ;;
+    --branch) docs_branch="$2"; shift 2 ;;
+    --title) title="$2"; shift 2 ;;
+    --body) body="$2"; shift 2 ;;
+    --force) force=true; shift ;;
+    --dry-run) dry_run=true; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown option: $1" >&2; usage; exit 64 ;;
+  esac
+done
+
+[[ -n "$workspace" && -n "$target_repo" && -n "$plan_id" ]] || { echo "--workspace, --target-repo, and --plan-id are required" >&2; usage; exit 64; }
+[[ "$plan_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "invalid plan id" >&2; exit 64; }
+[[ "$base_branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid base branch" >&2; exit 64; }
+provider="${CROSS_REVIEW_AGENT:-${AGENT_WORKFLOW_PROVIDER:-}}"
+case "$provider" in claude|codex|deepseek) ;; *) echo "CROSS_REVIEW_AGENT or AGENT_WORKFLOW_PROVIDER must be claude, codex, or deepseek" >&2; exit 64 ;; esac
+command -v gh >/dev/null || { echo "gh CLI is required" >&2; exit 69; }
+workspace="$(realpath -e "$workspace")"
+target_repo="$(realpath -e "$target_repo")"
+state_root="${state_root:-$workspace/.agent-workflow/state}"
+state_root="$(realpath -e "$state_root")"
+[[ -d "$target_repo" ]] || { echo "target repository must be a directory" >&2; exit 64; }
+[[ "$target_repo" != "$workspace" ]] || { echo "target repository must not be the workflow workspace itself" >&2; exit 64; }
+[[ "$target_repo" == "$workspace"/* ]] || { echo "target repository must stay inside workspace" >&2; exit 64; }
+git -C "$target_repo" rev-parse --show-toplevel >/dev/null || { echo "target repository is not a git worktree" >&2; exit 64; }
+[[ -z "$(git -C "$target_repo" status --porcelain)" ]] || { echo "target repository worktree is dirty" >&2; exit 65; }
+git -C "$target_repo" show-ref --verify --quiet "refs/remotes/origin/$base_branch" || { echo "origin/$base_branch is not available in target repository" >&2; exit 65; }
+
+docs_branch="${docs_branch:-docs/workflow-$plan_id}"
+[[ "$docs_branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid docs branch" >&2; exit 64; }
+[[ "$docs_branch" != "$base_branch" ]] || { echo "docs branch must differ from base branch" >&2; exit 64; }
+target_parent="$(dirname "$target_repo")"
+target_name="$(basename "$target_repo")"
+worktree="$target_parent/${target_name}-workflow-$plan_id"
+[[ "$worktree" == "$workspace"/* ]] || { echo "workflow worktree must stay inside workspace" >&2; exit 64; }
+printf '%s\n' "workspace=$workspace" "target_repo=$target_repo" "worktree=$worktree" "branch=$docs_branch" "base=$base_branch"
+[[ "$dry_run" == true ]] && exit 0
+
+if [[ -e "$worktree" ]]; then
+  [[ -d "$worktree/.git" || -f "$worktree/.git" ]] || { echo "workflow worktree path exists but is not git" >&2; exit 65; }
+  [[ "$(git -C "$worktree" branch --show-current)" == "$docs_branch" ]] || { echo "existing workflow worktree has a different branch" >&2; exit 65; }
+else
+  if git -C "$target_repo" show-ref --verify --quiet "refs/heads/$docs_branch"; then
+    git -C "$target_repo" worktree add "$worktree" "$docs_branch" >/dev/null
+  else
+    git -C "$target_repo" worktree add -b "$docs_branch" "$worktree" "origin/$base_branch" >/dev/null
+  fi
+fi
+[[ -z "$(git -C "$worktree" status --porcelain)" ]] || { echo "workflow worktree is dirty" >&2; exit 65; }
+
+artifact_args=("$here/bin/agent-status" workflow-artifacts --workspace "$workspace" --state-root "$state_root" --plan-id "$plan_id" --target-workspace "$worktree")
+[[ "$force" == true ]] && artifact_args+=(--force)
+"${artifact_args[@]}" >/dev/null
+git -C "$worktree" add -- "docs/workflows/$plan_id"
+if ! git -C "$worktree" diff --cached --quiet; then
+  git -C "$worktree" commit -m "Publish workflow plan artifacts for human review" -m "Materialize the canonical summary, plan, task plan, and verification matrix for human and provider review before implementation approval.
+
+Constraint: docs PR must be reviewed and merged before plan approval
+Confidence: high
+Scope-risk: narrow
+Directive: Keep workflow.json derived from canonical state
+Tested: workflow artifact materialization
+Not-tested: product implementation code" >/dev/null
+fi
+git -C "$worktree" push -u origin "$docs_branch" >/dev/null
+
+title="${title:-Workflow plan artifacts: $plan_id}"
+body="${body:-Generated workflow artifacts for human and cross-review before plan approval.}"
+pr_json="$(cd "$worktree" && gh pr view "$docs_branch" --json number,url,state 2>/dev/null || true)"
+if [[ -n "$pr_json" ]]; then
+  pr_state="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("state", ""))' <<< "$pr_json")"
+  [[ "$pr_state" == "OPEN" ]] || { echo "an existing non-open PR already uses this docs branch" >&2; exit 65; }
+else
+  (cd "$worktree" && CROSS_REVIEW_AGENT="$provider" AGENT_WORKFLOW_BASE_BRANCH="$base_branch" "$here/bin/agent-pr-create" --title "$title" --body "$body")
+  pr_json="$(cd "$worktree" && gh pr view "$docs_branch" --json number,url,state 2>/dev/null || true)"
+  [[ -n "$pr_json" ]] || { echo "PR was created or may exist, but gh could not read its metadata" >&2; exit 65; }
+fi
+python3 - "$worktree/docs/workflows/$plan_id/workflow.json" "$pr_json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text(encoding="utf-8"))
+pr = json.loads(sys.argv[2])
+data["docs_pr"] = {"number": pr.get("number"), "url": pr.get("url"), "state": str(pr.get("state", "OPEN")).lower()}
+path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+path.chmod(0o600)
+PY
+git -C "$worktree" add -- "docs/workflows/$plan_id/workflow.json"
+if ! git -C "$worktree" diff --cached --quiet; then
+  git -C "$worktree" commit -m "Record workflow docs pull request" -m "Link the generated docs artifact manifest to the human-review PR so monitor and resume can preserve the workflow relationship.
+
+Constraint: workflow.json remains a derived snapshot
+Confidence: high
+Scope-risk: narrow
+Tested: PR creation path
+Not-tested: merge observer update" >/dev/null
+  git -C "$worktree" push >/dev/null
+fi
+printf '%s\n' "docs_pr=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("url", ""))' <<< "$pr_json")" "worktree=$worktree"
+
