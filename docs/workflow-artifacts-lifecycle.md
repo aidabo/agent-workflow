@@ -1,5 +1,7 @@
 # Workflow artifact lifecycle
 
+状態: 設計（未実装）。この文書は、runtime materialization・docs PR生成・自動review接続を実装する前の契約である。
+
 ## 目的
 
 interview後の判断と成果物を、workflow stateだけでなく対象repositoryの`docs/**`へ集約する。
@@ -7,7 +9,7 @@ interview後の判断と成果物を、workflow stateだけでなく対象reposi
 
 ## 利用者が行う操作
 
-利用者向けのmutation入口は次の2つに限定する。
+interview以降の通常フローで人が入力するmutation入口は次の2つに限定する。既存の`@orch plan`、`@orch assign`、`@orch explain-video`は廃止せず、手動運用・例外対応・別用途の内部CLIとして残す。
 
 ```text
 @orch interview
@@ -43,11 +45,33 @@ docs/workflows/<workflow-id>/
 - docs PR、実装task、実装PR、merge state
 - 現在のstage、担当、次の操作、完了条件
 
+最小例（pathは対象repository rootからの相対path）:
+
+```json
+{
+  "workflow_id": "plan-interview-abc123",
+  "requirement_id": "interview-abc123",
+  "plan_id": "plan-interview-abc123",
+  "stage": "plan_review",
+  "artifacts": {
+    "summary": "summary.md",
+    "plan": "plan.md",
+    "task_plan": "task-plan.md",
+    "verification_matrix": "verification-matrix.md",
+    "reviews": ["review/claude.md", "review/deepseek.md"]
+  },
+  "docs_pr": null,
+  "implementation_tasks": [],
+  "next_action": "review結果を待つ",
+  "human_gate": "plan approve"
+}
+```
+
 実装PRのコードは各taskが担当するsource pathを変更する。成果物フォルダはworkflowの共通証跡として使い、すべての実装コードをdocsへ移さない。
 
 ## 自動reviewと人の境界
 
-summary確認後のplan/task docsはdocs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればplan-work taskへ戻して修正する。
+summary確認後のplan/task docsはdocs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればplan-work taskへ戻して修正する。docs PRのmergeは人が行い、その後にplan approveを行う。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
 reviewが`approved`になった後だけ、monitorに次を表示する。
@@ -58,6 +82,18 @@ reviewが`approved`になった後だけ、monitorに次を表示する。
 
 人のplan approve後、pipeline implementation taskがreadyになり、空きprovider paneへ自動assignする。
 実装taskはplan approve前にassignしない。
+
+既存の`phase`/`task_status`との対応は次の通りである。
+
+| stage | phase / task_status |
+|---|---|
+| `summary_human_review` | requirement `awaiting_confirmation` |
+| `plan_draft` | `docs` / `in_progress` または `ready` |
+| `plan_review` | `docs_review` / `in_progress` または `ready_for_review` |
+| `plan_human_review` | `docs_human_review` / `ready_for_review` |
+| `implementation_assign` | approved plan / task `ready` |
+| `implementation` | `assigned`・`coding`・`test` / `in_progress` |
+| `code_human_review` | `code_human_review` / `ready_for_review` |
 
 `needs_human`、provider error、review limit、task state矛盾、repository/branch不一致は自動で先へ進めず、理由と担当をmonitorへ表示する。
 
