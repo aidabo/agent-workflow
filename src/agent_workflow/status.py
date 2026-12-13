@@ -2254,6 +2254,8 @@ def _workflow_stage(plan: dict[str, Any], tasks: list[dict[str, Any]]) -> tuple[
             return "plan_human_review", "docs PRをmerge後にplan approve"
         if review.get("status") == "needs_human":
             return "plan_human_review", "review停止理由を人が確認"
+        if any(task.get("phase") == "docs_human_review" for task in tasks):
+            return "plan_human_review", "docs PRを確認・merge"
         return ("plan_review", "review結果を待つ") if review.get("status") in {"pending", "changes_requested"} else ("plan_draft", "plan/task草案を完成させる")
     if any(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
         if all(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
@@ -2297,7 +2299,7 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
     if not target.is_dir() or (workspace not in target.parents and target != workspace):
         raise ValueError("target workspace must be an existing directory inside workspace")
     artifact_dir = target / "docs" / "workflows" / plan_id
-    for component in (target / "docs", target / "docs" / "workflows", artifact_dir):
+    for component in (target / "docs", target / "docs" / "workflows", artifact_dir, artifact_dir / "review"):
         if component.exists() and component.is_symlink():
             raise ValueError(f"workflow artifact path must not be a symlink: {component}")
     if target not in artifact_dir.resolve().parents:
@@ -2309,7 +2311,7 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
     plan_md = "\n".join([
         f"# Plan: {plan.get('title') or plan_id}", "",
         f"- plan_id: `{plan_id}`", f"- requirement_id: `{requirement_id}`",
-        f"- status: `{plan.get('status', 'unknown')}`", f"- review: `{plan.get('ai_review', {}).get('status', 'not_started') if isinstance(plan.get('ai_review'), dict) else 'invalid'}`",
+        f"- status: `{plan.get('status', 'unknown')}`", f"- review: `{plan.get('ai_review', {}).get('status', 'not_started') if isinstance(plan.get('ai_review'), dict) else ('not_started' if plan.get('ai_review') is None else 'invalid')}`",
         "", "## 目的", "", str(plan.get("requirement") or requirement.get("desired_outcome") or "未記載"), "",
         "## 完了条件", "", "\n".join(f"- {item}" for item in plan.get("acceptance_criteria", []) or ["未記載"]), "",
     ])
@@ -2346,7 +2348,7 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
         "human_gate": "plan approve",
     }
     review_dir = artifact_dir / "review"
-    manifest["artifacts"]["reviews"] = sorted(path.name for path in review_dir.glob("*.md") if not path.is_symlink())
+    manifest["artifacts"]["reviews"] = sorted(f"review/{path.name}" for path in review_dir.glob("*.md") if not path.is_symlink())
     for name, content in (("summary.md", summary), ("plan.md", plan_md), ("task-plan.md", task_md), ("verification-matrix.md", matrix)):
         path = artifact_dir / name
         _write_workflow_file(path, content, args.force)

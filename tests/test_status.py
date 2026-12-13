@@ -70,6 +70,28 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(main(["workflow-artifacts", "--workspace", tmp, "--state-root", str(root), "--plan-id", "plan", "--target-workspace", str(target)]), 0)
             self.assertEqual(json.loads((target / "docs/workflows/plan/workflow.json").read_text())["stage"], "implementation_assign")
 
+    def test_workflow_artifacts_human_review_stage_and_null_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            target = Path(tmp) / "product"
+            target.mkdir()
+            for kind in ("plans", "requirements", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req.json").write_text(json.dumps({"requirement_id": "req", "status": "clarified"}))
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": ["task"], "ai_review": None,
+            }))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "phase": "docs_human_review", "state": "waiting_user", "task_status": "ready_for_review",
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["workflow-artifacts", "--workspace", tmp, "--state-root", str(root), "--plan-id", "plan", "--target-workspace", str(target)]), 0)
+            folder = target / "docs/workflows/plan"
+            manifest = json.loads((folder / "workflow.json").read_text())
+            self.assertEqual(manifest["stage"], "plan_human_review")
+            self.assertIn("docs PR", manifest["next_action"])
+            self.assertIn("not_started", (folder / "plan.md").read_text())
+
     def test_plan_review_work_assigns_idle_agent_without_approving_implementation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"
