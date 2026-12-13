@@ -372,9 +372,31 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
     if task.get("agent") and task.get("state"):
         provider = f"{provider}/{short_text(task['state'], 16)}"
     return (
-        f"  FLOW interview(要件)[{confirmation}] → plan(計画)[{plan_status}] "
-        f"→ task[{task_status}] → provider[{provider}]"
+        f"  FLOW interview(要件)[{confirmation}] ━━━▶ plan(計画)[{plan_status}] "
+        f"━━━▶ task[{task_status}] ━━━▶ provider[{provider}]"
     )
+
+
+def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4) -> list[str]:
+    """Show the concrete requirement, plan, and task artifacts for the active plan."""
+    plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
+    if not plan:
+        return []
+    plan_id = plan.get("plan_id")
+    requirement_id = plan.get("requirement_id")
+    requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None) if requirement_id else None
+    requirement_name = (requirement or {}).get("desired_outcome") or (requirement or {}).get("title") or requirement_id or "未作成"
+    plan_name = plan.get("title") or plan_id or "未作成"
+    lines = [f"  artifact 要件: {short_text(requirement_name, 56)}", f"  artifact plan: {short_text(plan_name, 56)}"]
+    tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
+    tasks.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    if not tasks:
+        lines.append("  artifact task: 未作成")
+    else:
+        for task in tasks[:max_tasks]:
+            task_name = task.get("summary") or task.get("task_id") or "未作成"
+            lines.append(f"  artifact task: {short_text(task_name, 56)}")
+    return lines
 
 
 def current_workflow_line(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None) -> str:
@@ -404,6 +426,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     ]
     if include_flow:
         lines.append(workflow_flow_line(requirements, plan_records, records))
+        lines.extend(workflow_artifact_lines(requirements, plan_records, records, max_tasks=2))
     lines = [truncate_display(line, width) for line in lines]
     # On short terminals the frame may have no row for unassigned details.
     # Keep the first task discoverable instead of showing only an aggregate
