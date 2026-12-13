@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from .context import expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment
 
 
@@ -2244,6 +2245,121 @@ def command_summary(args: argparse.Namespace) -> int:
     return 0
 
 
+def _workflow_stage(plan: dict[str, Any], tasks: list[dict[str, Any]]) -> tuple[str, str]:
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    if plan.get("ai_review") is not None and not isinstance(plan.get("ai_review"), dict):
+        raise ValueError("plan has malformed ai_review")
+    if plan.get("status") != "approved":
+        if review.get("status") == "approved":
+            return "plan_human_review", "docs PRをmerge後にplan approve"
+        if review.get("status") == "needs_human":
+            return "plan_human_review", "review停止理由を人が確認"
+        if any(task.get("phase") == "docs_human_review" for task in tasks):
+            return "plan_human_review", "docs PRを確認・merge"
+        return ("plan_review", "review結果を待つ") if review.get("status") in {"pending", "changes_requested"} else ("plan_draft", "plan/task草案を完成させる")
+    if any(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
+        if all(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
+            return "done", "次のworkflowへ"
+    if any(task.get("phase") == "code_human_review" for task in tasks):
+        return "code_human_review", "PRを確認・merge"
+    if any(task.get("phase") == "code_review" or task.get("task_status") == "ready_for_review" for task in tasks):
+        return "implementation_review", "review結果を待つ"
+    if any(task.get("state") == "busy" or task.get("task_status") == "in_progress" for task in tasks):
+        return "implementation", "agentのPRを待つ"
+    return "implementation_assign", "空きagentへassign"
+
+
+def _write_workflow_file(path: Path, content: str, force: bool) -> bool:
+    if path.is_symlink():
+        raise ValueError(f"workflow artifact refuses symlink: {path.name}")
+    if path.exists() and not force:
+        return False
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o600)
+    return True
+
+
+def command_workflow_artifacts(args: argparse.Namespace) -> int:
+    """Materialize canonical workflow state into the target docs folder."""
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    plan_id = safe_id(args.plan_id, "plan_id")
+    plan = read_object(plan_path(root, plan_id), "plan")
+    requirement_id = safe_id(str(plan.get("requirement_id") or ""), "requirement_id")
+    requirement = read_object(requirement_path(root, requirement_id), "requirement")
+    task_ids = plan.get("task_ids") if isinstance(plan.get("task_ids"), list) else []
+    tasks = [read_object(path_for(root, "tasks", safe_id(str(task_id), "task_id")), "task") for task_id in task_ids]
+    target = expand_path(args.target_workspace, workspace) if args.target_workspace else None
+    if target is None:
+        repo_dirs = [expand_path(task["repo_dir"], workspace) for task in tasks if isinstance(task.get("repo_dir"), str) and task.get("repo_dir")]
+        unique = sorted({str(path) for path in repo_dirs})
+        if len(unique) > 1:
+            raise ValueError("multiple task repositories require --target-workspace")
+        target = Path(unique[0]) if unique else workspace
+    if not target.is_dir() or (workspace not in target.parents and target != workspace):
+        raise ValueError("target workspace must be an existing directory inside workspace")
+    artifact_dir = target / "docs" / "workflows" / plan_id
+    for component in (target / "docs", target / "docs" / "workflows", artifact_dir, artifact_dir / "review"):
+        if component.exists() and component.is_symlink():
+            raise ValueError(f"workflow artifact path must not be a symlink: {component}")
+    if target not in artifact_dir.resolve().parents:
+        raise ValueError("workflow artifact directory escapes target workspace")
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    from .workflow_summary import render_workflow_summary
+    (artifact_dir / "review").mkdir(exist_ok=True)
+    summary = render_workflow_summary(root, plan_id)["markdown"]
+    plan_md = "\n".join([
+        f"# Plan: {plan.get('title') or plan_id}", "",
+        f"- plan_id: `{plan_id}`", f"- requirement_id: `{requirement_id}`",
+        f"- status: `{plan.get('status', 'unknown')}`", f"- review: `{plan.get('ai_review', {}).get('status', 'not_started') if isinstance(plan.get('ai_review'), dict) else ('not_started' if plan.get('ai_review') is None else 'invalid')}`",
+        "", "## 目的", "", str(plan.get("requirement") or requirement.get("desired_outcome") or "未記載"), "",
+        "## 完了条件", "", "\n".join(f"- {item}" for item in plan.get("acceptance_criteria", []) or ["未記載"]), "",
+    ])
+    task_md = "\n".join(["# Task plan", "", *[
+        f"## {task.get('task_id')}\n\n- summary: {task.get('summary') or '未記載'}\n- goal: {task.get('goal') or '未記載'}\n- next_action: {task.get('next_action') or '未記載'}\n- status: {task.get('phase', 'unknown')} / {task.get('state', 'unknown')} / {task.get('task_status', 'unknown')}"
+        for task in tasks], ""])
+    criteria = plan.get("acceptance_criteria") or requirement.get("acceptance_criteria") or []
+    def matrix_cell(value: object) -> str:
+        return " ".join(str(value or "").replace("|", "\\|").splitlines())
+    matrix = "# Verification matrix\n\n| ID | Acceptance criterion | Test ID | Fixture | Expected result | Evidence path | Owner | Release gate |\n|---|---|---|---|---|---|---|---|\n" + "\n".join(
+        f"| AC-{index:02d} | {matrix_cell(item)} | TBD | TBD | TBD | TBD | TBD | TBD |" for index, item in enumerate(criteria, 1)
+    ) + "\n"
+    stage, next_action = _workflow_stage(plan, tasks)
+    owner = next((task.get("agent") for task in tasks if task.get("agent")), None)
+    existing_manifest = {}
+    manifest_path = artifact_dir / "workflow.json"
+    if manifest_path.is_file() and not manifest_path.is_symlink():
+        try:
+            existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            if not args.force:
+                raise ValueError("existing workflow.json is invalid; use --force to replace")
+            existing_manifest = {}
+        if not isinstance(existing_manifest, dict):
+            if not args.force:
+                raise ValueError("existing workflow.json must contain an object; use --force to replace")
+            existing_manifest = {}
+    manifest = {
+        "workflow_id": plan_id, "requirement_id": requirement_id, "plan_id": plan_id,
+        "stage": stage, "owner": owner,
+        "artifacts": {"summary": "summary.md", "plan": "plan.md", "task_plan": "task-plan.md", "verification_matrix": "verification-matrix.md", "reviews": []},
+        "docs_pr": existing_manifest.get("docs_pr"), "implementation_tasks": [task.get("task_id") for task in tasks],
+        "next_action": next_action,
+        "human_gate": "plan approve",
+    }
+    review_dir = artifact_dir / "review"
+    manifest["artifacts"]["reviews"] = sorted(f"review/{path.name}" for path in review_dir.glob("*.md") if not path.is_symlink())
+    for name, content in (("summary.md", summary), ("plan.md", plan_md), ("task-plan.md", task_md), ("verification-matrix.md", matrix)):
+        path = artifact_dir / name
+        _write_workflow_file(path, content, args.force)
+    if manifest_path.is_symlink():
+        raise ValueError("workflow.json must not be a symlink")
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifest_path.chmod(0o600)
+    print(json.dumps({"workflow_id": plan_id, "target": str(artifact_dir), "stage": stage}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agent-status")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2271,6 +2387,12 @@ def main(argv: list[str] | None = None) -> int:
     summary.add_argument("--plan-id")
     summary.add_argument("--output")
     summary.add_argument("--force", action="store_true")
+    workflow_artifacts = sub.add_parser("workflow-artifacts")
+    workflow_artifacts.add_argument("--workspace", default=".")
+    workflow_artifacts.add_argument("--state-root")
+    workflow_artifacts.add_argument("--plan-id", required=True)
+    workflow_artifacts.add_argument("--target-workspace")
+    workflow_artifacts.add_argument("--force", action="store_true")
     plan_create = sub.add_parser("plan-create")
     plan_parser(plan_create)
     requirement_create = sub.add_parser("requirement-create")
@@ -2357,6 +2479,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_workspace_inspect(args)
         if args.command == "summary":
             return command_summary(args)
+        if args.command == "workflow-artifacts":
+            return command_workflow_artifacts(args)
         if args.command == "plan-create":
             return command_plan_create(args)
         if args.command == "requirement-create":
