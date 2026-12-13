@@ -8,6 +8,9 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
+
+WORKFLOW_SEPARATOR = " ━━━▶ "
+
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 TASK_COLUMN_GAP = "  "
@@ -372,8 +375,8 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
     if task.get("agent") and task.get("state"):
         provider = f"{provider}/{short_text(task['state'], 16)}"
     return (
-        f"  FLOW interview(要件)[{confirmation}] ━━━▶ plan(計画)[{plan_status}] "
-        f"━━━▶ task[{task_status}] ━━━▶ provider[{provider}]"
+        f"  FLOW interview(要件)[{confirmation}]{WORKFLOW_SEPARATOR}plan(計画)[{plan_status}] "
+        f"{WORKFLOW_SEPARATOR.strip()} task[{task_status}] {WORKFLOW_SEPARATOR.strip()} provider[{provider}]"
     )
 
 
@@ -383,12 +386,16 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     if not plan:
         return []
     plan_id = plan.get("plan_id")
+    if not plan_id:
+        return []
     requirement_id = plan.get("requirement_id")
     requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None) if requirement_id else None
     requirement_name = (requirement or {}).get("desired_outcome") or (requirement or {}).get("title") or requirement_id or "未作成"
     plan_name = plan.get("title") or plan_id or "未作成"
     tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
-    tasks.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    active_tasks = [item for item in tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    (active_tasks or tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    tasks = active_tasks or tasks
     header = f"  対象要件 {table_cell('要件名', 28)}│ {table_cell('plan', 28)}│ {table_cell('task', 40)}"
     if not tasks:
         return [header, f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell('', 40)}"]

@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines
+from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -546,7 +546,7 @@ def color_workflow_flow(line: str) -> str:
         marker = " | FLOW "
     else:
         return line
-    stages = flow.split(" → ")
+    stages = flow.split(WORKFLOW_SEPARATOR)
     completed = [
         any(token in stage for token in ("[confirmed]", "[clarified]", "[approved]", "[done]"))
         or (stage.startswith("provider[") and "/done]" in stage)
@@ -562,7 +562,7 @@ def color_workflow_flow(line: str) -> str:
         else:
             colored.append(f"{DIM}{stage}{RESET}")
         if index < len(stages) - 1:
-            arrow = " → "
+            arrow = WORKFLOW_SEPARATOR
             if index == current:
                 arrow = f"{BLINK}{YELLOW}{arrow}{RESET}"
             colored.append(arrow)
