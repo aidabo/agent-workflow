@@ -44,12 +44,31 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(main(args), 0)
                 self.assertEqual(main(args), 0)
             folder = target / "docs/workflows/plan"
+            (folder / "plan.md").write_text("human review edit\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(args), 0)
+            self.assertEqual((folder / "plan.md").read_text(), "human review edit\n")
             self.assertTrue((folder / "summary.md").is_file())
             self.assertTrue((folder / "plan.md").is_file())
             self.assertTrue((folder / "task-plan.md").is_file())
             self.assertTrue((folder / "verification-matrix.md").is_file())
             manifest = json.loads((folder / "workflow.json").read_text())
             self.assertEqual(manifest["stage"], "plan_review")
+
+    def test_workflow_artifacts_derive_approved_plan_assignment_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            target = Path(tmp) / "product"
+            target.mkdir()
+            for kind in ("plans", "requirements", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req.json").write_text(json.dumps({"requirement_id": "req", "status": "clarified", "open_questions": []}))
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "requirement_id": "req", "status": "approved", "task_ids": ["task"]}))
+            (root / "tasks/task.json").write_text(json.dumps({"task_id": "task", "plan_id": "plan", "phase": "docs", "state": "idle", "task_status": "ready"}))
+            result = io.StringIO()
+            with contextlib.redirect_stdout(result):
+                self.assertEqual(main(["workflow-artifacts", "--workspace", tmp, "--state-root", str(root), "--plan-id", "plan", "--target-workspace", str(target)]), 0)
+            self.assertEqual(json.loads((target / "docs/workflows/plan/workflow.json").read_text())["stage"], "implementation_assign")
 
     def test_plan_review_work_assigns_idle_agent_without_approving_implementation(self):
         with tempfile.TemporaryDirectory() as tmp:

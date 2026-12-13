@@ -2244,6 +2244,32 @@ def command_summary(args: argparse.Namespace) -> int:
     return 0
 
 
+def _workflow_stage(plan: dict[str, Any], tasks: list[dict[str, Any]]) -> tuple[str, str]:
+    if plan.get("status") != "approved":
+        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        return ("plan_review", "review結果を待つ") if review.get("status") in {"pending", "changes_requested"} else ("plan_draft", "plan/task草案を完成させる")
+    if any(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
+        if all(task.get("phase") == "done" or task.get("task_status") == "done" for task in tasks):
+            return "done", "次のworkflowへ"
+    if any(task.get("phase") == "code_human_review" for task in tasks):
+        return "code_human_review", "PRを確認・merge"
+    if any(task.get("phase") == "code_review" or task.get("task_status") == "ready_for_review" for task in tasks):
+        return "implementation_review", "review結果を待つ"
+    if any(task.get("state") == "busy" or task.get("task_status") == "in_progress" for task in tasks):
+        return "implementation", "agentのPRを待つ"
+    return "implementation_assign", "空きagentへassign"
+
+
+def _write_workflow_file(path: Path, content: str, force: bool) -> bool:
+    if path.is_symlink():
+        raise ValueError(f"workflow artifact refuses symlink: {path.name}")
+    if path.exists() and not force:
+        return False
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o600)
+    return True
+
+
 def command_workflow_artifacts(args: argparse.Namespace) -> int:
     """Materialize canonical workflow state into the target docs folder."""
     workspace = Path(args.workspace).expanduser().resolve()
@@ -2261,7 +2287,11 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
     if not target.is_dir() or (workspace not in target.parents and target != workspace):
         raise ValueError("target workspace must be an existing directory inside workspace")
     artifact_dir = target / "docs" / "workflows" / plan_id
+    if artifact_dir.exists() and artifact_dir.is_symlink():
+        raise ValueError("workflow artifact directory must not be a symlink")
     artifact_dir.mkdir(parents=True, exist_ok=True)
+    if target not in artifact_dir.resolve().parents:
+        raise ValueError("workflow artifact directory escapes target workspace")
     from .workflow_summary import render_workflow_summary
     summary = render_workflow_summary(root, plan_id)["markdown"]
     plan_md = "\n".join([
@@ -2275,24 +2305,34 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
         f"## {task.get('task_id')}\n\n- summary: {task.get('summary') or '未記載'}\n- goal: {task.get('goal') or '未記載'}\n- next_action: {task.get('next_action') or '未記載'}\n- status: {task.get('phase', 'unknown')} / {task.get('state', 'unknown')} / {task.get('task_status', 'unknown')}"
         for task in tasks], ""])
     criteria = plan.get("acceptance_criteria") or requirement.get("acceptance_criteria") or []
+    def matrix_cell(value: object) -> str:
+        return " ".join(str(value or "").replace("|", "\\|").splitlines())
     matrix = "# Verification matrix\n\n| ID | Acceptance criterion | Test ID | Fixture | Expected result | Evidence path | Owner | Release gate |\n|---|---|---|---|---|---|---|---|\n" + "\n".join(
-        f"| AC-{index:02d} | {item} | TBD | TBD | TBD | TBD | TBD | TBD |" for index, item in enumerate(criteria, 1)
+        f"| AC-{index:02d} | {matrix_cell(item)} | TBD | TBD | TBD | TBD | TBD | TBD |" for index, item in enumerate(criteria, 1)
     ) + "\n"
-    stage = "plan_review" if plan.get("status") == "draft" and isinstance(plan.get("ai_review"), dict) else "plan_draft"
+    stage, next_action = _workflow_stage(plan, tasks)
     owner = next((task.get("agent") for task in tasks if task.get("agent")), None)
+    existing_manifest = {}
+    manifest_path = artifact_dir / "workflow.json"
+    if manifest_path.is_file() and not manifest_path.is_symlink():
+        try:
+            existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            raise ValueError("existing workflow.json is invalid; use --force to replace")
     manifest = {
         "workflow_id": plan_id, "requirement_id": requirement_id, "plan_id": plan_id,
         "stage": stage, "owner": owner,
         "artifacts": {"summary": "summary.md", "plan": "plan.md", "task_plan": "task-plan.md", "verification_matrix": "verification-matrix.md", "reviews": []},
-        "docs_pr": None, "implementation_tasks": [task.get("task_id") for task in tasks],
-        "next_action": "review結果を待つ" if stage == "plan_review" else "plan/task草案を完成させる",
+        "docs_pr": existing_manifest.get("docs_pr"), "implementation_tasks": [task.get("task_id") for task in tasks],
+        "next_action": next_action,
         "human_gate": "plan approve",
     }
+    manifest["artifacts"]["reviews"] = existing_manifest.get("artifacts", {}).get("reviews", []) if isinstance(existing_manifest.get("artifacts"), dict) else []
     for name, content in (("summary.md", summary), ("plan.md", plan_md), ("task-plan.md", task_md), ("verification-matrix.md", matrix)):
         path = artifact_dir / name
-        path.write_text(content, encoding="utf-8")
-        path.chmod(0o600)
-    manifest_path = artifact_dir / "workflow.json"
+        _write_workflow_file(path, content, args.force)
+    if manifest_path.is_symlink():
+        raise ValueError("workflow.json must not be a symlink")
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     manifest_path.chmod(0o600)
     print(json.dumps({"workflow_id": plan_id, "target": str(artifact_dir), "stage": stage}, ensure_ascii=False, indent=2))
@@ -2331,6 +2371,7 @@ def main(argv: list[str] | None = None) -> int:
     workflow_artifacts.add_argument("--state-root")
     workflow_artifacts.add_argument("--plan-id", required=True)
     workflow_artifacts.add_argument("--target-workspace")
+    workflow_artifacts.add_argument("--force", action="store_true")
     plan_create = sub.add_parser("plan-create")
     plan_parser(plan_create)
     requirement_create = sub.add_parser("requirement-create")
