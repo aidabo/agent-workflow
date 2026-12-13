@@ -54,9 +54,19 @@ class MonitorDataTests(unittest.TestCase):
             lines = format_orchestrator_lines(root)
             self.assertTrue(any("draft" in line and "review=changes_requested" in line for line in lines))
             self.assertTrue(any("次=agent:指摘修正→再レビュー" in line for line in lines))
-            self.assertTrue(any("案内: provider paneでagentへ、指摘確認" in line for line in lines))
+            self.assertTrue(any("入力: agentへの指摘修正・再レビュー依頼文" in line for line in lines))
             self.assertTrue(any("plan-wait" in line and "次=planレビュー/承認後に割当" in line for line in lines))
             self.assertTrue(any("revision-wait" in line and "revision-review=pending" in line for line in lines))
+
+    def test_active_plan_work_is_shown_as_in_progress(self):
+        plan = {"plan_id": "plan", "status": "draft", "task_ids": [],
+                "ai_review": {"status": "pending"}}
+        work = {"task_id": "plan-work", "plan_id": "plan", "plan_work": True,
+                "state": "busy", "task_status": "in_progress"}
+        from agent_workflow.monitor_data import plan_user_action
+        action = plan_user_action(plan, [work])
+        self.assertIn("plan/taskレビュー中", action)
+        self.assertIn("完了待ち", action)
 
     def test_orchestrator_lines_show_approve_and_assign_actions(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -174,14 +184,14 @@ class MonitorDataTests(unittest.TestCase):
             (root / "plans/empty.json").write_text(json.dumps({"plan_id": "empty", "status": "draft", "task_ids": []}))
             lines = format_orchestrator_lines(root)
             self.assertTrue(any("次=agent:task草案→人確認" in line for line in lines))
-            self.assertTrue(any("案内: provider paneでagentへ、このplanのtask草案作成" in line for line in lines))
+            self.assertTrue(any("入力: agentへのtask草案依頼文" in line for line in lines))
             self.assertFalse(any("@orch plan approve empty" in line for line in lines))
 
     def test_plan_work_task_does_not_count_as_implementation_draft(self):
         from agent_workflow.monitor_data import plan_user_action
         plan = {"plan_id": "plan", "status": "draft", "task_ids": []}
         planning_task = {"task_id": "plan-work-draft-plan", "plan_id": "plan", "plan_work": True}
-        self.assertIn("taskを作成", plan_user_action(plan, [planning_task]))
+        self.assertIn("plan/taskレビュー中", plan_user_action(plan, [planning_task]))
 
     def test_plan_action_keeps_long_command_ids_copyable(self):
         long_plan = "plan-" + "p" * 50

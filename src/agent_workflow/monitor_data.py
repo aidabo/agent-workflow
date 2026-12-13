@@ -179,6 +179,13 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     plans[plan.get("plan_id")] = plan
     by_id = {value.get("task_id"): value for value in tasks if isinstance(value.get("task_id"), str)}
     plan_tasks = [task for task in tasks if task.get("plan_id") == plan.get("plan_id") and task.get("plan_work") is not True]
+    active_plan_work = any(
+        task.get("plan_id") == plan.get("plan_id")
+        and task.get("plan_work") is True
+        and task.get("state") not in {"done", "stale"}
+        and task.get("task_status") != "done"
+        for task in tasks
+    )
     ready_tasks = [
         task for task in plan_tasks
         if is_pipeline_unassigned(task)
@@ -188,6 +195,8 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
     ]
 
     if status == "draft":
+        if active_plan_work:
+            return f"agent:plan/taskレビュー中→完了待ち（plan={plan_id}）"
         if review_status == "needs_human":
             return f"人がreview停止理由を確認（plan={plan_id}）"
         if review_status == "changes_requested":
@@ -215,6 +224,8 @@ def plan_action_label(action: str | None) -> str:
         return "agent:task草案→人確認"
     if action.startswith("人がreview停止理由を確認"):
         return "人:review停止理由を確認"
+    if action.startswith("agent:plan/taskレビュー中"):
+        return "agent:plan/taskレビュー中→完了待ち"
     if "再レビュー" in action:
         return "agent:指摘修正→再レビュー"
     if action.startswith("plan review待ち"):
@@ -236,11 +247,13 @@ def plan_guidance(action: str | None) -> str | None:
     if not action:
         return None
     if action.startswith("taskを作成"):
-        return "  案内: provider paneでagentへ、このplanのtask草案作成を依頼。草案後に人が内容確認"
+        return "  入力: agentへのtask草案依頼文をprovider paneへ貼付して送信。草案後に人が内容確認"
     if action.startswith("人がreview停止理由を確認"):
         return "  案内: 人がreview結果とproviderエラーを確認し、解消方法を判断"
+    if action.startswith("agent:plan/taskレビュー中"):
+        return "  入力: 自動送信済み。agentがplan/taskレビュー中。完了後にreview結果を確認"
     if "再レビュー" in action:
-        return "  案内: provider paneでagentへ、指摘確認・plan修正・再レビューを依頼。人は結果を確認"
+        return "  入力: agentへの指摘修正・再レビュー依頼文をprovider paneへ貼付して送信。人は結果を確認"
     if action.startswith("plan review待ち"):
         return "  案内: agentのreview結果待ち。結果が出たら内容を確認"
     return None
