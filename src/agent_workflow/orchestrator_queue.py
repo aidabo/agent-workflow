@@ -16,7 +16,7 @@ from typing import Any
 from .status import assignment_lock, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
-COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "summary", "explain-video"}
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "summary", "explain-video", "review-ack"}
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -184,7 +184,30 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             state = str(task.get("state") or "unknown")
             counts[state] = counts.get(state, 0) + 1
         plans = state_records("plans", root)
-        return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts, "workflow_warning": workflow_warning_line(plans)}
+        returns = []
+        directory = root / "returns" / "orchestrator"
+        candidates = sorted(directory.glob("review-*.json"), key=lambda item: item.stat().st_mtime, reverse=True) if directory.is_dir() else []
+        for path in candidates:
+            try:
+                event = read_json(path)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(event, dict) and event.get("event") == "review_result" and not event.get("consumed_at"):
+                returns.append(event)
+        returns = returns[:20]
+        return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts,
+                "workflow_warning": workflow_warning_line(plans), "review_returns": returns}
+    if verb == "review-ack":
+        event_id = safe_id(str(params.get("event_id") or ""), "event_id")
+        directory = root / "returns" / "orchestrator"
+        with assignment_lock(root):
+            matches = [path for path in directory.glob("review-*.json") if path.stem == event_id] if directory.is_dir() else []
+            if len(matches) != 1:
+                raise ValueError(f"review return does not exist: {event_id}")
+            event = read_json(matches[0])
+            event["consumed_at"] = now()
+            atomic_write(matches[0], event)
+        return {"event_id": event_id, "consumed": True}
     if verb == "tasks":
         records = _task_records(root)
         state = params.get("state")

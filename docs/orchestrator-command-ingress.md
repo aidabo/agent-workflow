@@ -65,3 +65,6 @@ commandは次の場所へ保存される。
 
 provider-native startup adapterはClaudeの追加system promptとCodexのinitial promptに対応する。DeepSeekは`bin/agent-orchestrator-deepseek`を使い、実行時に`DEEPSEEK_API_KEY`を必須とし、launcherへkeyを保存しない。旧credential入りlauncherは無効化してから置き換える。限定的なprovider smokeは`scripts/orchestrator-provider-e2e.sh`で実行でき、DeepSeekは明示指定時だけ含まれる。
 例：`ORCH_E2E_PROVIDERS=claude,codex scripts/orchestrator-provider-e2e.sh`。完全なlocal smokeは`ORCH_E2E_PROVIDERS=claude,codex,deepseek scripts/orchestrator-provider-e2e.sh`で実行し、新規発行した`DEEPSEEK_API_KEY`を必要とする。harnessが初期commandとして受け付けるのは読み取り専用の`@orch status`だけである。利用者向けの起動・終了手順は[operator guide](operator-guide.md)にまとめる。
+`@orch status`には、完了したplan-work reviewの未消費返却を`review_returns`として最大20件表示する。返却には`kind=review`、task/plan、checkpoint由来の`next_action`・`resume_note`・review結果が含まれる。保存先は`<state-root>/returns/orchestrator/`で、worker用`notifications/<agent>/`とは分離する。orchestratorが結果を確認してから、必要な場合だけ人間へ自然文で確認する。
+
+確認後は`@orch review ack <event_id>`で消費済みにする。`event_id`は`@orch status`の`review_returns[].event_id`を使う。

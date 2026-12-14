@@ -267,6 +267,25 @@ class StatusTests(unittest.TestCase):
             self.assertIsNone(json.loads(task_path.read_text())["agent"])
             self.assertIn({"plan_id": "plan", "reason": "malformed_agent:../bad"}, result["waiting"])
 
+    def test_plan_work_end_returns_review_result_to_orchestrator_channel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "tasks").mkdir(parents=True)
+            (root / "agents").mkdir(parents=True)
+            task_id = "plan-work-review-task"
+            (root / f"tasks/{task_id}.json").write_text(json.dumps({
+                "task_id": task_id, "plan_id": "plan-1", "plan_work": True,
+                "agent": "deepseek", "phase": "assigned", "state": "busy",
+                "task_status": "in_progress", "next_action": "review findings",
+            }))
+            (root / "agents/deepseek.json").write_text(json.dumps({"agent": "deepseek", "active_task_ids": [task_id], "current_task_id": task_id}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["end", "--workspace", tmp, "--agent", "deepseek", "--task-id", task_id, "--review-status", "pending", "--review-summary", "review complete"]), 0)
+            events = list((root / "returns/orchestrator").glob("review-*.json"))
+            self.assertEqual(len(events), 1)
+            event = json.loads(events[0].read_text())
+            self.assertEqual((event["event"], event["return_to"], event["task_id"]), ("review_result", "orchestrator", task_id))
+
     def test_plan_work_reports_malformed_record_and_assigns_valid_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"
