@@ -94,16 +94,16 @@ bin/agent-workflow-docs-pr \
 summary確認後のsummary docs、plan/task docsは必ず同じworkflow docs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればorchestratorへ返してplan-workを修正・再レビューする。docs PRのmergeは人が行い、その後にplan approveを行う。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
-reviewが`approved`になり、docs PRがmergeされた後だけ、monitorにplan approveの次操作を表示する。`agent-status plan-approve`も対象workflowのdocs PRをGitHubで再確認し、product repoまたは決定的なworkflow専用worktreeのmanifestを使って、未mergeなら承認を拒否する。PR URLがmanifestにある場合はそのURLを使って対象repositoryを固定する。monitorは専用のdocs確認stageを表示せず、未merge状態は`workflow-artifacts`で確認する。
+monitorはdocs PRのmerge状態に関係なく、plan操作待ちを`現在: 人:内容確認→approve | plan=<id>`として表示する。`agent-status plan-approve`は対象workflowのdocs PRをGitHubで再確認し、product repoまたは決定的なworkflow専用worktreeのmanifestを使って、未mergeなら承認を拒否する。PR URLがmanifestにある場合はそのURLを使って対象repositoryを固定する。未merge状態は`workflow-artifacts`で確認する。
 
 ```text
 現在: plan確認待ち | plan=<plan-id> | 担当=人 | 次=@orch plan approve <plan-id>
 ```
 
-docs PR未merge時（monitorの専用stageは未実装）:
+docs PR未merge時（monitorの現在行はplan操作labelのまま）:
 
 ```text
-現在: plan確認待ち | plan=<plan-id> | 担当=人 | 次=@orch plan approve <plan-id>（未mergeなら拒否）
+現在: 人:内容確認→approve | plan=<plan-id>（未mergeなら`plan-approve`が拒否）
 ```
 
 人のplan approve後、pipeline implementation taskがreadyになる。controller経由のapproveで`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されている場合だけ、空きprovider paneへのassign-readyを自動実行する。自動assignの失敗はplan承認を戻さず、`auto_assign.state=needs_human`としてmonitorへ渡す。設定がない場合はmonitorに`@orch assign <task-id> <agent>`を表示し、人がassignする。実装taskはdocs PR mergeとplan approveの両方が完了するまでassignしない。
@@ -132,7 +132,7 @@ docs PR未merge時（monitorの専用stageは未実装）:
 | `summary_human_review` | summary確認待ち | summaryを確認・修正 | 人がsummaryを確認する |
 | `plan_draft` | plan/task草案作成中 | agentの完了を待つ | docs成果物が揃う |
 | `plan_review` | plan/task review中 | review完了を待つ | provider reviewが完了する |
-| `plan_human_review` | docs PR merge・plan確認待ち | docs PRを確認・merge後に`@orch plan approve` | docs PR mergeとplan承認が完了する |
+| `plan_human_review` | plan操作label表示（docs PR merge状態は別確認） | `workflow-artifacts`でdocs PRを確認・merge後に`@orch plan approve` | docs PR mergeとplan承認が完了する |
 | `implementation_assign` | 実装task割当待ち | 設定時: 空きagentを待つ／未設定時: `@orch assign` | task notificationが配送される |
 | `implementation` | 実装中 | agentのPRを待つ | test・PR・reviewが揃う |
 | `implementation_review` | 実装PR review中 | review完了を待つ | review結果が揃う |
