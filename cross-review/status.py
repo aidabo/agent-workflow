@@ -290,6 +290,7 @@ def review_progress(wt: str, author: str, completed: set[str] | None = None) -> 
         queued = ", ".join(reviewers) or "(none)"
         return f"tests running {mmss(now - start_ts)} · reviewers queued: {queued}"
     parts = []
+    active_names = []
     for who in reviewers:
         ev = events.get(who)
         if ev is None:
@@ -299,9 +300,12 @@ def review_progress(wt: str, author: str, completed: set[str] | None = None) -> 
         last, steps = last_action(ev)
         quiet = now - ev.stat().st_mtime
         alive = f"{GREEN}active{RESET}" if quiet < 45 else f"{YELLOW}quiet {mmss(quiet)}{RESET}"
+        if quiet < 45:
+            active_names.append(who)
         parts.append(f"{CYAN}{who}{RESET} {fit(last, 34).rstrip()} · {steps} steps · {alive}")
     elapsed = f"{mmss(now - start_ts)}"
-    return ("remaining: " + " | ".join(parts) + f" · {elapsed}") if parts else f"review finalizing · {elapsed}"
+    active = ",".join(active_names) or "none"
+    return (f"active reviewers: {active} · remaining: " + " | ".join(parts) + f" · {elapsed}") if parts else f"review finalizing · {elapsed}"
 
 
 def inbox_for(inbox: Path, repo: str, num: int) -> list[tuple[str, bool]]:

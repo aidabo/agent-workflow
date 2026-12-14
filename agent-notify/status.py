@@ -388,6 +388,9 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
     active_reviewers: set[str] = set()
     for raw_line in review_lines or []:
         line = ANSI.sub("", raw_line)
+        if "active reviewers:" in line:
+            active_reviewers.update(re.findall(r"\b(?:claude|codex|deepseek)\b", line.split("active reviewers:", 1)[1].split("·", 1)[0].casefold()))
+            continue
         if "IN REVIEW" not in line:
             continue
         for marker in ("remaining:", "reviewers queued:"):
