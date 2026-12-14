@@ -88,11 +88,10 @@ merge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄
 
-計画・設計欄はplanの履歴一覧ではなくworkflowの現在地カードである。現在の実装は
-`現在: <stage> | plan=<id> | 担当=<agent|人> | 次=<action>`形式で表示し、完了条件欄はまだ表示しない。
-task一覧や完了件数は補助情報であり、現在行の代わりに使わない。docs PRのcross-review中は
-review中は`現在: plan/taskレビュー中 | plan=<id> | 担当=<agent> | 入力=自動送信済み | 次=完了後にreview確認`、
+計画・設計欄はplanの履歴一覧ではなくworkflowの現在地カードである。plan-work実行中は
+`現在: plan/taskレビュー中 | plan=<id> | 担当=<agent> | 入力=自動送信済み | 次=完了後にreview確認`、
 review完了後は`現在: review確認待ち | plan=<id> | 担当=<agent> | 次=人がreview結果を確認`となる。
+plan操作待ちは`現在: <label> | plan=<id>`形式で、担当と次操作をlabel内の`人:`／`agent:`で示す。完了条件欄はまだ表示しない。
 独立した`docs確認待ち`という現在行はまだ実装していないため、docs PR merge待ちはplan guidanceの次操作で確認する。
 
 レビュー後の継続を有効にした場合は、cross-reviewがreviewed HEADを`base_head`としてfollow-up taskを一度だけ作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。
