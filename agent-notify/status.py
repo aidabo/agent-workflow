@@ -662,7 +662,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     if review_budget < MIN_REVIEW_ROWS and tasks:
         tasks = tasks[:max(0, len(tasks) - (MIN_REVIEW_ROWS - review_budget))]
         review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
-    review_budget = max(MIN_REVIEW_ROWS, review_budget)
+    review_budget = min(review_target, max(MIN_REVIEW_ROWS, review_budget))
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]

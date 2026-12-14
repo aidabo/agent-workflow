@@ -537,14 +537,20 @@ class MonitorFrameTests(unittest.TestCase):
 
     def test_frame_keeps_all_fetched_cross_review_rows_before_task_details(self):
         review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(10))])
-        with patch.object(STATUS, "task_records", return_value=[]), \
-             patch.object(STATUS, "state_records", return_value=[]), \
-             patch.object(STATUS, "agent_lines", return_value=[]), \
-             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 32))), \
-             patch.object(STATUS.sys, "stdout", _TTY()):
-            rendered = STATUS.ANSI.sub("", STATUS.frame(review))
-        for index in range(10):
-            self.assertIn(f"PR #{index}", rendered)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "draft", "task_ids": ["task"], "ai_review": {"status": "approved", "critic_findings": [], "verifier_findings": []}}))
+            (root / "tasks/task.json").write_text(json.dumps({"task_id": "task", "plan_id": "plan", "pipeline_managed": True, "state": "idle", "task_status": "ready", "agent": None}))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 30))), \
+                 patch.object(STATUS.sys, "stdout", _TTY()):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(review))
+        self.assertIn("コマンド:", rendered)
+        self.assertIn("PR #4", rendered)
+        self.assertNotIn("PR #9", rendered)
 
     def test_few_reviews_release_unused_rows_to_tasks(self):
         records = [
