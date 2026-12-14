@@ -405,7 +405,7 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
     if not plan:
         return []
-    plan_id = plan.get("plan_id")
+    plan_id = copyable_id(plan.get("plan_id"))
     if not plan_id:
         return []
     requirement_id = plan.get("requirement_id")
@@ -464,6 +464,19 @@ def workflow_warning_line(plan_records: list[dict]) -> str | None:
     return None
 
 
+def workflow_human_action_line(plan_records: list[dict]) -> str | None:
+    """Give a copyable command only after the current agent stop is explained."""
+    warning = workflow_warning_line(plan_records)
+    if not warning:
+        return None
+    plans = sorted((item for item in plan_records if item.get("status") == "draft"), key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    plan = next((item for item in plans if short_text(item.get("plan_id"), 30) in warning), plans[0] if plans else {})
+    plan_id = copyable_id(plan.get("plan_id"))
+    if not plan_id:
+        return "  人の操作: agent完了後に内容を確認してから承認"
+    return f"  人の操作: agent完了後に内容確認→承認 | 入力: @orch plan approve {plan_id}"
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4,
                               include_guidance: bool = True, show_headers: bool = False,
@@ -488,6 +501,9 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     warning = workflow_warning_line(plan_records)
     if warning:
         lines.append(warning)
+        action = workflow_human_action_line(plan_records)
+        if action:
+            lines.append(action)
     if include_flow:
         lines.append(workflow_flow_line(requirements, plan_records, records))
         lines.extend(workflow_artifact_lines(requirements, plan_records, records, max_tasks=max_artifact_tasks, task_offset=task_offset))

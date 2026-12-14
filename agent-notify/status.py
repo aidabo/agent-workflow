@@ -552,7 +552,7 @@ def color_workflow_header(line: str) -> str:
 def color_human_next_action(line: str) -> str:
     """Make explicit human actions distinct from automatic agent steps."""
     plain = ANSI.sub("", line)
-    if "人:" in plain or "人が" in plain or plain.lstrip().startswith("コマンド:"):
+    if "人:" in plain or "人が" in plain or "人の操作:" in plain or plain.lstrip().startswith("コマンド:"):
         return f"{YELLOW}{BOLD}{line}{RESET}"
     return line
 
@@ -692,7 +692,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  対象", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     plan_details = [color_workflow_warning(color_human_next_action(color_workflow_header(line))) for line in raw_plan_details]
     implementation_details = [
