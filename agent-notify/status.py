@@ -391,11 +391,8 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
         if "active reviewers:" in line:
             active_reviewers.update(re.findall(r"\b(?:claude|codex|deepseek)\b", line.split("active reviewers:", 1)[1].split("·", 1)[0].casefold()))
             continue
-        if "IN REVIEW" not in line:
-            continue
-        for marker in ("remaining:", "reviewers queued:"):
-            if marker in line:
-                active_reviewers.update(re.findall(r"\b(?:claude|codex|deepseek)\b", line.split(marker, 1)[1].casefold()))
+        # Do not infer activity from truncated reviewer cells or queued text.
+        # cross-review/status.py emits the unambiguous active-reviewer marker.
     task_by_agent = {
         agent: ["task未割当" if is_assignment_pending(task) else (task_summary(task, 42) or short_text(task.get("next_action") or task.get("task_id"), 42))]
         for agent, task in current_tasks.items()
@@ -414,8 +411,8 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
             pane_count[agent] = pane_count.get(agent, 0) + 1
             pane_rows.append((session, index, pane_id, title, agent))
     for session, index, pane_id, title, agent in pane_rows:
-        label, color = STATES[classify(pane_id, title)]
         pane_state = classify(pane_id, title)
+        label, color = STATES[pane_state]
         if agent in active_reviewers and pane_state != "attention":
             label, color = "レビュー中", CYAN + BOLD
         contexts = task_by_agent.get(agent, [])

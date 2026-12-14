@@ -472,7 +472,11 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     base = f"  {base_color(base_branch)}[base:{base_branch}]{RESET}"
     note = (f"  {it['note']}" if it["key"] == "running" else f"  {DIM}{it['note']}{RESET}") if it["note"] else ""
     when = f"{DIM}{ago(it['when']):>7}{RESET}" if it["when"] else " " * 7
-    line = f"{head}{title}  {when}  {who}{base}{final}{note}"
+    # Put the machine-readable active-reviewer marker before the long title so
+    # monitor can still see it after narrow-width truncation.
+    early_note = f"  {it['note']}  " if it.get("note") and it["key"] == "running" else ""
+    trailing_note = "" if early_note else note
+    line = f"{head}{early_note}{title}  {when}  {who}{base}{final}{trailing_note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
 

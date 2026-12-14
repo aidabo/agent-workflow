@@ -370,7 +370,7 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS, "process_children", return_value={123: ["claude"]}), \
              patch.object(STATUS, "classify", return_value="idle"), \
              patch.object(STATUS, "run", return_value=panes):
-            lines = STATUS.agent_lines(records=[], review_lines=["  ● IN REVIEW agent-workflow #1 remaining: deepseek thinking"])
+            lines = STATUS.agent_lines(records=[], review_lines=["  ● IN REVIEW active reviewers: deepseek · remaining: deepseek thinking"])
         self.assertIn("deepseek", lines[0])
         self.assertIn("レビュー中", lines[0])
 
