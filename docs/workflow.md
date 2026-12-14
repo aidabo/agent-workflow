@@ -8,11 +8,17 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 ```mermaid
 flowchart TD
   R[人の要望] --> I[interactive interview]
-  I --> REQ[clarified requirement]
-  REQ --> P[plan/docs]
-  P --> D[docs review]
-  D --> DH[人のdocs確認・merge]
-  DH --> TL[task分割・割り当て]
+  I --> S[summary artifact]
+  S --> SPR[summary docs PR]
+  SPR --> SCR[agent cross-review]
+  SCR -->|指摘| S
+  SCR -->|APPROVE| P[plan + task artifacts]
+  P --> PPR[plan/task docs PR]
+  PPR --> PCR[agent cross-review]
+  PCR -->|指摘| P
+  PCR -->|APPROVE| DH[人がdocs PRをmerge]
+  DH --> PA[人がplan approve]
+  PA --> TL[task分割・自動割り当て]
   TL --> C[coding]
   C --> T[test]
   T --> PR[code PR]
@@ -29,12 +35,20 @@ flowchart TD
   V --> REM[Remotion runner]
 ```
 
+summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてPRにする。
+各docs PRはClaude・DeepSeek・Codexのcross-reviewを通し、指摘があれば元のplan-work ownerへ返す。
+人間が行うのはdocs PRのmergeと、cross-review後のplan approveである。
+
 仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
 図の動画線は、実線を「承認済みplanから生成開始」、点線を「spec／plan／taskを説明材料として参照」とする。
 
 `checkpoint`はtaskの進行を表す`phase/state/task_status`とは別の復元用metadataである。`resume`は候補とpromptを表示し、`agent`/`start`の新規session起動時は安全条件を満たす候補を該当paneへ自動投入する。branch・PR・未commit変更などに警告があるtaskは人の確認を待つ。
 
 ## 主taskとレビューの分離
+
+レビュー担当agentはreview結果を人間へ直接質問しない。結果は元依頼者のorchestratorへ返し、orchestratorが
+自動修正・再レビュー・人間確認のどれかを選ぶ。人間へ質問するのはrepo選択、仕様判断、merge、plan approveなど、
+agentだけでは決められない場合に限る。
 
 レビュー通知や別agentの調査は、現在の主taskを置き換えない。リーダーは先に主taskの`task_id`、branch、next action、phaseをcheckpointから再確認し、レビューは副作業として別subagentまたはreview専用worktreeへ委任する。レビュー開始・完了を理由に、主taskの`current_task_id`、phase、state、担当paneを変更してはいけない。plan-workのreview完了は`returns/orchestrator/review-*.json`へ返却され、orchestratorの`@orch status`に`review_returns`として表示する。worker/reviewer paneから人間へ直接質問しない。
 
@@ -71,7 +85,16 @@ worker: status end
 monitor / advance / resume が再読込
 ```
 
-`status end` がtaskを`done`にし、agentのactive taskから外す。PRがある場合は、monitorの`advance`がGitHubのmerge状態を確認し、merge commitをtaskとfinal checkpointへ記録する。assignmentの通知はworkerへ送るが、worker完了をorchestrator sessionへ直接pushするイベント契約は現在持たない。即時通知が必要な場合も、まずこのstateを正本として再読込する。
+`status end` がtaskを`done`にし、agentのactive taskから外す。plan-work reviewの完了結果はorchestrator returnへ返し、
+`@orch status`の`review_returns`で確認する。PRがある場合は、monitorの`advance`がGitHubのmerge状態を確認し、
+merge commitをtaskとfinal checkpointへ記録する。
+
+## monitorの計画・設計欄
+
+計画・設計欄はplanの履歴一覧ではなくworkflowの現在地カードである。最低限、現在stage、対象plan、担当、次の操作、完了条件を表示する。
+task一覧や完了件数は補助情報であり、現在行の代わりに使わない。docs PRのcross-review中は
+`現在=plan/task review中 / 担当=agent / 次=review結果をorchestratorへ返す / 完了条件=APPROVEまたは修正完了`、
+人のdocs確認待ちは`現在=docs確認・merge待ち / 担当=人 / 次=PRをmerge / 完了条件=merge済み`と表示する。
 
 レビュー後の継続を有効にした場合は、cross-reviewがreviewed HEADを`base_head`としてfollow-up taskを一度だけ作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。
 
