@@ -380,11 +380,19 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
             DELIVERED_ASSIGNMENT_IDS.discard(assignment_id)
 
 
-def agent_lines(records: list[dict] | None = None) -> list[str]:
+def agent_lines(records: list[dict] | None = None, review_lines: list[str] | None = None) -> list[str]:
     """One line per session: "ThinkAI-Agents  1.1 deepseek 待機 · 1.3 codex 作業中"."""
     me = current_session()
     children = process_children()
     current_tasks = agent_current_tasks(records=records)
+    active_reviewers: set[str] = set()
+    for raw_line in review_lines or []:
+        line = ANSI.sub("", raw_line)
+        if "active reviewers:" in line:
+            active_reviewers.update(re.findall(r"\b(?:claude|codex|deepseek)\b", line.split("active reviewers:", 1)[1].split("·", 1)[0].casefold()))
+            continue
+        # Do not infer activity from truncated reviewer cells or queued text.
+        # cross-review/status.py emits the unambiguous active-reviewer marker.
     task_by_agent = {
         agent: ["task未割当" if is_assignment_pending(task) else (task_summary(task, 42) or short_text(task.get("next_action") or task.get("task_id"), 42))]
         for agent, task in current_tasks.items()
@@ -403,7 +411,10 @@ def agent_lines(records: list[dict] | None = None) -> list[str]:
             pane_count[agent] = pane_count.get(agent, 0) + 1
             pane_rows.append((session, index, pane_id, title, agent))
     for session, index, pane_id, title, agent in pane_rows:
-        label, color = STATES[classify(pane_id, title)]
+        pane_state = classify(pane_id, title)
+        label, color = STATES[pane_state]
+        if agent in active_reviewers and pane_state != "attention":
+            label, color = "レビュー中", CYAN + BOLD
         contexts = task_by_agent.get(agent, [])
         if pane_count[agent] == 1 and len(contexts) == 1:
             columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
@@ -587,10 +598,10 @@ def section_rule(width: int) -> str:
 def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
     global LAST_TASK_OFFSET
     records = task_records()
-    agents = agent_lines(records)
+    review_lines = reviews.render()
+    agents = agent_lines(records, review_lines)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
-    review_lines = reviews.render()
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
     plan_records = state_records("plans")
     show_workflow_flow = terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)

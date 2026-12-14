@@ -290,6 +290,7 @@ def review_progress(wt: str, author: str, completed: set[str] | None = None) -> 
         queued = ", ".join(reviewers) or "(none)"
         return f"tests running {mmss(now - start_ts)} · reviewers queued: {queued}"
     parts = []
+    active_names = []
     for who in reviewers:
         ev = events.get(who)
         if ev is None:
@@ -299,9 +300,12 @@ def review_progress(wt: str, author: str, completed: set[str] | None = None) -> 
         last, steps = last_action(ev)
         quiet = now - ev.stat().st_mtime
         alive = f"{GREEN}active{RESET}" if quiet < 45 else f"{YELLOW}quiet {mmss(quiet)}{RESET}"
+        if quiet < 45:
+            active_names.append(who)
         parts.append(f"{CYAN}{who}{RESET} {fit(last, 34).rstrip()} · {steps} steps · {alive}")
     elapsed = f"{mmss(now - start_ts)}"
-    return ("remaining: " + " | ".join(parts) + f" · {elapsed}") if parts else f"review finalizing · {elapsed}"
+    active = ",".join(active_names) or "none"
+    return (f"active reviewers: {active} · remaining: " + " | ".join(parts) + f" · {elapsed}") if parts else f"review finalizing · {elapsed}"
 
 
 def inbox_for(inbox: Path, repo: str, num: int) -> list[tuple[str, bool]]:
@@ -468,7 +472,11 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     base = f"  {base_color(base_branch)}[base:{base_branch}]{RESET}"
     note = (f"  {it['note']}" if it["key"] == "running" else f"  {DIM}{it['note']}{RESET}") if it["note"] else ""
     when = f"{DIM}{ago(it['when']):>7}{RESET}" if it["when"] else " " * 7
-    line = f"{head}{title}  {when}  {who}{base}{final}{note}"
+    # Put the machine-readable active-reviewer marker before the long title so
+    # monitor can still see it after narrow-width truncation.
+    early_note = f"  {it['note']}  " if it.get("note") and it["key"] == "running" else ""
+    trailing_note = "" if early_note else note
+    line = f"{head}{early_note}{title}  {when}  {who}{base}{final}{trailing_note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
 

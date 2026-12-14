@@ -99,6 +99,7 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 `tmux kill-session -t agent-workflow-monitor` を使う。
 
 pane状態行には、agent paneの`作業中`、`確認待ち`、`入力途中`、`待機`などの状態を表示する。
+cross-reviewのbackground workerが実行中の場合は、該当providerを`レビュー中`として表示する。review-liveの活動が終わると、pane本体の状態（通常は`待機`）へ戻る。
 taskのstateとは別に扱い、確認待ちのpaneを見落とさない。taskがある場合は計画セクション内のartifact表で
 task summary、state、agentを確認できる。次の操作と未割当理由は狭いpaneのTASK fallback行またはplan guidance行で確認できる。provider行はboardヘッダー直下に1行で表示する。
 
