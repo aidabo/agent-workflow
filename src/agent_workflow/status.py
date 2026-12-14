@@ -540,6 +540,28 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 waiting.append({"plan_id": plan_id, "reason": "malformed_plan_task"})
                 continue
+            if (isinstance(existing, dict) and existing.get("plan_work") is True
+                    and existing.get("state") == "stale"):
+                previous_agent = existing.get("agent")
+                if isinstance(previous_agent, str) and previous_agent:
+                    previous_path = path_for(root, "agents", previous_agent)
+                    previous_record = read_json(previous_path)
+                    if isinstance(previous_record, dict):
+                        previous_record["active_task_ids"] = [
+                            value for value in active_ids(previous_record) if value != task_id
+                        ]
+                        current = current_task_for(previous_record, previous_record["active_task_ids"])
+                        if current is None:
+                            previous_record.pop("current_task_id", None)
+                        else:
+                            previous_record["current_task_id"] = current
+                        previous_record["updated_at"] = now()
+                        write_assignment_record(previous_path, previous_record)
+                existing.update({
+                    "agent": None, "phase": "docs", "state": "idle", "task_status": "ready",
+                    "unassigned_at": now(), "updated_at": now(),
+                })
+                write_assignment_record(task_path, existing)
             if existing and not (isinstance(existing, dict) and existing.get("plan_work") is True
                                  and not existing.get("agent") and existing.get("state") == "idle"):
                 continue

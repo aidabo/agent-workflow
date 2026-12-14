@@ -760,6 +760,14 @@ def main() -> int:
                 panes = agent_pane_states() if auto_notify_assignments else {}
                 assignment_agents = auto_agents
                 if auto_advance:
+                    # Recover abandoned assignments before looking for the next plan-work task.
+                    try:
+                        subprocess.run(
+                            workflow_status_command(workflow_workspace, workflow_state_root, "sweep"),
+                            capture_output=True, text=True, timeout=15, check=False,
+                        )
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
                     command = advance_status_command(workflow_workspace, workflow_state_root, assignment_agents)
                     try:
                         subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
