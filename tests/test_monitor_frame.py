@@ -81,7 +81,7 @@ class MonitorFrameTests(unittest.TestCase):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews()))
         self.assertIn("PR・コードレビュー", rendered)
         self.assertIn("計画・設計 | plan / review / 次", rendered)
-        self.assertIn("実装・割り当て | task / agent / state / 次", rendered)
+        self.assertIn("TASK | task / agent / state / 次", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
 
     def test_frame_omits_pr_review_header_when_review_output_is_empty(self):
@@ -112,8 +112,8 @@ class MonitorFrameTests(unittest.TestCase):
                      patch.object(STATUS, "agent_lines", return_value=[]):
                     rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
                 self.assertLessEqual(len(rendered.splitlines()), height)
-                self.assertLess(rendered.index("PLAN plan ID"), rendered.index("実装・割り当て"))
-                self.assertGreater(rendered.index("TASK   task ID"), rendered.index("実装・割り当て"))
+                self.assertLess(rendered.index("PLAN plan ID"), rendered.index("TASK | task / agent / state / 次"))
+                self.assertGreater(rendered.index("TASK   task ID"), rendered.index("TASK | task / agent / state / 次"))
                 self.assertLess(rendered.index("TASK   task ID"), rendered.index("未割当 task"))
 
     def test_workflow_table_headers_have_distinct_colors(self):
@@ -141,7 +141,7 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.sys, "stdout", _TTY()):
             rendered = STATUS.frame(_EmptyReviews())
         rule = f"{STATUS.DIM}{'─' * 120}{STATUS.RESET}"
-        self.assertEqual(rendered.count(rule), 2)
+        self.assertEqual(rendered.count(rule), 1)
 
     def test_short_panes_omit_section_rules_to_keep_plan_visible(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
@@ -187,8 +187,8 @@ class MonitorFrameTests(unittest.TestCase):
              ]), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(reviews))
-        self.assertLess(rendered.index("計画 p-1"), rendered.index("実装・割り当て"))
-        self.assertLess(rendered.index("… 他 4 計画"), rendered.index("実装・割り当て"))
+        self.assertLess(rendered.index("計画 p-1"), rendered.index("TASK | task / agent / state / 次"))
+        self.assertLess(rendered.index("… 他 4 計画"), rendered.index("TASK | task / agent / state / 次"))
 
     def test_short_pane_keeps_plan_row_before_optional_guidance(self):
         plan = {"plan_id": "plan", "status": "draft", "task_ids": [],
@@ -240,8 +240,8 @@ class MonitorFrameTests(unittest.TestCase):
              ]), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
-        self.assertLess(rendered.index("計画 plan-1"), rendered.index("実装・割り当て"))
-        self.assertLess(rendered.index("コマンド: @orch plan approve plan-1"), rendered.index("実装・割り当て"))
+        self.assertLess(rendered.index("計画 plan-1"), rendered.index("TASK | task / agent / state / 次"))
+        self.assertLess(rendered.index("コマンド: @orch plan approve plan-1"), rendered.index("TASK | task / agent / state / 次"))
 
     def test_task_status_fields_keep_text_and_add_color(self):
         line = STATUS.color_task_line(
@@ -617,14 +617,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("PR・コードレビュー", rendered)
         self.assertIn("PR #120", rendered)
         self.assertIn("計画・設計 | plan / review / 次", rendered)
-        self.assertIn("実装・割り当て | task / agent / state / 次", rendered)
+        self.assertIn("TASK | task / agent / state / 次", rendered)
 
     def test_frame_keeps_pane_attention_state_inside_implementation_section(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=["  pane4  claude  確認待ち"]), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 24))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
-        self.assertIn("実装・割り当て | task / agent / state / 次", rendered)
+        self.assertIn("TASK | task / agent / state / 次", rendered)
         self.assertIn("pane4  claude  確認待ち", rendered)
 
     def test_provider_line_is_immediately_below_header(self):
