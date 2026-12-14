@@ -10,6 +10,7 @@ from pathlib import Path
 
 
 WORKFLOW_SEPARATOR = " ━━━▶ "
+WORKFLOW_TABLE_MIN_WIDTH = 112
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -327,6 +328,14 @@ def table_cell(value: object, width: int) -> str:
     return rendered + " " * max(0, width - display_width(rendered))
 
 
+def workflow_table_widths(columns: int | None = None) -> tuple[int, int, int]:
+    """Expand requirement, plan, and task columns into available terminal width."""
+    columns = columns or shutil.get_terminal_size((120, 24)).columns
+    extra = max(0, columns - WORKFLOW_TABLE_MIN_WIDTH)
+    share = extra // 4
+    return 28 + share, 28 + share, 40 + extra - share * 2
+
+
 def _current_workflow_text(plan_records: list[dict], records: list[dict]) -> str:
     """Summarize the single state that currently drives the workflow."""
     plan_by_id = {p.get("plan_id"): p for p in plan_records if p.get("status") == "draft"}
@@ -404,9 +413,10 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     requirement_name = (requirement or {}).get("desired_outcome") or (requirement or {}).get("title") or requirement_id or "未作成"
     plan_name = plan.get("title") or plan_id or "未作成"
     tasks = workflow_artifact_tasks(plan_id, records)
-    header = f"  対象要件 {table_cell('要件名', 28)}│ {table_cell('plan', 28)}│ {table_cell('task', 40)}"
+    requirement_width, plan_width, task_width = workflow_table_widths()
+    header = f"  対象要件 {table_cell('要件名', requirement_width)}│ {table_cell('plan', plan_width)}│ {table_cell('task', task_width)}"
     if not tasks:
-        return [header, f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell('', 40)}"]
+        return [header, f"  対象     {table_cell(requirement_name, requirement_width)}│ {table_cell(plan_name, plan_width)}│ {table_cell('', task_width)}"]
     lines = [header]
     for task in tasks[task_offset:task_offset + max_tasks]:
         task_name = task.get("summary") or task.get("task_id") or "未作成"
@@ -416,10 +426,10 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
         task_plan_id = task.get("plan_id")
         row_requirement = requirement_name if task_plan_id == plan_id else ""
         row_plan = plan_name if task_plan_id == plan_id else (task_plan_id or "")
-        lines.append(f"  対象     {table_cell(row_requirement, 28)}│ {table_cell(row_plan, 28)}│ {table_cell(task_detail, 40)}")
+        lines.append(f"  対象     {table_cell(row_requirement, requirement_width)}│ {table_cell(row_plan, plan_width)}│ {table_cell(task_detail, task_width)}")
     remaining = max(0, len(tasks) - task_offset - max_tasks)
     if remaining > 0:
-        lines.append(f"  対象     {table_cell('', 28)}│ {table_cell('', 28)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', 40)}")
+        lines.append(f"  対象     {table_cell('', requirement_width)}│ {table_cell('', plan_width)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', task_width)}")
     return lines
 
 
