@@ -78,8 +78,8 @@ plan IDの直後に置き、担当が人かagentかを明記する。agentがtas
 
 `人:`／`人が`／`コマンド:`を含む次の操作は黄色太字で表示し、agentの自動処理・待機と区別する。
 
-人の操作が必要な停止点では、monitorに自然文の案内と安全な確認commandを同じ行で表示する。例えば
-`人の操作: agent完了後に内容確認 | 確認: @orch summary --plan-id <plan-id>` のように表示する。
+人の操作が必要な停止点では、monitorに自然文の案内と短い安全な確認commandを同じ行で表示する。例えば
+`人の操作: agent完了後に内容確認 | 確認: @orch status` のように表示する。
 この停止中にapprove commandは表示しない。agentの修正完了後、計画行に表示されるapprove commandを、内容確認後だけ実行する。
 JSONの内部state操作を直接覚える必要はない。
 

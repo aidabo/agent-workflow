@@ -477,11 +477,7 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
     target = _workflow_warning_target(plan_records)
     if not target:
         return None
-    plan, _ = target
-    plan_id = copyable_id(plan.get("plan_id"))
-    if not plan_id:
-        return "  人の操作: agent完了後に内容を確認 | 入力: @orch status"
-    return f"  人の操作: agent完了後に内容確認 | 確認: @orch summary --plan-id {plan_id}"
+    return "  人の操作: agent完了後に内容確認 | 確認: @orch status"
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,

@@ -63,7 +63,7 @@ class MonitorDataTests(unittest.TestCase):
             "ai_review": {"status": "changes_requested", "verifier_findings": ["missing evidence"]},
         }])
         self.assertIn("agent完了後に内容確認", line)
-        self.assertIn("@orch summary --plan-id plan-1", line)
+        self.assertIn("@orch status", line)
         self.assertNotIn("plan approve", line)
 
     def test_workflow_human_action_line_targets_the_warning_plan_not_a_similar_id(self):
@@ -71,7 +71,7 @@ class MonitorDataTests(unittest.TestCase):
             {"plan_id": "plan-12", "status": "draft", "updated_at": "2026-12-14T12:00:00Z", "ai_review": {"status": "changes_requested", "verifier_findings": ["blocked"]}},
             {"plan_id": "plan-1", "status": "draft", "updated_at": "2026-12-14T11:00:00Z", "ai_review": {"status": "pending", "verifier_findings": []}},
         ])
-        self.assertIn("@orch summary --plan-id plan-12", line)
+        self.assertIn("@orch status", line)
 
     def test_workflow_table_widths_expand_into_wide_terminal(self):
         self.assertEqual(workflow_table_widths(112), (28, 28, 40))
