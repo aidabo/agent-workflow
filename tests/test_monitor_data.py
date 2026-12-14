@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -54,6 +54,24 @@ class MonitorDataTests(unittest.TestCase):
                 "ai_review": {"status": "approved", "fanout": {"status": "needs_human"}, "critic_findings": [], "verifier_findings": []},
             }
         ]))
+
+    def test_workflow_human_action_line_shows_safe_natural_guidance_and_copyable_command(self):
+        line = workflow_human_action_line([{
+            "plan_id": "plan-1",
+            "status": "draft",
+            "updated_at": "2026-12-14T12:00:00Z",
+            "ai_review": {"status": "changes_requested", "verifier_findings": ["missing evidence"]},
+        }])
+        self.assertIn("agent完了後に内容確認", line)
+        self.assertIn("@orch status", line)
+        self.assertNotIn("plan approve", line)
+
+    def test_workflow_human_action_line_targets_the_warning_plan_not_a_similar_id(self):
+        line = workflow_human_action_line([
+            {"plan_id": "plan-12", "status": "draft", "updated_at": "2026-12-14T12:00:00Z", "ai_review": {"status": "changes_requested", "verifier_findings": ["blocked"]}},
+            {"plan_id": "plan-1", "status": "draft", "updated_at": "2026-12-14T11:00:00Z", "ai_review": {"status": "pending", "verifier_findings": []}},
+        ])
+        self.assertIn("@orch status", line)
 
     def test_workflow_table_widths_expand_into_wide_terminal(self):
         self.assertEqual(workflow_table_widths(112), (28, 28, 40))

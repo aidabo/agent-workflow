@@ -438,8 +438,7 @@ def current_workflow_line(plan_records: list[dict], records: list[dict], require
     return _current_workflow_text(plan_records, records)
 
 
-def workflow_warning_line(plan_records: list[dict]) -> str | None:
-    """Explain why the active draft workflow cannot advance automatically."""
+def _workflow_warning_target(plan_records: list[dict]) -> tuple[dict, str] | None:
     evidence_names = ("verification-matrix.md", "provider-feasibility.md", "security-decision.md")
     plans = sorted((item for item in plan_records if item.get("status") == "draft"), key=lambda item: str(item.get("updated_at") or ""), reverse=True)
     for plan in plans:
@@ -460,8 +459,25 @@ def workflow_warning_line(plan_records: list[dict]) -> str | None:
         joined = " ".join(findings)
         missing = [name for name in evidence_names if name in joined]
         detail = f"不足={','.join(missing)}" if missing else "review指摘・evidenceを確認"
-        return f"  ⚠ WARNING 人の判断が必要 | plan={short_text(plan.get('plan_id'), 30)} | {detail} | 次=指摘を確認してplan-workを再開"
+        return plan, detail
     return None
+
+
+def workflow_warning_line(plan_records: list[dict]) -> str | None:
+    """Explain why a draft plan cannot advance automatically."""
+    target = _workflow_warning_target(plan_records)
+    if not target:
+        return None
+    plan, detail = target
+    return f"  ⚠ WARNING 人の判断が必要 | plan={short_text(plan.get('plan_id'), 30)} | {detail} | 次=指摘を確認してplan-workを再開"
+
+
+def workflow_human_action_line(plan_records: list[dict]) -> str | None:
+    """Give safe copyable guidance while a human-stop warning is active."""
+    target = _workflow_warning_target(plan_records)
+    if not target:
+        return None
+    return "  人の操作: agent完了後に内容確認 | 確認: @orch status"
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
@@ -488,6 +504,9 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     warning = workflow_warning_line(plan_records)
     if warning:
         lines.append(warning)
+        action = workflow_human_action_line(plan_records)
+        if action:
+            lines.append(action)
     if include_flow:
         lines.append(workflow_flow_line(requirements, plan_records, records))
         lines.extend(workflow_artifact_lines(requirements, plan_records, records, max_tasks=max_artifact_tasks, task_offset=task_offset))
