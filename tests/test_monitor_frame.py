@@ -82,6 +82,7 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("PR・コードレビュー", rendered)
         self.assertIn("計画・設計 | plan / review / 次", rendered)
         self.assertIn("TASK | task / agent / state / 次", rendered)
+        self.assertNotIn("実装・割り当て", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
 
     def test_frame_omits_pr_review_header_when_review_output_is_empty(self):
