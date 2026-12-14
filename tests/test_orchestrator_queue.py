@@ -130,6 +130,20 @@ agents:
             self.assertTrue(acknowledged["consumed"])
             self.assertEqual(execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})["review_returns"], [])
 
+    def test_review_ack_round_trip_uses_adapter_and_controller_queue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            returns = root / "returns/orchestrator"
+            returns.mkdir(parents=True)
+            (returns / "review-event.json").write_text(json.dumps({"event": "review_result", "event_id": "review-event"}))
+            verb, params = ADAPTER.normalize("@orch review ack review-event")
+            self.assertEqual((verb, params), ("review-ack", {"event_id": "review-event"}))
+            queued = enqueue(workspace, root, "codex", verb, params, "review-ack-key")
+            processed = process_once(root)
+            self.assertEqual(processed[0]["state"], "succeeded")
+            self.assertTrue(json.loads((root / "orchestrator/results" / f"{queued['command_id']}.json").read_text())["result"]["consumed"])
+
     def test_rebuilds_missing_idempotency_index_and_reclaims_expired_processing(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

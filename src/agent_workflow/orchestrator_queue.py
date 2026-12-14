@@ -16,7 +16,7 @@ from typing import Any
 from .status import assignment_lock, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
-COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "summary", "explain-video"}
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "summary", "explain-video", "review-ack"}
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
