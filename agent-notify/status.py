@@ -586,7 +586,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     show_workflow_flow = terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
     show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
-    review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
+    # Cross-review is the primary operator surface: reserve every fetched row
+    # (up to the board maximum) before allocating optional task detail rows.
+    review_target = min(MAX_REVIEW_ROWS, max(MIN_REVIEW_ROWS, len(review_lines)))
     # On tiny panes keep the plan action and PR row before task detail.
     task_capacity = task_display_count(records, task_view_all, task_view_all)
     # Under 24 rows, reserve no task detail: current workflow and PR/plan action
