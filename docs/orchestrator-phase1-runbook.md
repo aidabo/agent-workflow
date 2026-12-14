@@ -146,7 +146,7 @@ monitorで次を確認する。
 異常時の判断:
 
 - task未登録: agent-status begin/assignの登録状態を確認する
-- stale: 自動再割り当てせず、人が判断する
+- stale: busyなplan-work taskだけはmonitorが旧claimを解放して空きagentへ同じtask identityで再割当する。waiting_user／blocked／readyは再割当せず、人の判断を待つ。
 - task/index不一致: monitorの警告を記録する。Phase 1ではtask JSONとagent indexを手で突き合わせ、reconcileはPhase 2以降で実装する
 - 要件不足: work agentに推測させずOrchestratorへ戻す
 

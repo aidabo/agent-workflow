@@ -465,6 +465,9 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             task["assigned_at"] = now()
             task["assignment_id"] = uuid.uuid4().hex
             task["updated_at"] = now()
+            task["heartbeat_at"] = task["updated_at"]
+            task.pop("stale_at", None)
+            task.pop("previous_state", None)
             ids = sorted(set(active_ids(record) + [task["task_id"]]))
             record.update({"agent": agent, "active_task_ids": ids, "current_task_id": task["task_id"], "heartbeat_at": now(), "updated_at": now()})
             write_assignment_record(path_for(root, "tasks", task["task_id"]), task)
@@ -540,6 +543,38 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 waiting.append({"plan_id": plan_id, "reason": "malformed_plan_task"})
                 continue
+            if (isinstance(existing, dict) and existing.get("plan_work") is True
+                    and existing.get("state") == "stale"):
+                previous_agent = existing.get("agent")
+                if isinstance(previous_agent, str) and previous_agent:
+                    previous_record = None
+                    try:
+                        previous_path = path_for(root, "agents", previous_agent)
+                        previous_record = read_json(previous_path)
+                    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                        waiting.append({"plan_id": plan_id, "reason": f"malformed_agent:{previous_agent}"})
+                    else:
+                        if not isinstance(previous_record, dict):
+                            waiting.append({"plan_id": plan_id, "reason": f"malformed_agent:{previous_agent}"})
+                            previous_record = None
+                    if isinstance(previous_record, dict):
+                        previous_record["active_task_ids"] = [
+                            value for value in active_ids(previous_record) if value != task_id
+                        ]
+                        current = current_task_for(previous_record, previous_record["active_task_ids"])
+                        if current is None:
+                            previous_record.pop("current_task_id", None)
+                        else:
+                            previous_record["current_task_id"] = current
+                        previous_record["updated_at"] = now()
+                        write_assignment_record(previous_path, previous_record)
+                existing.update({
+                    "agent": None, "phase": "docs", "state": "idle", "task_status": "ready",
+                    "unassigned_at": now(), "updated_at": now(), "heartbeat_at": now(),
+                })
+                existing.pop("stale_at", None)
+                existing.pop("previous_state", None)
+                write_assignment_record(task_path, existing)
             if existing and not (isinstance(existing, dict) and existing.get("plan_work") is True
                                  and not existing.get("agent") and existing.get("state") == "idle"):
                 continue
@@ -1507,6 +1542,9 @@ def command_assign(args: argparse.Namespace) -> int:
         task["assigned_at"] = now()
         task["assignment_id"] = uuid.uuid4().hex
         task["updated_at"] = now()
+        task["heartbeat_at"] = task["updated_at"]
+        task.pop("stale_at", None)
+        task.pop("previous_state", None)
         ids = sorted(set(active_ids(agent_record)) | {task_id})
         agent_record.update({
             "agent": agent,
@@ -1742,17 +1780,28 @@ def sweep_stale(root: Path, stale_after_seconds: int, heartbeat_interval_seconds
     current = current or datetime.now(timezone.utc)
     changed: list[str] = []
     for path in sorted((root / "tasks").glob("*.json")):
-        record = read_json(path)
-        heartbeat = record.get("heartbeat_at")
-        if record.get("state") in {"done", "stale"} or not heartbeat:
-            continue
-        if (current - parse_time(heartbeat)).total_seconds() >= stale_after_seconds:
-            record["previous_state"] = record.get("state")
-            record["state"] = "stale"
-            record["stale_at"] = current.replace(microsecond=0).isoformat()
-            record["updated_at"] = current.replace(microsecond=0).isoformat()
-            atomic_write(path, record)
-            changed.append(record.get("task_id", path.stem))
+        lock_path = path.with_suffix(path.suffix + ".lock")
+        with open(lock_path, "a+", encoding="utf-8") as lock_stream:
+            os.chmod(lock_path, 0o600)
+            fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
+            try:
+                record = read_json(path)
+                heartbeat = record.get("heartbeat_at")
+                # Only active work can become stale. Human/blocked/ready states must
+                # remain visible and must never be reassigned by the monitor sweep.
+                if (record.get("state") != "busy"
+                        or record.get("task_status") not in {None, "in_progress"}
+                        or not heartbeat):
+                    continue
+                if (current - parse_time(heartbeat)).total_seconds() >= stale_after_seconds:
+                    record["previous_state"] = record.get("state")
+                    record["state"] = "stale"
+                    record["stale_at"] = current.replace(microsecond=0).isoformat()
+                    record["updated_at"] = current.replace(microsecond=0).isoformat()
+                    atomic_write(path, record)
+                    changed.append(record.get("task_id", path.stem))
+            finally:
+                fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
     return changed
 
 
@@ -2289,7 +2338,8 @@ def command_status(args: argparse.Namespace) -> int:
 def command_sweep(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
-    changed = sweep_stale(root, args.stale_after_seconds, args.heartbeat_interval_seconds, parse_time(args.now) if args.now else None)
+    with assignment_lock(root):
+        changed = sweep_stale(root, args.stale_after_seconds, args.heartbeat_interval_seconds, parse_time(args.now) if args.now else None)
     print(json.dumps({"stale_tasks": changed}, ensure_ascii=False, indent=2))
     return 0
 
