@@ -84,8 +84,9 @@ Orchestratorがplan draftを作ったら、人は次を確認する。
 - test/evidenceの方法がある
 - data、認証、migration、deployなどの高risk領域が明示されている
 
-planはdocs PRにし、cross-reviewで確認する。cross-reviewがAPPROVEになるまで、実装taskを
-assignedにしない。
+summary・plan・task草案は対象repositoryの`docs/**`へ成果物化し、workflow単位で1つのdocs PRにする。PRをcross-reviewで確認し、
+APPROVEになるまで実装taskをassignedにしない。review結果はorchestratorへ返し、指摘があれば同じworkflowのplan-workへ戻す。
+docs PRのmerge後にだけplan approveへ進む。
 
 ## 5. Task listと割り当て
 
