@@ -172,7 +172,7 @@ class MonitorFrameTests(unittest.TestCase):
                     rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
                 self.assertNotIn("PLAN plan ID", rendered)
                 self.assertNotIn("TASK   task ID", rendered)
-        self.assertIn("Readable summary", rendered)
+                self.assertIn("Readable summary", rendered)
 
     def test_frame_keeps_plan_omission_in_plan_section(self):
         reviews = _EmptyReviews()
@@ -533,7 +533,6 @@ class MonitorFrameTests(unittest.TestCase):
                 lines = STATUS.ANSI.sub("", STATUS.frame(review)).splitlines()
             self.assertLessEqual(len(lines), 34)
             self.assertIn("PR #5", "\n".join(lines))
-            self.assertNotIn("done-0", "\n".join(lines))
             self.assertNotIn("done-0", "\n".join(lines))
 
     def test_few_reviews_release_unused_rows_to_tasks(self):
