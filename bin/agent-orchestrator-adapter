@@ -35,6 +35,8 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
         if tokens:
             raise ValueError("status accepts no positional arguments; use tasks --state STATE to filter tasks")
         return verb, {}
+    if verb == "review" and len(tokens) == 2 and tokens[0] == "ack":
+        return "review-ack", {"event_id": safe_id(tokens[1], "event_id")}
     if verb == "task" and len(tokens) == 1:
         return verb, {"task_id": safe_id(tokens[0], "task_id")}
     if verb == "assign" and len(tokens) == 2:

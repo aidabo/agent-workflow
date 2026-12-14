@@ -1304,14 +1304,19 @@ def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) 
 def write_review_return_notification(root: Path, task: dict[str, Any]) -> None:
     """Return completed review/verifier work to the orchestrator channel."""
     task_id = safe_id(str(task.get("task_id") or "review"), "task_id")
-    completed_at = str(task.get("completed_at") or now()).replace(":", "-")
-    path = root / "returns" / "orchestrator" / f"review-{task_id}-{completed_at}.json"
-    checkpoint = read_json(path_for(root, "checkpoints", task_id))
-    kind = "draft" if task_id.startswith("plan-work-draft-") else "review"
+    completed_at = str(task.get("completed_at") or now())
+    completed_key = hashlib.sha256(completed_at.encode("utf-8")).hexdigest()[:12]
+    path = root / "returns" / "orchestrator" / f"review-{task_id}-{completed_key}.json"
+    try:
+        checkpoint = read_json(path_for(root, "checkpoints", task_id))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        checkpoint = {}
+    if not isinstance(checkpoint, dict):
+        checkpoint = {}
     atomic_write(path, {
-        "event": "review_result", "event_id": path.stem, "kind": kind, "return_to": "orchestrator",
+        "event": "review_result", "event_id": path.stem, "kind": "review", "return_to": "orchestrator",
         "task_id": task.get("task_id"), "plan_id": task.get("plan_id"),
-        "summary": task.get("summary"), "review": checkpoint.get("review") or task.get("review"),
+        "summary": task.get("summary"), "review": task.get("review") or checkpoint.get("review"),
         "next_action": checkpoint.get("next_action") or task.get("next_action"),
         "resume_note": checkpoint.get("resume_note"), "completed_at": task.get("completed_at"),
     })
@@ -2330,9 +2335,6 @@ def command_status(args: argparse.Namespace) -> int:
                       | ({"blocked_reason"} if args.clear_blocked else set())),
         lock=True,
     )
-    if (args.command == "end" and task.get("plan_work") is True
-            and str(task.get("task_id") or "").startswith("plan-work-review-")):
-        write_review_return_notification(root, task)
     checkpoint_event = args.command in {"begin", "test", "end"} or any(
         value is not None for value in (
             args.repo, args.repo_dir, args.phase, args.state, args.task_status, args.goal,
@@ -2350,6 +2352,9 @@ def command_status(args: argparse.Namespace) -> int:
             )
         except ValueError as exc:
             print(f"agent-status: checkpoint warning: {exc}", file=os.sys.stderr)
+    if (args.command == "end" and task.get("plan_work") is True
+            and str(task.get("task_id") or "").startswith("plan-work-review-")):
+        write_review_return_notification(root, task)
     print(json.dumps({"task": task, "agent": agent_record}, ensure_ascii=False, indent=2))
     return 0
 

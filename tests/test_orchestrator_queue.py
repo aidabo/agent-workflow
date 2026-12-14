@@ -116,6 +116,20 @@ agents:
             self.assertIn("⚠ WARNING 人の判断が必要", result["workflow_warning"])
             self.assertIn("verification-matrix.md", result["workflow_warning"])
 
+    def test_status_reads_and_acknowledges_orchestrator_review_returns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            returns = root / "returns/orchestrator"
+            returns.mkdir(parents=True)
+            event = {"event": "review_result", "event_id": "review-task-1", "task_id": "task-1", "kind": "review"}
+            (returns / "review-task-1.json").write_text(json.dumps(event))
+            result = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})
+            self.assertEqual(result["review_returns"][0]["event_id"], "review-task-1")
+            acknowledged = execute(root, {"verb": "review-ack", "workspace": str(workspace), "params": {"event_id": "review-task-1"}})
+            self.assertTrue(acknowledged["consumed"])
+            self.assertEqual(execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})["review_returns"], [])
+
     def test_rebuilds_missing_idempotency_index_and_reclaims_expired_processing(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
