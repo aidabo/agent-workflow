@@ -184,7 +184,17 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             state = str(task.get("state") or "unknown")
             counts[state] = counts.get(state, 0) + 1
         plans = state_records("plans", root)
-        return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts, "workflow_warning": workflow_warning_line(plans)}
+        returns = []
+        directory = root / "notifications" / "orchestrator"
+        for path in sorted(directory.glob("review-*.json")) if directory.is_dir() else []:
+            try:
+                event = read_json(path)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(event, dict) and event.get("event") == "review_result":
+                returns.append(event)
+        return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts,
+                "workflow_warning": workflow_warning_line(plans), "review_returns": returns}
     if verb == "tasks":
         records = _task_records(root)
         state = params.get("state")

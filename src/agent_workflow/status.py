@@ -1301,6 +1301,17 @@ def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) 
     })
 
 
+def write_review_return_notification(root: Path, task: dict[str, Any]) -> None:
+    """Return completed review/verifier work to the orchestrator channel."""
+    path = root / "notifications" / "orchestrator" / f"review-{uuid.uuid4().hex}.json"
+    atomic_write(path, {
+        "event": "review_result", "return_to": "orchestrator",
+        "task_id": task.get("task_id"), "plan_id": task.get("plan_id"),
+        "summary": task.get("summary"), "review": task.get("review"),
+        "next_action": task.get("next_action"), "completed_at": task.get("completed_at"),
+    })
+
+
 def read_object(path: Path, label: str) -> dict[str, Any]:
     record = read_json(path)
     if not record:
@@ -2314,6 +2325,8 @@ def command_status(args: argparse.Namespace) -> int:
                       | ({"blocked_reason"} if args.clear_blocked else set())),
         lock=True,
     )
+    if args.command == "end" and task.get("plan_work") is True:
+        write_review_return_notification(root, task)
     checkpoint_event = args.command in {"begin", "test", "end"} or any(
         value is not None for value in (
             args.repo, args.repo_dir, args.phase, args.state, args.task_status, args.goal,
