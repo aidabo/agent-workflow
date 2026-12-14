@@ -444,7 +444,6 @@ def workflow_warning_line(plan_records: list[dict]) -> str | None:
     plans = sorted((item for item in plan_records if item.get("status") == "draft"), key=lambda item: str(item.get("updated_at") or ""), reverse=True)
     for plan in plans:
         review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
-        fanout = review.get("fanout") if isinstance(review.get("fanout"), dict) else {}
         findings: list[str] = []
         malformed_findings = False
         for key in ("critic_findings", "verifier_findings"):
@@ -456,7 +455,7 @@ def workflow_warning_line(plan_records: list[dict]) -> str | None:
                 continue
             findings.extend(item for item in value if isinstance(item, str))
             malformed_findings = malformed_findings or any(not isinstance(item, str) for item in value)
-        if review.get("status") not in {"needs_human", "changes_requested"} and fanout.get("status") != "needs_human" and not findings and not malformed_findings:
+        if review.get("status") not in {"needs_human", "changes_requested"} and not findings and not malformed_findings:
             continue
         joined = " ".join(findings)
         missing = [name for name in evidence_names if name in joined]

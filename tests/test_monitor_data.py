@@ -45,6 +45,16 @@ class MonitorDataTests(unittest.TestCase):
         ])
         self.assertIn("plan=malformed", malformed)
 
+    def test_workflow_warning_clears_after_review_approval_even_if_fanout_stays_needs_human(self):
+        self.assertIsNone(workflow_warning_line([
+            {
+                "plan_id": "approved-plan",
+                "status": "draft",
+                "updated_at": "2026-12-14T12:00:00Z",
+                "ai_review": {"status": "approved", "fanout": {"status": "needs_human"}, "critic_findings": [], "verifier_findings": []},
+            }
+        ]))
+
     def test_workflow_table_widths_expand_into_wide_terminal(self):
         self.assertEqual(workflow_table_widths(112), (28, 28, 40))
         wide = workflow_table_widths(160)
