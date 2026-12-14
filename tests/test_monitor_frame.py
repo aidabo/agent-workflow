@@ -536,10 +536,12 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertLessEqual(len(lines), 34)
             self.assertIn("PR #5", "\n".join(lines))
             self.assertIn("done-5", "\n".join(lines))
+            self.assertNotIn("done-0", "\n".join(lines))
 
     def test_frame_keeps_all_fetched_cross_review_rows_before_task_details(self):
         review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(7))])
         with patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "state_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
              patch.object(STATUS.sys, "stdout", _TTY()):
