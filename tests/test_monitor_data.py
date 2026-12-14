@@ -9,10 +9,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_table_widths
 
 
 class MonitorDataTests(unittest.TestCase):
+    def test_workflow_table_widths_expand_into_wide_terminal(self):
+        self.assertEqual(workflow_table_widths(112), (28, 28, 40))
+        wide = workflow_table_widths(160)
+        self.assertGreater(wide[0], 28)
+        self.assertGreater(wide[1], 28)
+        self.assertGreater(wide[2], 40)
+
     def test_workflow_flow_line_shows_interview_plan_task_and_provider(self):
         line = workflow_flow_line(
             [{"requirement_id": "req-1", "status": "clarified", "confirmation_status": "confirmed"}],
