@@ -477,6 +477,7 @@ SECTION_RULE_ROWS = 1
 # adds its own section header separately, so two rows would hide every PR.
 MIN_REVIEW_ROWS = 3
 MAX_REVIEW_ROWS = 10
+MEDIUM_PANE_ROWS = 40
 LAST_TASK_OFFSET = 0
 PLAN_WORK_NOTICE = ""
 
@@ -518,7 +519,7 @@ def review_lines_free() -> int:
 
 def preferred_review_rows(review_count: int, terminal_rows: int) -> int:
     """Reserve reviews first without removing plan actions from medium panes."""
-    ceiling = terminal_rows // 4 if terminal_rows < 40 else MAX_REVIEW_ROWS
+    ceiling = terminal_rows // 4 if terminal_rows < MEDIUM_PANE_ROWS else MAX_REVIEW_ROWS
     return min(review_count, max(MIN_REVIEW_ROWS, ceiling))
 
 

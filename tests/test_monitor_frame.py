@@ -32,6 +32,11 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_review_row_allocation_has_medium_pane_boundary(self):
+        self.assertEqual(STATUS.preferred_review_rows(10, 30), 7)
+        self.assertEqual(STATUS.preferred_review_rows(10, 39), 9)
+        self.assertEqual(STATUS.preferred_review_rows(10, 40), 10)
+
     def test_workflow_flow_colors_completed_current_and_next_arrow(self):
         from agent_workflow.monitor_data import workflow_flow_line
         line = workflow_flow_line(

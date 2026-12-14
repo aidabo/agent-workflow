@@ -89,7 +89,7 @@ boardは上から時刻ヘッダー、`provider` pane状態、`PR・コードレ
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
 場合は既存sessionのreview-live高さも設定値へ再調整する。
-boardではcross-review行を優先し、40行以上のpaneでは取得行を最大10行まで確保する。40行未満では画面高の約4分の1（最低3行）を上限にし、plan操作行を残す。review行が多い場合はtask詳細を先に省略する。
+boardではcross-review行を優先し、40行以上のpaneでは取得行を最大10行まで確保する。40行未満では画面高の約4分の1（最低3行）を上限にし、plan操作行を残す。review行が多い場合はtask詳細を先に省略する。例えば30行paneでは最大7行のreviewを確保する。
 短いboardでも最低3行（summary、Open、PR）を確保し、task詳細を先に省略する。
 100列未満は短い従来形式へ切り替える。monitorのboardとreview-liveは異常終了時に
 終了コードが0以外なら3秒後から段階的に再起動する（最大30秒間隔）。
