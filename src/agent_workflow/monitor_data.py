@@ -405,7 +405,7 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
     if not plan:
         return []
-    plan_id = copyable_id(plan.get("plan_id"))
+    plan_id = plan.get("plan_id")
     if not plan_id:
         return []
     requirement_id = plan.get("requirement_id")
@@ -438,8 +438,7 @@ def current_workflow_line(plan_records: list[dict], records: list[dict], require
     return _current_workflow_text(plan_records, records)
 
 
-def workflow_warning_line(plan_records: list[dict]) -> str | None:
-    """Explain why the active draft workflow cannot advance automatically."""
+def _workflow_warning_target(plan_records: list[dict]) -> tuple[dict, str] | None:
     evidence_names = ("verification-matrix.md", "provider-feasibility.md", "security-decision.md")
     plans = sorted((item for item in plan_records if item.get("status") == "draft"), key=lambda item: str(item.get("updated_at") or ""), reverse=True)
     for plan in plans:
@@ -460,21 +459,29 @@ def workflow_warning_line(plan_records: list[dict]) -> str | None:
         joined = " ".join(findings)
         missing = [name for name in evidence_names if name in joined]
         detail = f"不足={','.join(missing)}" if missing else "review指摘・evidenceを確認"
-        return f"  ⚠ WARNING 人の判断が必要 | plan={short_text(plan.get('plan_id'), 30)} | {detail} | 次=指摘を確認してplan-workを再開"
+        return plan, detail
     return None
 
 
-def workflow_human_action_line(plan_records: list[dict]) -> str | None:
-    """Give a copyable command only after the current agent stop is explained."""
-    warning = workflow_warning_line(plan_records)
-    if not warning:
+def workflow_warning_line(plan_records: list[dict]) -> str | None:
+    """Explain why a draft plan cannot advance automatically."""
+    target = _workflow_warning_target(plan_records)
+    if not target:
         return None
-    plans = sorted((item for item in plan_records if item.get("status") == "draft"), key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    plan = next((item for item in plans if short_text(item.get("plan_id"), 30) in warning), plans[0] if plans else {})
+    plan, detail = target
+    return f"  ⚠ WARNING 人の判断が必要 | plan={short_text(plan.get('plan_id'), 30)} | {detail} | 次=指摘を確認してplan-workを再開"
+
+
+def workflow_human_action_line(plan_records: list[dict]) -> str | None:
+    """Give safe copyable guidance while a human-stop warning is active."""
+    target = _workflow_warning_target(plan_records)
+    if not target:
+        return None
+    plan, _ = target
     plan_id = copyable_id(plan.get("plan_id"))
     if not plan_id:
-        return "  人の操作: agent完了後に内容を確認してから承認"
-    return f"  人の操作: agent完了後に内容確認→承認 | 入力: @orch plan approve {plan_id}"
+        return "  人の操作: agent完了後に内容を確認 | 入力: @orch status"
+    return f"  人の操作: agent完了後に内容確認 | 確認: @orch summary --plan-id {plan_id}"
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
