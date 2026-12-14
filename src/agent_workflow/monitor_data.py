@@ -392,10 +392,14 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None) if requirement_id else None
     requirement_name = (requirement or {}).get("desired_outcome") or (requirement or {}).get("title") or requirement_id or "未作成"
     plan_name = plan.get("title") or plan_id or "未作成"
-    tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
-    active_tasks = [item for item in tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
-    (active_tasks or tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    tasks = active_tasks or tasks
+    current_tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
+    other_tasks = [item for item in records if item.get("plan_id") != plan_id and item.get("plan_work") is not True]
+    tasks = current_tasks + other_tasks
+    active_tasks = [item for item in current_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    active_other = [item for item in other_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    (active_tasks or current_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    active_other.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    tasks = (active_tasks or current_tasks) + active_other
     header = f"  対象要件 {table_cell('要件名', 28)}│ {table_cell('plan', 28)}│ {table_cell('task', 40)}"
     if not tasks:
         return [header, f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell('', 40)}"]
@@ -405,7 +409,10 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
         task_state = task.get("task_status") or task.get("state") or ""
         task_agent = task.get("agent") or "未割当"
         task_detail = f"{task_name} [{task_state}] {task_agent}".strip()
-        lines.append(f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell(task_detail, 40)}")
+        task_plan_id = task.get("plan_id")
+        row_requirement = requirement_name if task_plan_id == plan_id else ""
+        row_plan = plan_name if task_plan_id == plan_id else (task_plan_id or "")
+        lines.append(f"  対象     {table_cell(row_requirement, 28)}│ {table_cell(row_plan, 28)}│ {table_cell(task_detail, 40)}")
     return lines
 
 

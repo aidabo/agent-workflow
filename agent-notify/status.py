@@ -607,6 +607,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
+    artifact_task_count = sum(1 for record in records if record.get("plan_work") is not True) if show_workflow_flow else 0
+    if show_workflow_flow:
+        task_offset = min(max(0, task_offset), max(0, artifact_task_count - 4))
     flow_rows = (1 + len(workflow_artifact_lines(state_records("requirements"), plan_records, records, max_tasks=4, task_offset=task_offset))) if show_workflow_flow else 0
     available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - flow_rows - header_count)
     # Compact panes keep plan actions ahead of unassigned detail rows.
@@ -643,7 +646,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - review_target
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - int(task_capacity > task_budget) - int(terminal_rows <= 24)))
-    task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
+    if not show_workflow_flow:
+        task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
     LAST_TASK_OFFSET = task_offset
     tasks = [] if show_workflow_flow else format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
     if tasks:
