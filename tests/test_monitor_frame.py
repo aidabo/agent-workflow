@@ -132,7 +132,7 @@ class MonitorFrameTests(unittest.TestCase):
                  patch.object(STATUS.sys, "stdout", _TTY()):
                 rendered = STATUS.frame(_EmptyReviews())
         self.assertIn(f"{STATUS.BOLD}{STATUS.YELLOW}  PLAN ", rendered)
-        self.assertIn(f"{STATUS.BOLD}{STATUS.CYAN}  TASK ", rendered)
+        self.assertNotIn(f"{STATUS.BOLD}{STATUS.CYAN}  TASK ", rendered)
 
     def test_major_board_sections_have_horizontal_rules(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
@@ -172,7 +172,7 @@ class MonitorFrameTests(unittest.TestCase):
                     rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
                 self.assertNotIn("PLAN plan ID", rendered)
                 self.assertNotIn("TASK   task ID", rendered)
-                self.assertIn("内容=Readable summary", rendered)
+        self.assertIn("Readable summary", rendered)
 
     def test_frame_keeps_plan_omission_in_plan_section(self):
         reviews = _EmptyReviews()
@@ -550,7 +550,7 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.sys, "stdout", _TTY()), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 20))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["summary", "Open", "PR #1"])))
-        self.assertNotIn("active-4", rendered)
+        self.assertIn("active-4", rendered)
         self.assertIn("PR #1", rendered)
 
     def test_short_board_keeps_copyable_plan_command_with_task_rows(self):

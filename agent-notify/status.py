@@ -589,9 +589,11 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
     # On tiny panes keep the plan action and PR row before task detail.
     task_capacity = task_display_count(records, task_view_all, task_view_all)
-    # Task details are rendered in the plan artifact table; do not reserve a
-    # duplicate lower task section.
-    task_target = 0
+    # Wide panes render task details in the plan artifact table; narrow panes
+    # retain the scrollable task fallback so no task disappears.
+    task_target = 0 if show_workflow_flow else min(7, max(2, terminal_rows // 5))
+    if not show_workflow_flow and terminal_rows >= 20:
+        task_target = min(task_target, task_capacity + bool(task_capacity))
     section_rule_budget = SECTION_RULE_ROWS + int(show_section_rules) + 2
     orchestrator_minimum = 4 if terminal_rows < 20 else 2
     compact_safety = int(terminal_rows <= 24)
@@ -605,7 +607,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
-    flow_rows = (1 + len(workflow_artifact_lines(state_records("requirements"), plan_records, records, max_tasks=2))) if show_workflow_flow else 0
+    flow_rows = (1 + len(workflow_artifact_lines(state_records("requirements"), plan_records, records, max_tasks=4, task_offset=task_offset))) if show_workflow_flow else 0
     available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - flow_rows - header_count)
     # Compact panes keep plan actions ahead of unassigned detail rows.
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count and terminal_rows >= 24 else 0))
@@ -634,7 +636,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
                                             max_plan_details=max_plan_details, include_guidance=include_guidance,
-                                            show_headers=show_workflow_headers, include_flow=show_workflow_flow)
+                                            show_headers=show_workflow_headers, include_flow=show_workflow_flow,
+                                            task_offset=task_offset, max_artifact_tasks=4)
     orchestrator = [color_workflow_flow(line) for line in orchestrator]
     orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - review_target
@@ -642,7 +645,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     task_rows = max(0, min(8, task_budget - int(task_capacity > task_budget) - int(terminal_rows <= 24)))
     task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
     LAST_TASK_OFFSET = task_offset
-    tasks = []
+    tasks = [] if show_workflow_flow else format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
+    if tasks:
+        tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
     # The PR list is the monitor's primary status surface.  On a short pane,
     # drop task detail rows before allowing the cross-review list to vanish.
@@ -684,9 +689,10 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
-        orchestrator[1],
-        *implementation_details,
-        *tasks,
+        *([orchestrator[1]] if show_workflow_flow else [
+            f"{BOLD}{CYAN}TASK | task / agent / state / 次{RESET}",
+            orchestrator[1], *implementation_details, *tasks,
+        ]),
     ]
     # The final guard protects against wrapped/optional rows added by future
     # sections; the tail is task detail, so the current/plan/review rows remain.

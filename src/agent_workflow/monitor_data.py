@@ -380,7 +380,7 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
     )
 
 
-def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4) -> list[str]:
+def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4, task_offset: int = 0) -> list[str]:
     """Show the concrete requirement, plan, and task artifacts for the active plan."""
     plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
     if not plan:
@@ -400,7 +400,7 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     if not tasks:
         return [header, f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell('', 40)}"]
     lines = [header]
-    for task in tasks[:max_tasks]:
+    for task in tasks[task_offset:task_offset + max_tasks]:
         task_name = task.get("summary") or task.get("task_id") or "未作成"
         task_state = task.get("task_status") or task.get("state") or ""
         task_agent = task.get("agent") or "未割当"
@@ -417,7 +417,8 @@ def current_workflow_line(plan_records: list[dict], records: list[dict], require
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4,
                               include_guidance: bool = True, show_headers: bool = False,
-                              include_flow: bool = True) -> list[str]:
+                              include_flow: bool = True, task_offset: int = 0,
+                              max_artifact_tasks: int = 4) -> list[str]:
     base = root or state_root()
     records = records if records is not None else task_records(base)
     requirements = state_records("requirements", base)
@@ -436,7 +437,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     ]
     if include_flow:
         lines.append(workflow_flow_line(requirements, plan_records, records))
-        lines.extend(workflow_artifact_lines(requirements, plan_records, records, max_tasks=2))
+        lines.extend(workflow_artifact_lines(requirements, plan_records, records, max_tasks=max_artifact_tasks, task_offset=task_offset))
     lines = [truncate_display(line, width) for line in lines]
     # On short terminals the frame may have no row for unassigned details.
     # Keep the first task discoverable instead of showing only an aggregate
