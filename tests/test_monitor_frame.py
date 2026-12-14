@@ -32,6 +32,10 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_human_next_action_has_distinct_color(self):
+        line = "  現在: draft | 次=人:内容確認→approve"
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action(line))
+        self.assertNotIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action("  現在: review確認待ち | 次=agent作業"))
     def test_review_row_allocation_has_medium_pane_boundary(self):
         self.assertEqual(STATUS.preferred_review_rows(10, 30), 7)
         self.assertEqual(STATUS.preferred_review_rows(10, 39), 9)
