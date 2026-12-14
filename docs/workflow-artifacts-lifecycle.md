@@ -21,7 +21,7 @@ taskの作成、plan review、review import、実装taskのassignはorchestrator
 
 ## 成果物フォルダ
 
-summary確認後、対象repositoryの`docs/workflows/<workflow-id>/`を作成する。summary・plan・task-plan・verification-matrixを同じworkflow folderへ集約し、成果物ごとのPRとreview stateをmanifestへ記録する。
+summary確認後、対象repositoryの`docs/workflows/<workflow-id>/`を作成する。summary・plan・task-plan・verification-matrixを同じworkflow folderへ集約し、workflow単位で1つのdocs PRとreview stateをmanifestへ記録する。
 `workflow-id`はrequirementまたはplanの安全なIDを使い、同じworkflowでは同じフォルダを再利用する。
 
 ```text
@@ -91,7 +91,7 @@ bin/agent-workflow-docs-pr \
 
 ## 自動reviewと人の境界
 
-summary確認後のsummary docs、plan/task docsは必ずdocs PRとして作成する。各docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があれば元のplan-work ownerへ返して修正・再レビューする。docs PRのmergeは人が行い、その後にplan approveを行う。
+summary確認後のsummary docs、plan/task docsは必ず同じworkflow docs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればorchestratorへ返してplan-workを修正・再レビューする。docs PRのmergeは人が行い、その後にplan approveを行う。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
 reviewが`approved`になり、docs PRがmergeされた後だけ、monitorにplan approveの次操作を表示する。`agent-status plan-approve`も対象workflowのdocs PRをGitHubで再確認し、product repoまたは決定的なworkflow専用worktreeのmanifestを使って、未mergeなら承認を拒否する。PR URLがmanifestにある場合はそのURLを使って対象repositoryを固定する。docs PRが未mergeの間はdocs確認待ちを表示する。

@@ -8,15 +8,12 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 ```mermaid
 flowchart TD
   R[人の要望] --> I[interactive interview]
-  I --> S[summary artifact]
-  S --> SPR[summary docs PR]
-  SPR --> SCR[agent cross-review]
-  SCR -->|指摘| S
-  SCR -->|APPROVE| P[plan + task artifacts]
-  P --> PPR[plan/task docs PR]
-  PPR --> PCR[agent cross-review]
-  PCR -->|指摘| P
-  PCR -->|APPROVE| DH[人がdocs PRをmerge]
+  I --> S[summary確認]
+  S --> P[summary + plan + task artifacts]
+  P --> DPR[workflow単位のdocs PR]
+  DPR --> CR[agent cross-review]
+  CR -->|指摘| P
+  CR -->|APPROVE| DH[人がdocs PRをmerge]
   DH --> PA[人がplan approve]
   PA --> TL[task分割・自動割り当て]
   TL --> C[coding]
@@ -35,8 +32,8 @@ flowchart TD
   V --> REM[Remotion runner]
 ```
 
-summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてPRにする。
-各docs PRはClaude・DeepSeek・Codexのcross-reviewを通し、指摘があれば元のplan-work ownerへ返す。
+summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
+同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればorchestratorへ返してplan-workを再開する。
 人間が行うのはdocs PRのmergeと、cross-review後のplan approveである。
 
 仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
@@ -91,10 +88,11 @@ merge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄
 
-計画・設計欄はplanの履歴一覧ではなくworkflowの現在地カードである。最低限、現在stage、対象plan、担当、次の操作、完了条件を表示する。
+計画・設計欄はplanの履歴一覧ではなくworkflowの現在地カードである。現在の実装は
+`現在: <stage> | plan=<id> | 担当=<agent|人> | 次=<action>`形式で表示し、完了条件欄はまだ表示しない。
 task一覧や完了件数は補助情報であり、現在行の代わりに使わない。docs PRのcross-review中は
-`現在=plan/task review中 / 担当=agent / 次=review結果をorchestratorへ返す / 完了条件=APPROVEまたは修正完了`、
-人のdocs確認待ちは`現在=docs確認・merge待ち / 担当=人 / 次=PRをmerge / 完了条件=merge済み`と表示する。
+`現在: review確認待ち | plan=<id> | 担当=<agent> | 次=人がreview結果を確認`、
+docs PR merge待ちは`現在: docs確認待ち | plan=<id> | 担当=人 | 次=docs PRを確認・merge`となる。
 
 レビュー後の継続を有効にした場合は、cross-reviewがreviewed HEADを`base_head`としてfollow-up taskを一度だけ作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。
 
