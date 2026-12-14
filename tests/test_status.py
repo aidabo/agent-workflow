@@ -198,7 +198,26 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(result["assigned"][0], {"task_id": task_id, "agent": "deepseek"})
             repaired = json.loads((root / f"tasks/{task_id}.json").read_text())
             self.assertEqual(repaired["agent"], "deepseek")
+            self.assertEqual(repaired["state"], "busy")
+            self.assertEqual(repaired["task_status"], "in_progress")
+            self.assertNotIn("stale_at", repaired)
+            self.assertNotIn("previous_state", repaired)
+            self.assertIsNotNone(repaired["heartbeat_at"])
             self.assertNotIn(task_id, json.loads((root / "agents/codex.json").read_text())["active_task_ids"])
+
+    def test_sweep_does_not_stale_human_or_ready_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state/tasks"
+            root.mkdir(parents=True)
+            old = "2025-01-01T00:00:00+00:00"
+            for task_id, state, status in (("waiting", "waiting_user", "ready_for_review"), ("blocked", "blocked", "needs_human"), ("ready", "idle", "ready")):
+                (root / f"{task_id}.json").write_text(json.dumps({
+                    "task_id": task_id, "state": state, "task_status": status, "heartbeat_at": old,
+                }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["sweep", "--workspace", tmp, "--now", "2025-01-01T00:20:00+00:00"]), 0)
+            for task_id in ("waiting", "blocked", "ready"):
+                self.assertEqual(json.loads((root / f"{task_id}.json").read_text())["state"], {"waiting": "waiting_user", "blocked": "blocked", "ready": "idle"}[task_id])
 
     def test_plan_work_reports_malformed_record_and_assigns_valid_plan(self):
         with tempfile.TemporaryDirectory() as tmp:

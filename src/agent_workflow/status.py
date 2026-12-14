@@ -559,8 +559,10 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                         write_assignment_record(previous_path, previous_record)
                 existing.update({
                     "agent": None, "phase": "docs", "state": "idle", "task_status": "ready",
-                    "unassigned_at": now(), "updated_at": now(),
+                    "unassigned_at": now(), "updated_at": now(), "heartbeat_at": now(),
                 })
+                existing.pop("stale_at", None)
+                existing.pop("previous_state", None)
                 write_assignment_record(task_path, existing)
             if existing and not (isinstance(existing, dict) and existing.get("plan_work") is True
                                  and not existing.get("agent") and existing.get("state") == "idle"):
@@ -1529,6 +1531,9 @@ def command_assign(args: argparse.Namespace) -> int:
         task["assigned_at"] = now()
         task["assignment_id"] = uuid.uuid4().hex
         task["updated_at"] = now()
+        task["heartbeat_at"] = task["updated_at"]
+        task.pop("stale_at", None)
+        task.pop("previous_state", None)
         ids = sorted(set(active_ids(agent_record)) | {task_id})
         agent_record.update({
             "agent": agent,
@@ -1766,7 +1771,9 @@ def sweep_stale(root: Path, stale_after_seconds: int, heartbeat_interval_seconds
     for path in sorted((root / "tasks").glob("*.json")):
         record = read_json(path)
         heartbeat = record.get("heartbeat_at")
-        if record.get("state") in {"done", "stale"} or not heartbeat:
+        # Only active work can become stale. Human/blocked/ready states must
+        # remain visible and must never be reassigned by the monitor sweep.
+        if record.get("state") != "busy" or record.get("task_status") not in {None, "in_progress"} or not heartbeat:
             continue
         if (current - parse_time(heartbeat)).total_seconds() >= stale_after_seconds:
             record["previous_state"] = record.get("state")
@@ -2311,7 +2318,8 @@ def command_status(args: argparse.Namespace) -> int:
 def command_sweep(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
-    changed = sweep_stale(root, args.stale_after_seconds, args.heartbeat_interval_seconds, parse_time(args.now) if args.now else None)
+    with assignment_lock(root):
+        changed = sweep_stale(root, args.stale_after_seconds, args.heartbeat_interval_seconds, parse_time(args.now) if args.now else None)
     print(json.dumps({"stale_tasks": changed}, ensure_ascii=False, indent=2))
     return 0
 
