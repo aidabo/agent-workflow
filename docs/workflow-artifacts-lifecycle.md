@@ -1,6 +1,6 @@
 # Workflow artifact lifecycle
 
-状態: workflow state、summary/plan/taskのdocs artifact、専用worktreeのdocs PR、cross-review、plan approve時のdocs PR merge gate、stale plan-work recoveryを提供する。review結果のorchestrator返却と実装taskの自動配送はruntime設定・PR状態に依存するため、monitorで担当と待機理由を表示する。
+状態: workflow state、summary/plan/taskのdocs artifact、専用worktreeのdocs PR、cross-review、plan approve時のdocs PR merge gate、stale plan-work recoveryを提供する。review結果は`status end`で常にorchestrator returnへ保存し、実装taskの自動配送だけがruntime設定に依存する。
 
 ## 目的
 
