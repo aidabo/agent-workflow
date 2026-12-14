@@ -1227,6 +1227,19 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(sweep_stale(root, 600, 60, current), ["task-1"])
             self.assertEqual(json.loads(path.read_text())["state"], "stale")
 
+    def test_sweep_marks_busy_in_progress_task_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state/tasks"
+            root.mkdir(parents=True)
+            path = root / "active.json"
+            path.write_text(json.dumps({
+                "task_id": "active", "state": "busy", "task_status": "in_progress",
+                "heartbeat_at": "2025-01-01T00:00:00+00:00",
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["sweep", "--workspace", tmp, "--now", "2025-01-01T00:20:00+00:00"]), 0)
+            self.assertEqual(json.loads(path.read_text())["state"], "stale")
+
     def test_sweep_validates_heartbeat_ratio_and_naive_now(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main(["sweep", "--workspace", tmp, "--heartbeat-interval-seconds", "120", "--stale-after-seconds", "600"]), 2)

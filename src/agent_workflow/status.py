@@ -465,6 +465,9 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             task["assigned_at"] = now()
             task["assignment_id"] = uuid.uuid4().hex
             task["updated_at"] = now()
+            task["heartbeat_at"] = task["updated_at"]
+            task.pop("stale_at", None)
+            task.pop("previous_state", None)
             ids = sorted(set(active_ids(record) + [task["task_id"]]))
             record.update({"agent": agent, "active_task_ids": ids, "current_task_id": task["task_id"], "heartbeat_at": now(), "updated_at": now()})
             write_assignment_record(path_for(root, "tasks", task["task_id"]), task)
@@ -1772,19 +1775,28 @@ def sweep_stale(root: Path, stale_after_seconds: int, heartbeat_interval_seconds
     current = current or datetime.now(timezone.utc)
     changed: list[str] = []
     for path in sorted((root / "tasks").glob("*.json")):
-        record = read_json(path)
-        heartbeat = record.get("heartbeat_at")
-        # Only active work can become stale. Human/blocked/ready states must
-        # remain visible and must never be reassigned by the monitor sweep.
-        if record.get("state") != "busy" or record.get("task_status") not in {None, "in_progress"} or not heartbeat:
-            continue
-        if (current - parse_time(heartbeat)).total_seconds() >= stale_after_seconds:
-            record["previous_state"] = record.get("state")
-            record["state"] = "stale"
-            record["stale_at"] = current.replace(microsecond=0).isoformat()
-            record["updated_at"] = current.replace(microsecond=0).isoformat()
-            atomic_write(path, record)
-            changed.append(record.get("task_id", path.stem))
+        lock_path = path.with_suffix(path.suffix + ".lock")
+        with open(lock_path, "a+", encoding="utf-8") as lock_stream:
+            os.chmod(lock_path, 0o600)
+            fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
+            try:
+                record = read_json(path)
+                heartbeat = record.get("heartbeat_at")
+                # Only active work can become stale. Human/blocked/ready states must
+                # remain visible and must never be reassigned by the monitor sweep.
+                if (record.get("state") != "busy"
+                        or record.get("task_status") not in {None, "in_progress"}
+                        or not heartbeat):
+                    continue
+                if (current - parse_time(heartbeat)).total_seconds() >= stale_after_seconds:
+                    record["previous_state"] = record.get("state")
+                    record["state"] = "stale"
+                    record["stale_at"] = current.replace(microsecond=0).isoformat()
+                    record["updated_at"] = current.replace(microsecond=0).isoformat()
+                    atomic_write(path, record)
+                    changed.append(record.get("task_id", path.stem))
+            finally:
+                fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
     return changed
 
 
