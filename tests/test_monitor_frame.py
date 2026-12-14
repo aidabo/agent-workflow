@@ -540,7 +540,7 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertIn("PR #5", "\n".join(lines))
             self.assertNotIn("done-0", "\n".join(lines))
 
-    def test_frame_keeps_all_fetched_cross_review_rows_before_task_details(self):
+    def test_medium_pane_keeps_plan_command_and_returns_unused_review_space(self):
         review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(10))])
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -555,7 +555,7 @@ class MonitorFrameTests(unittest.TestCase):
                 rendered = STATUS.ANSI.sub("", STATUS.frame(review))
         self.assertIn("コマンド:", rendered)
         self.assertIn("PR #4", rendered)
-        self.assertNotIn("PR #9", rendered)
+        self.assertIn("PR #9", rendered)
 
     def test_few_reviews_release_unused_rows_to_tasks(self):
         records = [
