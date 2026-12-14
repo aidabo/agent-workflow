@@ -477,6 +477,7 @@ SECTION_RULE_ROWS = 1
 # adds its own section header separately, so two rows would hide every PR.
 MIN_REVIEW_ROWS = 3
 MAX_REVIEW_ROWS = 10
+MEDIUM_PANE_ROWS = 40
 LAST_TASK_OFFSET = 0
 PLAN_WORK_NOTICE = ""
 
@@ -516,9 +517,10 @@ def review_lines_free() -> int:
     return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
 
-def preferred_review_rows(terminal_rows: int) -> int:
-    """Give open PRs and a few recent merged PRs space before task detail."""
-    return min(MAX_REVIEW_ROWS, max(MIN_REVIEW_ROWS, terminal_rows // 4))
+def preferred_review_rows(review_count: int, terminal_rows: int) -> int:
+    """Reserve reviews first without removing plan actions from medium panes."""
+    ceiling = terminal_rows // 4 if terminal_rows < MEDIUM_PANE_ROWS else MAX_REVIEW_ROWS
+    return min(review_count, max(MIN_REVIEW_ROWS, ceiling))
 
 
 def visual_rows(lines: list[str], width: int) -> int:
@@ -586,7 +588,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     show_workflow_flow = terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
     show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
-    review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
+    # Cross-review is the primary operator surface: reserve every fetched row
+    # (up to the board maximum) before allocating optional task detail rows.
+    review_target = preferred_review_rows(len(review_lines), terminal_rows)
     # On tiny panes keep the plan action and PR row before task detail.
     task_capacity = task_display_count(records, task_view_all, task_view_all)
     # Wide panes render task details in the plan artifact table; narrow panes
@@ -659,6 +663,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     if review_budget < MIN_REVIEW_ROWS and tasks:
         tasks = tasks[:max(0, len(tasks) - (MIN_REVIEW_ROWS - review_budget))]
         review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
+    # review_target reserves space while sizing the plan/task sections; return
+    # unused rows to review when the rest of the board does not need them.
     review_budget = max(MIN_REVIEW_ROWS, review_budget)
     review_lines = review_lines[:review_budget]
     raw_plan_details = [

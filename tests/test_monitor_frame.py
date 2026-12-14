@@ -32,6 +32,11 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_review_row_allocation_has_medium_pane_boundary(self):
+        self.assertEqual(STATUS.preferred_review_rows(10, 30), 7)
+        self.assertEqual(STATUS.preferred_review_rows(10, 39), 9)
+        self.assertEqual(STATUS.preferred_review_rows(10, 40), 10)
+
     def test_workflow_flow_colors_completed_current_and_next_arrow(self):
         from agent_workflow.monitor_data import workflow_flow_line
         line = workflow_flow_line(
@@ -81,8 +86,8 @@ class MonitorFrameTests(unittest.TestCase):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews()))
         self.assertIn("PR・コードレビュー", rendered)
         self.assertIn("計画・設計 | plan / review / 次", rendered)
-        self.assertIn("対象要件", rendered)
         self.assertNotIn("TASK | task / agent / state / 次", rendered)
+        self.assertIn("対象要件", rendered)
         self.assertNotIn("実装・割り当て", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
 
@@ -128,7 +133,7 @@ class MonitorFrameTests(unittest.TestCase):
             }))
             with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
                  patch.object(STATUS, "agent_lines", return_value=[]), \
-                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 32))), \
                  patch.object(STATUS.sys, "stdout", _TTY()):
                 rendered = STATUS.frame(_EmptyReviews())
         self.assertIn(f"{STATUS.BOLD}{STATUS.YELLOW}  PLAN ", rendered)
@@ -534,6 +539,23 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertLessEqual(len(lines), 34)
             self.assertIn("PR #5", "\n".join(lines))
             self.assertNotIn("done-0", "\n".join(lines))
+
+    def test_medium_pane_keeps_plan_command_and_returns_unused_review_space(self):
+        review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(10))])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "draft", "task_ids": ["task"], "ai_review": {"status": "approved", "critic_findings": [], "verifier_findings": []}}))
+            (root / "tasks/task.json").write_text(json.dumps({"task_id": "task", "plan_id": "plan", "pipeline_managed": True, "state": "idle", "task_status": "ready", "agent": None}))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 30))), \
+                 patch.object(STATUS.sys, "stdout", _TTY()):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(review))
+        self.assertIn("コマンド:", rendered)
+        self.assertIn("PR #4", rendered)
+        self.assertIn("PR #9", rendered)
 
     def test_few_reviews_release_unused_rows_to_tasks(self):
         records = [
