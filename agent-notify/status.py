@@ -516,9 +516,10 @@ def review_lines_free() -> int:
     return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
 
-def preferred_review_rows(review_count: int) -> int:
-    """Reserve every fetched review row, up to the board maximum, before task detail."""
-    return min(MAX_REVIEW_ROWS, max(MIN_REVIEW_ROWS, review_count))
+def preferred_review_rows(review_count: int, terminal_rows: int) -> int:
+    """Reserve reviews first without removing plan actions from medium panes."""
+    ceiling = terminal_rows // 4 if terminal_rows < 40 else MAX_REVIEW_ROWS
+    return min(review_count, max(MIN_REVIEW_ROWS, ceiling))
 
 
 def visual_rows(lines: list[str], width: int) -> int:
@@ -588,7 +589,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     notice = PLAN_WORK_NOTICE
     # Cross-review is the primary operator surface: reserve every fetched row
     # (up to the board maximum) before allocating optional task detail rows.
-    review_target = preferred_review_rows(len(review_lines))
+    review_target = preferred_review_rows(len(review_lines), terminal_rows)
     # On tiny panes keep the plan action and PR row before task detail.
     task_capacity = task_display_count(records, task_view_all, task_view_all)
     # Wide panes render task details in the plan artifact table; narrow panes
