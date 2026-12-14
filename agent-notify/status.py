@@ -589,11 +589,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
     # On tiny panes keep the plan action and PR row before task detail.
     task_capacity = task_display_count(records, task_view_all, task_view_all)
-    # Under 24 rows, reserve no task detail: current workflow and PR/plan action
-    # are more useful than a partial task list.
-    task_target = 0 if terminal_rows < 24 else min(7, max(2, terminal_rows // 5))
-    if terminal_rows >= 20:
-        task_target = min(task_target, task_capacity + bool(task_capacity))
+    # Task details are rendered in the plan artifact table; do not reserve a
+    # duplicate lower task section.
+    task_target = 0
     section_rule_budget = SECTION_RULE_ROWS + int(show_section_rules) + 2
     orchestrator_minimum = 4 if terminal_rows < 20 else 2
     compact_safety = int(terminal_rows <= 24)
@@ -644,8 +642,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     task_rows = max(0, min(8, task_budget - int(task_capacity > task_budget) - int(terminal_rows <= 24)))
     task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
     LAST_TASK_OFFSET = task_offset
-    tasks = format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
-    tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
+    tasks = []
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
     # The PR list is the monitor's primary status surface.  On a short pane,
     # drop task detail rows before allowing the cross-review list to vanish.
@@ -687,7 +684,6 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
-        f"{BOLD}{CYAN}TASK | task / agent / state / 次{RESET}",
         orchestrator[1],
         *implementation_details,
         *tasks,

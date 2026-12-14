@@ -402,7 +402,10 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     lines = [header]
     for task in tasks[:max_tasks]:
         task_name = task.get("summary") or task.get("task_id") or "未作成"
-        lines.append(f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell(task_name, 40)}")
+        task_state = task.get("task_status") or task.get("state") or ""
+        task_agent = task.get("agent") or "未割当"
+        task_detail = f"{task_name} [{task_state}] {task_agent}".strip()
+        lines.append(f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell(task_detail, 40)}")
     return lines
 
 

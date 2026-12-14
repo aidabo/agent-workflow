@@ -84,7 +84,7 @@ plan IDの直後に置き、担当が人かagentかを明記する。agentがtas
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。
 taskのstate、`test=`、`review=`は既存ANSI色で強調するが、色なしでも文字列だけで状態を判断できる。
 boardは上から時刻ヘッダー、`provider` pane状態、`PR・コードレビュー`、`計画・設計 | plan / review / 次`の順に表示する。
-要件・plan・taskのartifact表と`TASK | task / agent / state / 次`のtask詳細を同じ計画セクション内へまとめ、独立した`実装・割り当て`セクションは表示しない。
+要件・plan・taskのartifact表にtask名・state・agentをまとめ、独立した`TASK`/`実装・割り当て`セクションは表示しない。taskの次の操作はFLOWとartifact表のtask欄で確認する。
 完了task・待機pane・成功済みtest/reviewは緑色を使わず、通常の薄い表示にして、確認待ち・失敗・警告を優先する。
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
@@ -97,7 +97,7 @@ boardでは画面高の約4分の1（最大10行）と実際に取得したrevie
 `tmux kill-session -t agent-workflow-monitor` を使う。
 
 pane状態行には、agent paneの`作業中`、`確認待ち`、`入力途中`、`待機`などの状態を表示する。
-taskのstateとは別に扱い、確認待ちのpaneを見落とさない。taskがある場合は計画セクション内の`TASK`欄で
+taskのstateとは別に扱い、確認待ちのpaneを見落とさない。taskがある場合は計画セクション内のartifact表で
 agent、task、state、内容、次の操作を確認できる。provider行はboardヘッダー直下に1行で表示する。
 
 タスク欄の`現在の作業task未登録`は、paneの作業内容を推測していない状態を示す。
@@ -116,10 +116,10 @@ monitorはlocal workflow stateから次を計画セクション内に表示す�
 - 未割当taskのsummaryと待機理由
 - draft planのplan_id、ai_review状態、task数
 
-`TASK`欄の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードと
+artifact表の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードと
 pipeline管理外のlegacy taskも同じtask行で表示する。
 
-未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。内容と待機理由は端末幅に合わせて短縮する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中・完了taskは計画セクション内の`TASK`欄に表示し、同じpipeline taskを重複表示しない。
+未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。内容と待機理由は端末幅に合わせて短縮する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中・完了taskはartifact表に表示し、同じpipeline taskを重複表示しない。
 
 | 表示 | 対応 |
 |---|---|
