@@ -82,6 +82,7 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("PR・コードレビュー", rendered)
         self.assertIn("計画・設計 | plan / review / 次", rendered)
         self.assertNotIn("TASK | task / agent / state / 次", rendered)
+        self.assertIn("対象要件", rendered)
         self.assertNotIn("実装・割り当て", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
 
@@ -127,7 +128,7 @@ class MonitorFrameTests(unittest.TestCase):
             }))
             with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
                  patch.object(STATUS, "agent_lines", return_value=[]), \
-                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 32))), \
                  patch.object(STATUS.sys, "stdout", _TTY()):
                 rendered = STATUS.frame(_EmptyReviews())
         self.assertIn(f"{STATUS.BOLD}{STATUS.YELLOW}  PLAN ", rendered)
@@ -533,17 +534,16 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertLessEqual(len(lines), 34)
             self.assertIn("PR #5", "\n".join(lines))
             self.assertNotIn("done-0", "\n".join(lines))
-            self.assertNotIn("done-0", "\n".join(lines))
 
     def test_frame_keeps_all_fetched_cross_review_rows_before_task_details(self):
-        review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(7))])
+        review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(10))])
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "state_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \
-             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 32))), \
              patch.object(STATUS.sys, "stdout", _TTY()):
             rendered = STATUS.ANSI.sub("", STATUS.frame(review))
-        for index in range(7):
+        for index in range(10):
             self.assertIn(f"PR #{index}", rendered)
 
     def test_few_reviews_release_unused_rows_to_tasks(self):
