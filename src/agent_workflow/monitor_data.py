@@ -413,6 +413,9 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
         row_requirement = requirement_name if task_plan_id == plan_id else ""
         row_plan = plan_name if task_plan_id == plan_id else (task_plan_id or "")
         lines.append(f"  対象     {table_cell(row_requirement, 28)}│ {table_cell(row_plan, 28)}│ {table_cell(task_detail, 40)}")
+    remaining = max(0, len(tasks) - task_offset - max_tasks)
+    if remaining > 0:
+        lines.append(f"  対象     {table_cell('', 28)}│ {table_cell('', 28)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', 40)}")
     return lines
 
 
