@@ -385,7 +385,14 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
     me = current_session()
     children = process_children()
     current_tasks = agent_current_tasks(records=records)
-    review_text = "\n".join(ANSI.sub("", line) for line in (review_lines or []))
+    active_reviewers: set[str] = set()
+    for raw_line in review_lines or []:
+        line = ANSI.sub("", raw_line)
+        if "IN REVIEW" not in line:
+            continue
+        for marker in ("remaining:", "reviewers queued:"):
+            if marker in line:
+                active_reviewers.update(re.findall(r"\b(?:claude|codex|deepseek)\b", line.split(marker, 1)[1].casefold()))
     task_by_agent = {
         agent: ["task未割当" if is_assignment_pending(task) else (task_summary(task, 42) or short_text(task.get("next_action") or task.get("task_id"), 42))]
         for agent, task in current_tasks.items()
@@ -405,7 +412,8 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
             pane_rows.append((session, index, pane_id, title, agent))
     for session, index, pane_id, title, agent in pane_rows:
         label, color = STATES[classify(pane_id, title)]
-        if "IN REVIEW" in review_text and agent in review_text.casefold():
+        pane_state = classify(pane_id, title)
+        if agent in active_reviewers and pane_state != "attention":
             label, color = "レビュー中", CYAN + BOLD
         contexts = task_by_agent.get(agent, [])
         if pane_count[agent] == 1 and len(contexts) == 1:
