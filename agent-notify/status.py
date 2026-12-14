@@ -472,7 +472,7 @@ AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
 FRAME_FIXED_ROWS = 6
-SECTION_RULE_ROWS = 2
+SECTION_RULE_ROWS = 1
 # cross-review output needs summary + Open + at least one PR row.  The board
 # adds its own section header separately, so two rows would hide every PR.
 MIN_REVIEW_ROWS = 3
@@ -687,8 +687,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
-        *([section_rule(terminal_columns)] if show_section_rules else []),
-        f"{BOLD}{CYAN}実装・割り当て | task / agent / state / 次{RESET}",
+        f"{BOLD}{CYAN}TASK | task / agent / state / 次{RESET}",
         orchestrator[1],
         *implementation_details,
         *tasks,
