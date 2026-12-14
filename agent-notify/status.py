@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display
+from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -546,7 +546,7 @@ def color_workflow_flow(line: str) -> str:
         marker = " | FLOW "
     else:
         return line
-    stages = flow.split(" → ")
+    stages = flow.split(WORKFLOW_SEPARATOR)
     completed = [
         any(token in stage for token in ("[confirmed]", "[clarified]", "[approved]", "[done]"))
         or (stage.startswith("provider[") and "/done]" in stage)
@@ -562,7 +562,7 @@ def color_workflow_flow(line: str) -> str:
         else:
             colored.append(f"{DIM}{stage}{RESET}")
         if index < len(stages) - 1:
-            arrow = " → "
+            arrow = WORKFLOW_SEPARATOR
             if index == current:
                 arrow = f"{BLINK}{YELLOW}{arrow}{RESET}"
             colored.append(arrow)
@@ -583,7 +583,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = reviews.render()
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
     plan_records = state_records("plans")
-    show_workflow_flow = terminal_rows >= 28 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
+    show_workflow_flow = terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
     show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
     review_target = min(preferred_review_rows(terminal_rows), max(MIN_REVIEW_ROWS, len(review_lines)))
@@ -607,7 +607,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
-    available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - int(show_workflow_flow) - header_count)
+    flow_rows = (1 + len(workflow_artifact_lines(state_records("requirements"), plan_records, records, max_tasks=2))) if show_workflow_flow else 0
+    available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - flow_rows - header_count)
     # Compact panes keep plan actions ahead of unassigned detail rows.
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count and terminal_rows >= 24 else 0))
     if terminal_rows < 24 and any(plan_action_command(action) for action in visible_plan_actions):
@@ -655,7 +656,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  FLOW ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  FLOW ", "  対象", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     plan_details = [color_workflow_header(line) for line in raw_plan_details]
     implementation_details = [

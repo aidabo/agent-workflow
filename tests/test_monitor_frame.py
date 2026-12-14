@@ -33,14 +33,24 @@ class _EmptyReviews:
 
 class MonitorFrameTests(unittest.TestCase):
     def test_workflow_flow_colors_completed_current_and_next_arrow(self):
-        line = "  現在: plan review | FLOW interview(要件)[confirmed] → plan(計画)[draft/pending] → task[ready] → provider[未割当]"
+        from agent_workflow.monitor_data import workflow_flow_line
+        line = workflow_flow_line(
+            [{"requirement_id": "req", "confirmation_status": "confirmed"}],
+            [{"plan_id": "plan", "requirement_id": "req", "status": "draft", "ai_review": {"status": "pending"}}],
+            [{"plan_id": "plan", "task_status": "ready", "agent": None}],
+        )
         colored = STATUS.color_workflow_flow(line)
         self.assertIn(STATUS.GREEN, colored)
         self.assertIn(STATUS.YELLOW + STATUS.BOLD, colored)
         self.assertIn(STATUS.BLINK + STATUS.YELLOW, colored)
 
     def test_workflow_flow_marks_completed_provider_stage_green(self):
-        line = "  FLOW interview(要件)[confirmed] → plan(計画)[approved] → task[done] → provider[codex/done]"
+        from agent_workflow.monitor_data import workflow_flow_line
+        line = workflow_flow_line(
+            [{"requirement_id": "req", "confirmation_status": "confirmed"}],
+            [{"plan_id": "plan", "requirement_id": "req", "status": "approved"}],
+            [{"plan_id": "plan", "task_status": "done", "state": "done", "agent": "codex"}],
+        )
         colored = STATUS.color_workflow_flow(line)
         self.assertNotIn(STATUS.YELLOW + STATUS.BOLD + "provider[codex/done]", colored)
         self.assertIn(STATUS.GREEN + "provider[codex/done]", colored)

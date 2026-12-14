@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_flow_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -24,6 +24,19 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("task[ready]", line)
         self.assertIn("provider[未割当]", line)
 
+    def test_workflow_artifact_lines_repeat_requirement_and_plan_for_each_task(self):
+        lines = workflow_artifact_lines(
+            [{"requirement_id": "req", "desired_outcome": "SNS relay"}],
+            [{"plan_id": "plan", "requirement_id": "req", "title": "Relay plan", "status": "draft"}],
+            [{"plan_id": "plan", "task_id": "task-1", "summary": "Runner", "updated_at": "2026-02-02"},
+             {"plan_id": "plan", "task_id": "task-2", "summary": "Consumer", "updated_at": "2026-02-01"}],
+            max_tasks=2,
+        )
+        self.assertEqual(len(lines), 3)
+        self.assertIn("plan", lines[0])
+        self.assertIn("Runner", lines[1])
+        self.assertIn("Consumer", lines[2])
+
     def test_workflow_flow_line_does_not_mix_unrelated_requirement_or_task(self):
         line = workflow_flow_line(
             [{"requirement_id": "req-a", "status": "clarified", "confirmation_status": "confirmed", "updated_at": "2026-02-02"},
@@ -32,7 +45,7 @@ class MonitorDataTests(unittest.TestCase):
             [{"task_id": "unrelated", "task_status": "in_progress", "agent": "claude"}],
         )
         self.assertIn("interview(要件)[confirmed]", line)
-        self.assertIn("task[未作成]", line)
+        self.assertIn("task[]", line)
         self.assertIn("provider[未割当]", line)
 
     def test_workflow_flow_line_ignores_done_task_when_active_task_exists(self):

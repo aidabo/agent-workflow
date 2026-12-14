@@ -8,6 +8,9 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
+
+WORKFLOW_SEPARATOR = " ━━━▶ "
+
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 TASK_COLUMN_GAP = "  "
@@ -367,14 +370,40 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
     plan_status = short_text(plan.get("status") or "未作成", 24)
     if review.get("status") and review.get("status") != "approved":
         plan_status = f"{plan_status}/{short_text(review['status'], 20)}"
-    task_status = short_text(task.get("task_status") or ("未作成" if not task else task.get("state") or "unknown"), 24)
+    task_status = short_text(task.get("task_status") or ("" if not task else task.get("state") or "unknown"), 24)
     provider = short_text(task.get("agent") or "未割当", 20)
     if task.get("agent") and task.get("state"):
         provider = f"{provider}/{short_text(task['state'], 16)}"
     return (
-        f"  FLOW interview(要件)[{confirmation}] → plan(計画)[{plan_status}] "
-        f"→ task[{task_status}] → provider[{provider}]"
+        f"  FLOW interview(要件)[{confirmation}]{WORKFLOW_SEPARATOR}plan(計画)[{plan_status}] "
+        f"{WORKFLOW_SEPARATOR.strip()} task[{task_status}] {WORKFLOW_SEPARATOR.strip()} provider[{provider}]"
     )
+
+
+def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4) -> list[str]:
+    """Show the concrete requirement, plan, and task artifacts for the active plan."""
+    plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
+    if not plan:
+        return []
+    plan_id = plan.get("plan_id")
+    if not plan_id:
+        return []
+    requirement_id = plan.get("requirement_id")
+    requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None) if requirement_id else None
+    requirement_name = (requirement or {}).get("desired_outcome") or (requirement or {}).get("title") or requirement_id or "未作成"
+    plan_name = plan.get("title") or plan_id or "未作成"
+    tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
+    active_tasks = [item for item in tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    (active_tasks or tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    tasks = active_tasks or tasks
+    header = f"  対象要件 {table_cell('要件名', 28)}│ {table_cell('plan', 28)}│ {table_cell('task', 40)}"
+    if not tasks:
+        return [header, f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell('', 40)}"]
+    lines = [header]
+    for task in tasks[:max_tasks]:
+        task_name = task.get("summary") or task.get("task_id") or "未作成"
+        lines.append(f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell(task_name, 40)}")
+    return lines
 
 
 def current_workflow_line(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None) -> str:
@@ -404,6 +433,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     ]
     if include_flow:
         lines.append(workflow_flow_line(requirements, plan_records, records))
+        lines.extend(workflow_artifact_lines(requirements, plan_records, records, max_tasks=2))
     lines = [truncate_display(line, width) for line in lines]
     # On short terminals the frame may have no row for unassigned details.
     # Keep the first task discoverable instead of showing only an aggregate
