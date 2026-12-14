@@ -247,8 +247,8 @@ bin/agent-workflow status plan-approve --workspace "$PWD" --plan-id plan-001
 このfixtureはprovider非依存のdraft生成で、LLM呼び出し・自動assign・pane入力は行いません。`planner.json`はworkspace相対で、空でない`tasks`配列（`task_id`/`summary`/`goal`）が必要です。
 
 pipeline管理taskの`assign`は承認済みplanの未着手taskだけを割り当てます。legacy taskは既存互換のため
-plan承認なしでもassignできます。作業開始前の取り消しは`unassign --task-id task-001`、done/stale taskの
-再割り当ては拒否されます。
+plan承認なしでもassignできます。作業開始前の取り消しは`unassign --task-id task-001`、手動でのdone/stale task再割り当ては拒否されます。
+ただしmonitorはheartbeatが止まったbusy/in_progressのplan-workだけを、同じtask identityで自動回復します。
 
 手動で1件のレビューを開始する場合：
 

@@ -547,11 +547,16 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                     and existing.get("state") == "stale"):
                 previous_agent = existing.get("agent")
                 if isinstance(previous_agent, str) and previous_agent:
-                    previous_path = path_for(root, "agents", previous_agent)
+                    previous_record = None
                     try:
+                        previous_path = path_for(root, "agents", previous_agent)
                         previous_record = read_json(previous_path)
                     except (OSError, ValueError, TypeError, json.JSONDecodeError):
-                        previous_record = {}
+                        waiting.append({"plan_id": plan_id, "reason": f"malformed_agent:{previous_agent}"})
+                    else:
+                        if not isinstance(previous_record, dict):
+                            waiting.append({"plan_id": plan_id, "reason": f"malformed_agent:{previous_agent}"})
+                            previous_record = None
                     if isinstance(previous_record, dict):
                         previous_record["active_task_ids"] = [
                             value for value in active_ids(previous_record) if value != task_id

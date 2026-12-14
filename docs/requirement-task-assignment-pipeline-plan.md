@@ -155,7 +155,7 @@ task done:     phase=done / task_status=done / state=done
 - `ready`: Phase 1のtask-createで作成された、agent未割り当ての実行準備済みtask。Phase 2以降でplan承認後にassignする
 - `assigned`: agentとcurrent_task_idが確定した着手待ち。phase=assigned / task_status=in_progress / state=busy
 - `in_progress`: begin後にphase=codingへ進み、agentが実作業中
-- `stale`: heartbeat期限超過。自動再割り当てしない
+- `stale`: heartbeat期限超過。手動assignでは再割り当てしないが、`state=busy`かつ`task_status=in_progress`のplan-workだけはmonitorが同じtask identityで自動回復する
 - `needs_human`: 要件・権限・レビュー上限など人の判断が必要
 
 ## 6. CLI案
@@ -231,7 +231,7 @@ agent-status task-show --task task-001
 - 同じagentが複数taskを持つ場合もcurrent taskが一意に表示される
 - task JSONまたはagent indexの片方が壊れてもmonitorが停止しない
 - monitorで各agentのsummary / next_action / phase / stateが表示される
-- stale/done taskの誤再割り当てを拒否する
+- 手動assignではstale/done taskの誤再割り当てを拒否する。monitorの自動回復はbusy/in_progressのplan-workだけを対象にする
 - 既存のcross-reviewとcheckpoint/resumeのテストが成功する
 
 ## 10. 実装branch方針
