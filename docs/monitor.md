@@ -98,7 +98,7 @@ boardでは画面高の約4分の1（最大10行）と実際に取得したrevie
 
 pane状態行には、agent paneの`作業中`、`確認待ち`、`入力途中`、`待機`などの状態を表示する。
 taskのstateとは別に扱い、確認待ちのpaneを見落とさない。taskがある場合は計画セクション内のartifact表で
-agent、task、state、内容、次の操作を確認できる。provider行はboardヘッダー直下に1行で表示する。
+task summary、state、agentを確認できる。次の操作と未割当理由は狭いpaneのTASK fallback行またはplan guidance行で確認できる。provider行はboardヘッダー直下に1行で表示する。
 
 タスク欄の`現在の作業task未登録`は、paneの作業内容を推測していない状態を示す。
 手動作業の内容を表示するには、task stateを登録し、agent indexの`current_task_id`を更新する。
@@ -117,7 +117,7 @@ monitorはlocal workflow stateから次を計画セクション内に表示す�
 - draft planのplan_id、ai_review状態、task数
 
 artifact表の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードと
-pipeline管理外のlegacy taskも同じtask行で表示する。
+pipeline管理外のlegacy taskも広いpaneのartifact表または狭いpaneのTASK fallback行で表示する。
 
 未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。内容と待機理由は端末幅に合わせて短縮する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中・完了taskはartifact表に表示し、同じpipeline taskを重複表示しない。
 

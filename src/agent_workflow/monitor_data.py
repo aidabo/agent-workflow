@@ -380,6 +380,17 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
     )
 
 
+def workflow_artifact_tasks(plan_id: str, records: list[dict]) -> list[dict]:
+    """Return the scrollable artifact task order used by both monitor and pager."""
+    current_tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
+    other_tasks = [item for item in records if item.get("plan_id") != plan_id and item.get("plan_work") is not True]
+    active_tasks = [item for item in current_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    active_other = [item for item in other_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    (active_tasks or current_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    active_other.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    return (active_tasks or current_tasks) + active_other
+
+
 def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4, task_offset: int = 0) -> list[str]:
     """Show the concrete requirement, plan, and task artifacts for the active plan."""
     plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
@@ -392,14 +403,7 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None) if requirement_id else None
     requirement_name = (requirement or {}).get("desired_outcome") or (requirement or {}).get("title") or requirement_id or "未作成"
     plan_name = plan.get("title") or plan_id or "未作成"
-    current_tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
-    other_tasks = [item for item in records if item.get("plan_id") != plan_id and item.get("plan_work") is not True]
-    tasks = current_tasks + other_tasks
-    active_tasks = [item for item in current_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
-    active_other = [item for item in other_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
-    (active_tasks or current_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    active_other.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    tasks = (active_tasks or current_tasks) + active_other
+    tasks = workflow_artifact_tasks(plan_id, records)
     header = f"  対象要件 {table_cell('要件名', 28)}│ {table_cell('plan', 28)}│ {table_cell('task', 40)}"
     if not tasks:
         return [header, f"  対象     {table_cell(requirement_name, 28)}│ {table_cell(plan_name, 28)}│ {table_cell('', 40)}"]
