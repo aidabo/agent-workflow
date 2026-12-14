@@ -219,6 +219,28 @@ class StatusTests(unittest.TestCase):
             for task_id in ("waiting", "blocked", "ready"):
                 self.assertEqual(json.loads((root / f"{task_id}.json").read_text())["state"], {"waiting": "waiting_user", "blocked": "blocked", "ready": "idle"}[task_id])
 
+    def test_plan_work_recovery_survives_corrupt_previous_agent_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "tasks").mkdir()
+            (root / "agents").mkdir()
+            (root / "requirements/req.json").write_text(json.dumps({"requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed"}))
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": [], "ai_review": {"status": "changes_requested"}}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "codex"]), 0)
+            task_path = next((root / "tasks").glob("plan-work-*.json"))
+            task = json.loads(task_path.read_text())
+            task.update({"agent": "codex", "phase": "coding", "state": "stale", "task_status": "in_progress"})
+            task_path.write_text(json.dumps(task))
+            (root / "agents/codex.json").write_text("{")
+            (root / "agents/deepseek.json").write_text(json.dumps({"agent": "deepseek", "active_task_ids": []}))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "deepseek"]), 0)
+            self.assertEqual(json.loads(task_path.read_text())["agent"], "deepseek")
+
     def test_plan_work_reports_malformed_record_and_assigns_valid_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"

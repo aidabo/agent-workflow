@@ -182,7 +182,7 @@ agent-status task-show --task task-001
 - taskのagent割り当ては人の明示操作を初期既定にする
 - 同じtaskを複数agentへ割り当てない。複数agentのparallel taskは初期範囲外とする
 - 完了済みtaskは再割り当てしない。再開は新しいtaskまたはresume契約を使う
-- stale taskを自動で別agentへ移さない
+- staleなbusy plan-work taskは、heartbeat停止を確認した後に旧agent claimを解放し、空きagentへ同じtask identityで自動再割当する。waiting_user／blocked／ready taskは自動sweep・再割当の対象外とし、人の判断を要求する。
 - `plan-create --force` はdraft planだけを置換し、既存の`task_ids`を保持する
 - `task-create --force` はidle・未割り当て・pipeline管理下のready taskだけを置換する。稼働中taskはheartbeatだけでも保護する
 - taskを別planへ移す場合は、移動元と移動先の両方がdraftでなければならない

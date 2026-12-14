@@ -545,7 +545,10 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                 previous_agent = existing.get("agent")
                 if isinstance(previous_agent, str) and previous_agent:
                     previous_path = path_for(root, "agents", previous_agent)
-                    previous_record = read_json(previous_path)
+                    try:
+                        previous_record = read_json(previous_path)
+                    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                        previous_record = {}
                     if isinstance(previous_record, dict):
                         previous_record["active_task_ids"] = [
                             value for value in active_ids(previous_record) if value != task_id
