@@ -36,7 +36,7 @@ flowchart TD
 
 ## 主taskとレビューの分離
 
-レビュー通知や別agentの調査は、現在の主taskを置き換えない。リーダーは先に主taskの`task_id`、branch、next action、phaseをcheckpointから再確認し、レビューは副作業として別subagentまたはreview専用worktreeへ委任する。レビュー開始・完了を理由に、主taskの`current_task_id`、phase、state、担当paneを変更してはいけない。
+レビュー通知や別agentの調査は、現在の主taskを置き換えない。リーダーは先に主taskの`task_id`、branch、next action、phaseをcheckpointから再確認し、レビューは副作業として別subagentまたはreview専用worktreeへ委任する。レビュー開始・完了を理由に、主taskの`current_task_id`、phase、state、担当paneを変更してはいけない。plan-workのreview完了は`returns/orchestrator/review-*.json`へ返却され、orchestratorの`@orch status`に`review_returns`として表示する。worker/reviewer paneから人間へ直接質問しない。
 
 レビュー対応の順序は次のとおりとする。
 

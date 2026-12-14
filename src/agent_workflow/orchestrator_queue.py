@@ -185,13 +185,13 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             counts[state] = counts.get(state, 0) + 1
         plans = state_records("plans", root)
         returns = []
-        directory = root / "notifications" / "orchestrator"
-        for path in sorted(directory.glob("review-*.json")) if directory.is_dir() else []:
+        directory = root / "returns" / "orchestrator"
+        for path in sorted(directory.glob("review-*.json"), key=lambda item: item.stat().st_mtime, reverse=True)[:20] if directory.is_dir() else []:
             try:
                 event = read_json(path)
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 continue
-            if isinstance(event, dict) and event.get("event") == "review_result":
+            if isinstance(event, dict) and event.get("event") == "review_result" and not event.get("consumed_at"):
                 returns.append(event)
         return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts,
                 "workflow_warning": workflow_warning_line(plans), "review_returns": returns}
