@@ -82,6 +82,7 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("PR・コードレビュー", rendered)
         self.assertIn("計画・設計 | plan / review / 次", rendered)
         self.assertIn("TASK | task / agent / state / 次", rendered)
+        self.assertEqual(rendered.count("TASK | task / agent / state / 次"), 1)
         self.assertNotIn("実装・割り当て", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
 

@@ -108,7 +108,7 @@ agent、task、state、内容、次の操作を確認できる。provider行はb
 
 ## orchestrator状態表示
 
-monitorはlocal workflow stateから次を別セクションで表示する。
+monitorはlocal workflow stateから次を計画セクション内に表示する。
 
 - requirementの`needs_clarification` / `clarified`件数
 - planの`draft` / `approved`等の件数
