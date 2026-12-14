@@ -363,6 +363,15 @@ class MonitorFrameTests(unittest.TestCase):
             lines = STATUS.agent_lines(records=[])
         self.assertIn("deepseek", lines[0])
 
+    def test_agent_lines_shows_background_cross_review_activity(self):
+        panes = "ThinkAI-Agents\t1.1\t%1\t123\tpane1 [provider=deepseek]"
+        with patch.object(STATUS, "current_session", return_value="monitor"), \
+             patch.object(STATUS, "process_children", return_value={123: ["claude"]}), \
+             patch.object(STATUS, "run", return_value=panes):
+            lines = STATUS.agent_lines(records=[], review_lines=["  ● IN REVIEW agent-workflow #1 deepseek thinking"])
+        self.assertIn("deepseek", lines[0])
+        self.assertIn("レビュー中", lines[0])
+
     def test_delivery_pastes_then_acks_exact_assignment(self):
         event = {
             "task_id": "task-1", "assignment_id": "abc123", "created_at": "2026-01-01",
