@@ -440,18 +440,29 @@ def current_workflow_line(plan_records: list[dict], records: list[dict], require
 
 def workflow_warning_line(plan_records: list[dict]) -> str | None:
     """Explain why the active draft workflow cannot advance automatically."""
-    plan = max((item for item in plan_records if item.get("status") == "draft"), key=lambda item: str(item.get("updated_at") or ""), default={})
-    if not plan:
-        return None
-    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
-    fanout = review.get("fanout") if isinstance(review.get("fanout"), dict) else {}
-    findings = [*review.get("critic_findings", []), *review.get("verifier_findings", [])]
-    if review.get("status") not in {"needs_human", "changes_requested"} and fanout.get("status") != "needs_human" and not findings:
-        return None
-    joined = " ".join(str(item) for item in findings)
-    missing = [name for name in ("verification-matrix.md", "provider-feasibility.md", "security-decision.md") if name in joined]
-    detail = f"不足={','.join(missing)}" if missing else "review指摘・evidenceを確認"
-    return f"  ⚠ WARNING 人の判断が必要 | plan={short_text(plan.get('plan_id'), 30)} | {detail} | 次=指摘を確認してplan-workを再開"
+    evidence_names = ("verification-matrix.md", "provider-feasibility.md", "security-decision.md")
+    plans = sorted((item for item in plan_records if item.get("status") == "draft"), key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    for plan in plans:
+        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        fanout = review.get("fanout") if isinstance(review.get("fanout"), dict) else {}
+        findings: list[str] = []
+        malformed_findings = False
+        for key in ("critic_findings", "verifier_findings"):
+            value = review.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, list):
+                malformed_findings = True
+                continue
+            findings.extend(item for item in value if isinstance(item, str))
+            malformed_findings = malformed_findings or any(not isinstance(item, str) for item in value)
+        if review.get("status") not in {"needs_human", "changes_requested"} and fanout.get("status") != "needs_human" and not findings and not malformed_findings:
+            continue
+        joined = " ".join(findings)
+        missing = [name for name in evidence_names if name in joined]
+        detail = f"不足={','.join(missing)}" if missing else "review指摘・evidenceを確認"
+        return f"  ⚠ WARNING 人の判断が必要 | plan={short_text(plan.get('plan_id'), 30)} | {detail} | 次=指摘を確認してplan-workを再開"
+    return None
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
