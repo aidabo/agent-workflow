@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.orchestrator_queue import enqueue, process_once, resolve_auto_assign_agents
+from agent_workflow.orchestrator_queue import enqueue, execute, process_once, resolve_auto_assign_agents
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 
@@ -96,6 +96,25 @@ agents:
             result = process_once(root)[0]
             self.assertEqual(result["result"]["task"]["task_id"], "task-1")
             self.assertEqual(json.loads((root / "tasks/task-1.json").read_text())["state"], "busy")
+
+    def test_status_includes_workflow_warning_for_human_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1",
+                "status": "draft",
+                "updated_at": "2026-12-14T10:00:00Z",
+                "ai_review": {
+                    "status": "pending",
+                    "fanout": {"status": "needs_human"},
+                    "verifier_findings": ["missing verification-matrix.md"],
+                },
+            }))
+            result = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})
+            self.assertIn("⚠ WARNING 人の判断が必要", result["workflow_warning"])
+            self.assertIn("verification-matrix.md", result["workflow_warning"])
 
     def test_rebuilds_missing_idempotency_index_and_reclaims_expired_processing(self):
         with tempfile.TemporaryDirectory() as tmp:

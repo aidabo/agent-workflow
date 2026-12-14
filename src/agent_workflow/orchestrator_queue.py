@@ -177,12 +177,14 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
     verb = command.get("verb")
     params = command.get("params") if isinstance(command.get("params"), dict) else {}
     if verb == "status":
+        from .monitor_data import state_records, workflow_warning_line
         records = _task_records(root)
         counts: dict[str, int] = {}
         for task in records:
             state = str(task.get("state") or "unknown")
             counts[state] = counts.get(state, 0) + 1
-        return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts}
+        plans = state_records("plans", root)
+        return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts, "workflow_warning": workflow_warning_line(plans)}
     if verb == "tasks":
         records = _task_records(root)
         state = params.get("state")

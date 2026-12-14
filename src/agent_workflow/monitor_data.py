@@ -438,6 +438,32 @@ def current_workflow_line(plan_records: list[dict], records: list[dict], require
     return _current_workflow_text(plan_records, records)
 
 
+def workflow_warning_line(plan_records: list[dict]) -> str | None:
+    """Explain why the active draft workflow cannot advance automatically."""
+    evidence_names = ("verification-matrix.md", "provider-feasibility.md", "security-decision.md")
+    plans = sorted((item for item in plan_records if item.get("status") == "draft"), key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    for plan in plans:
+        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        findings: list[str] = []
+        malformed_findings = False
+        for key in ("critic_findings", "verifier_findings"):
+            value = review.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, list):
+                malformed_findings = True
+                continue
+            findings.extend(item for item in value if isinstance(item, str))
+            malformed_findings = malformed_findings or any(not isinstance(item, str) for item in value)
+        if review.get("status") not in {"needs_human", "changes_requested"} and not findings and not malformed_findings:
+            continue
+        joined = " ".join(findings)
+        missing = [name for name in evidence_names if name in joined]
+        detail = f"不足={','.join(missing)}" if missing else "review指摘・evidenceを確認"
+        return f"  ⚠ WARNING 人の判断が必要 | plan={short_text(plan.get('plan_id'), 30)} | {detail} | 次=指摘を確認してplan-workを再開"
+    return None
+
+
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4,
                               include_guidance: bool = True, show_headers: bool = False,
@@ -459,6 +485,9 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
         current_workflow_line(plan_records, records, requirements),
     ]
+    warning = workflow_warning_line(plan_records)
+    if warning:
+        lines.append(warning)
     if include_flow:
         lines.append(workflow_flow_line(requirements, plan_records, records))
         lines.extend(workflow_artifact_lines(requirements, plan_records, records, max_tasks=max_artifact_tasks, task_offset=task_offset))
