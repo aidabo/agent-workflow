@@ -557,6 +557,10 @@ def color_human_next_action(line: str) -> str:
     return line
 
 
+def color_workflow_warning(line: str) -> str:
+    return f"{RED}{BOLD}{line}{RESET}" if "⚠ WARNING" in ANSI.sub("", line) else line
+
+
 def color_workflow_flow(line: str) -> str:
     """Color completed workflow stages and blink only the next transition."""
     marker = "  FLOW "
@@ -688,9 +692,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  FLOW ", "  対象", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  対象", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
-    plan_details = [color_human_next_action(color_workflow_header(line)) for line in raw_plan_details]
+    plan_details = [color_workflow_warning(color_human_next_action(color_workflow_header(line))) for line in raw_plan_details]
     implementation_details = [
         color_workflow_header(line) if line.startswith("  TASK ") else line
         for line in orchestrator[2:] if line not in raw_plan_details
