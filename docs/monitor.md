@@ -29,9 +29,10 @@ workspaceは`AGENT_WORKFLOW_WORKSPACE`で渡し、未指定時だけ現在のcwd
 local task/heartbeat表示は更新する。screenshot/referenceのdirectory scanはtask開始または
 設定変更時だけ行い、毎フレーム全folderを走査しない。
 
-monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`code_human_review`、または`ready_for_review`のtaskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。その後、taskに紐づくMERGED PRをphaseに関係なくdoneへ進める。これにより設計・契約docs taskもmerge後にbusy/staleのまま残らない。PRを自動検出して紐付ける対象は従来どおりreview待ちの実装taskに限る。
+monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`code_human_review`、または`ready_for_review`のtaskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。記録済みPRがMERGEDなら、未完了taskをphase/stateに関係なくdoneへ進める（stale/blockedを含む）。設計・契約docs taskもこの経路で完了する。PRを自動検出して紐付ける対象は従来どおりreview待ちの実装taskに限る。merge操作は行わない。
 
-大型端末のFLOW欄は、現在動いているplan-work taskのplanを優先し、現在行・工程図・artifact表で同じplanを表示する。artifact表にはそのplanに属するtaskだけを並べ、別planのtaskを混ぜない。
+大型端末のFLOW欄は、未完了のplan-work task（実行中または割当待ち）が属するdraft planを優先し、現在行・工程図・artifact表で同じplanを表示する。artifact表にはそのplanのtaskとplan IDを持たないlegacy/error taskを表示する。別planのtaskは混ぜない。
+
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定する。手動で
 monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して同じ一覧を使うため、MERGED検出後に
@@ -103,7 +104,7 @@ plan-workを再開する停止点である。`@orch status`のJSONにも同じ�
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。
 taskのstate、`test=`、`review=`は既存ANSI色で強調するが、色なしでも文字列だけで状態を判断できる。
 boardは上から時刻ヘッダー、`provider` pane状態、`PR・コードレビュー`、`計画・設計 | plan / review / 次`の順に表示する。
-要件・plan・taskのartifact表に表示対象のtask名・state・agentをまとめ、端末幅に合わせて列を右へ広げる。独立した`TASK`/`実装・割り当て`セクションは表示しない。広いpaneでは未完了taskを優先した全taskリストをj/kでartifact表内スクロールでき、狭いpaneでは従来のTASK行へfallbackする。完了taskは件数行で確認し、taskの次の操作はFLOWとplan guidanceまたは狭いpaneのTASK行で確認する。
+要件・plan・taskのartifact表に選択planのtask名・state・agentとplan IDなしのlegacy/error taskをまとめ、端末幅に合わせて列を右へ広げる。別planのtaskは現在の表へ混ぜない。通常表示は選択中planのtaskをj/kでスクロールする。`a`で全task表示にするとFLOWカードをtask一覧へ切り替え、広いpaneでも全planのtaskを確認できる。狭いpaneでは従来のTASK行へfallbackする。完了taskは件数行で確認し、taskの次の操作はFLOWとplan guidanceまたはTASK行で確認する。
 完了task・待機pane・成功済みtest/reviewは緑色を使わず、通常の薄い表示にして、確認待ち・失敗・警告を優先する。
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
@@ -137,7 +138,7 @@ monitorはlocal workflow stateから次を計画セクション内に表示す�
 - draft planのplan_id、ai_review状態、task数
 
 artifact表の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードと
-pipeline管理外のlegacy taskも、表示対象の範囲で広いpaneのartifact表または狭いpaneのTASK fallback行に表示する。未割当理由と次の操作は狭いpaneのTASK行またはplan guidanceで表示する。
+plan IDを持たないpipeline管理外のlegacy taskは、広いpaneのartifact表または狭いpaneのTASK fallback行に表示する。別planのtaskは現在のFLOW表から除外し、`a`の全task表示で確認する。未割当理由と次の操作は狭いpaneのTASK行またはplan guidanceで表示する。
 
 未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。内容と待機理由は端末幅に合わせて短縮する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中・完了taskはartifact表に表示し、同じpipeline taskを重複表示しない。
 

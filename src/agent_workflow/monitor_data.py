@@ -406,11 +406,14 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
 
 
 def workflow_artifact_tasks(plan_id: str, records: list[dict]) -> list[dict]:
-    """Return the scrollable artifact task order used by both monitor and pager."""
+    """Return the selected plan's tasks plus legacy tasks without a plan ID."""
     current_tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
+    legacy_tasks = [item for item in records if not item.get("plan_id") and item.get("plan_work") is not True]
     active_tasks = [item for item in current_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    active_legacy = [item for item in legacy_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
     (active_tasks or current_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    return active_tasks or current_tasks
+    (active_legacy or legacy_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    return (active_tasks or current_tasks) + (active_legacy or legacy_tasks)
 
 
 def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4, task_offset: int = 0) -> list[str]:
@@ -429,7 +432,7 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     requirement_width, plan_width, task_width = workflow_table_widths()
     header = f"  対象要件 {table_cell('要件名', requirement_width)}│ {table_cell('plan', plan_width)}│ {table_cell('task', task_width)}"
     if not tasks:
-        return [header, f"  -      {table_cell(requirement_name, requirement_width)}│ {table_cell(plan_name, plan_width)}│ {table_cell('', task_width)}"]
+        return [header, f"  -        {table_cell(requirement_name, requirement_width)}│ {table_cell(plan_name, plan_width)}│ {table_cell('', task_width)}"]
     lines = [header]
     for task in tasks[task_offset:task_offset + max_tasks]:
         task_name = task.get("summary") or task.get("task_id") or "未作成"
@@ -437,12 +440,12 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
         task_agent = task.get("agent") or "未割当"
         task_detail = f"{task_name} [{task_state}] {task_agent}".strip()
         task_plan_id = task.get("plan_id")
-        row_requirement = requirement_name
-        row_plan = plan_name
-        lines.append(f"  -      {table_cell(row_requirement, requirement_width)}│ {table_cell(row_plan, plan_width)}│ {table_cell(task_detail, task_width)}")
+        row_requirement = requirement_name if task_plan_id == plan_id else ""
+        row_plan = plan_name if task_plan_id == plan_id else "legacy"
+        lines.append(f"  -        {table_cell(row_requirement, requirement_width)}│ {table_cell(row_plan, plan_width)}│ {table_cell(task_detail, task_width)}")
     remaining = max(0, len(tasks) - task_offset - max_tasks)
     if remaining > 0:
-        lines.append(f"  -      {table_cell('', requirement_width)}│ {table_cell('', plan_width)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', task_width)}")
+        lines.append(f"  -        {table_cell('', requirement_width)}│ {table_cell('', plan_width)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', task_width)}")
     return lines
 
 

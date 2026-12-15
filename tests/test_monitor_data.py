@@ -106,6 +106,7 @@ class MonitorDataTests(unittest.TestCase):
              "state": "idle", "task_status": "ready"},
             {"plan_id": "relay", "task_id": "relay-task", "summary": "Relay task",
              "state": "idle", "task_status": "ready"},
+            {"task_id": "legacy", "summary": "legacy task", "state": "busy", "task_status": "in_progress"},
         ]
         flow = workflow_flow_line(
             [{"requirement_id": "workflow-req", "confirmation_status": "confirmed"},
@@ -120,6 +121,20 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("plan(計画)[draft]", flow)
         self.assertIn("Workflow task", "\n".join(rows))
         self.assertNotIn("Relay task", "\n".join(rows))
+        self.assertIn("legacy task", "\n".join(rows))
+        self.assertEqual(display_width(rows[0].split("│")[0]), display_width(rows[1].split("│")[0]))
+
+    def test_workflow_artifact_rows_preserve_legacy_tasks_without_plan_id(self):
+        from agent_workflow.monitor_data import workflow_artifact_lines
+        lines = workflow_artifact_lines(
+            [{"requirement_id": "req", "desired_outcome": "Current requirement"}],
+            [{"plan_id": "current", "requirement_id": "req", "title": "Current plan", "status": "draft"}],
+            [{"plan_id": "current", "task_id": "planned", "summary": "Planned task", "task_status": "ready"},
+             {"task_id": "legacy", "summary": "legacy task", "state": "busy", "task_status": "in_progress"}],
+        )
+        self.assertIn("legacy task", "\n".join(lines))
+        self.assertIn("legacy", "\n".join(lines))
+        self.assertEqual(display_width(lines[0].split("│")[0]), display_width(lines[1].split("│")[0]))
 
     def test_workflow_artifact_lines_repeat_requirement_and_plan_for_each_task(self):
         lines = workflow_artifact_lines(

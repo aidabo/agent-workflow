@@ -608,7 +608,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
     plan_records = state_records("plans")
-    show_workflow_flow = terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
+    show_workflow_flow = not task_view_all and terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
     show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
     # Cross-review is the primary operator surface: reserve every fetched row
@@ -692,7 +692,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  -      ", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  -        ", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     plan_details = [color_workflow_warning(color_human_next_action(color_workflow_header(line))) for line in raw_plan_details]
     implementation_details = [
