@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks
+from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_selected_plan
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -634,7 +634,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
-    artifact_plan = max((plan for plan in plan_records if plan.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
+    artifact_plan = workflow_selected_plan(plan_records, records)
     artifact_task_count = len(workflow_artifact_tasks(artifact_plan.get("plan_id"), records)) if show_workflow_flow and artifact_plan.get("plan_id") else 0
     if show_workflow_flow:
         task_offset = min(max(0, task_offset), max(0, artifact_task_count - 4))

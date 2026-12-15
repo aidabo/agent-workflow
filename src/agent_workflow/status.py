@@ -684,13 +684,15 @@ def command_advance(args: argparse.Namespace) -> int:
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             warnings.append(f"{path.name}: {exc}")
             continue
-        if task.get("phase") not in {"code_human_review", "code_review"} and task.get("task_status") != "ready_for_review":
+        if task.get("state") == "done" or task.get("task_status") == "done":
             continue
         pr = task.get("pr")
         repo = task.get("repo")
         if not isinstance(repo, str) or not repo:
             continue
         if not isinstance(pr, int):
+            if task.get("phase") not in {"code_human_review", "code_review"} and task.get("task_status") != "ready_for_review":
+                continue
             pr, link_warning = link_pr_by_branch(task)
             if link_warning:
                 warnings.append(f"{task.get('task_id', path.stem)}: {link_warning}")
@@ -721,7 +723,7 @@ def command_advance(args: argparse.Namespace) -> int:
         task_id = task.get("task_id", path.stem)
         with assignment_lock(root):
             current = read_object(path, "task")
-            if current.get("phase") not in {"code_human_review", "code_review"} and current.get("task_status") != "ready_for_review":
+            if current.get("state") == "done" or current.get("task_status") == "done":
                 continue
             current.update({
                 "phase": "done", "state": "done", "task_status": "done",

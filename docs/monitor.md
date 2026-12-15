@@ -29,7 +29,9 @@ workspaceは`AGENT_WORKFLOW_WORKSPACE`で渡し、未指定時だけ現在のcwd
 local task/heartbeat表示は更新する。screenshot/referenceのdirectory scanはtask開始または
 設定変更時だけ行い、毎フレーム全folderを走査しない。
 
-monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`code_human_review`、または`ready_for_review`のtaskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。その後、MERGED PRの`code_human_review` taskをdoneへ進める。
+monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`code_human_review`、または`ready_for_review`のtaskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。その後、taskに紐づくMERGED PRをphaseに関係なくdoneへ進める。これにより設計・契約docs taskもmerge後にbusy/staleのまま残らない。PRを自動検出して紐付ける対象は従来どおりreview待ちの実装taskに限る。
+
+大型端末のFLOW欄は、現在動いているplan-work taskのplanを優先し、現在行・工程図・artifact表で同じplanを表示する。artifact表にはそのplanに属するtaskだけを並べ、別planのtaskを混ぜない。
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定する。手動で
 monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して同じ一覧を使うため、MERGED検出後に
