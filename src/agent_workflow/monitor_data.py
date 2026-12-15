@@ -355,7 +355,7 @@ def _current_workflow_text(plan_records: list[dict], records: list[dict]) -> str
     """Summarize the single state that currently drives the workflow."""
     selected = workflow_selected_plan(plan_records, records)
     plan_by_id = {selected.get("plan_id"): selected} if selected else {}
-    work = [t for t in records if t.get("plan_work") is True and t.get("plan_id") in plan_by_id
+    work = [t for t in records if selected.get("status") == "draft" and t.get("plan_work") is True and t.get("plan_id") in plan_by_id
             and t.get("state") not in {"done", "stale"} and t.get("task_status") != "done"]
     latest = max(work, key=lambda t: str(t.get("updated_at") or ""), default=None)
     if latest:
@@ -429,7 +429,7 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     requirement_width, plan_width, task_width = workflow_table_widths()
     header = f"  対象要件 {table_cell('要件名', requirement_width)}│ {table_cell('plan', plan_width)}│ {table_cell('task', task_width)}"
     if not tasks:
-        return [header, f"         {table_cell(requirement_name, requirement_width)}│ {table_cell(plan_name, plan_width)}│ {table_cell('', task_width)}"]
+        return [header, f"  -      {table_cell(requirement_name, requirement_width)}│ {table_cell(plan_name, plan_width)}│ {table_cell('', task_width)}"]
     lines = [header]
     for task in tasks[task_offset:task_offset + max_tasks]:
         task_name = task.get("summary") or task.get("task_id") or "未作成"
@@ -439,10 +439,10 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
         task_plan_id = task.get("plan_id")
         row_requirement = requirement_name
         row_plan = plan_name
-        lines.append(f"         {table_cell(row_requirement, requirement_width)}│ {table_cell(row_plan, plan_width)}│ {table_cell(task_detail, task_width)}")
+        lines.append(f"  -      {table_cell(row_requirement, requirement_width)}│ {table_cell(row_plan, plan_width)}│ {table_cell(task_detail, task_width)}")
     remaining = max(0, len(tasks) - task_offset - max_tasks)
     if remaining > 0:
-        lines.append(f"         {table_cell('', requirement_width)}│ {table_cell('', plan_width)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', task_width)}")
+        lines.append(f"  -      {table_cell('', requirement_width)}│ {table_cell('', plan_width)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', task_width)}")
     return lines
 
 

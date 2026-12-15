@@ -91,6 +91,36 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("task[ready]", line)
         self.assertIn("provider[未割当]", line)
 
+    def test_workflow_flow_and_artifacts_follow_the_active_plan_work(self):
+        from agent_workflow.monitor_data import workflow_artifact_lines, workflow_flow_line
+        plans = [
+            {"plan_id": "relay", "requirement_id": "relay-req", "title": "Relay", "status": "approved",
+             "updated_at": "2026-12-15T09:00:00Z"},
+            {"plan_id": "workflow", "requirement_id": "workflow-req", "title": "Workflow", "status": "draft",
+             "updated_at": "2026-12-14T09:00:00Z"},
+        ]
+        tasks = [
+            {"plan_id": "workflow", "task_id": "plan-work-review", "plan_work": True,
+             "state": "busy", "task_status": "in_progress", "updated_at": "2026-12-15T09:30:00Z"},
+            {"plan_id": "workflow", "task_id": "workflow-task", "summary": "Workflow task",
+             "state": "idle", "task_status": "ready"},
+            {"plan_id": "relay", "task_id": "relay-task", "summary": "Relay task",
+             "state": "idle", "task_status": "ready"},
+        ]
+        flow = workflow_flow_line(
+            [{"requirement_id": "workflow-req", "confirmation_status": "confirmed"},
+             {"requirement_id": "relay-req", "confirmation_status": "confirmed"}],
+            plans, tasks,
+        )
+        rows = workflow_artifact_lines(
+            [{"requirement_id": "workflow-req", "desired_outcome": "Workflow outcome"},
+             {"requirement_id": "relay-req", "desired_outcome": "Relay outcome"}],
+            plans, tasks,
+        )
+        self.assertIn("plan(計画)[draft]", flow)
+        self.assertIn("Workflow task", "\n".join(rows))
+        self.assertNotIn("Relay task", "\n".join(rows))
+
     def test_workflow_artifact_lines_repeat_requirement_and_plan_for_each_task(self):
         lines = workflow_artifact_lines(
             [{"requirement_id": "req", "desired_outcome": "SNS relay"}],
