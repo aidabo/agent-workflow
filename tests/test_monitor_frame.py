@@ -113,6 +113,38 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertNotIn("実装・割り当て", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
 
+    def test_frame_adds_pipeline_cards_and_recent_events_on_wide_board(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            workspace = root.parent.parent
+            for kind in ("requirements", "plans", "tasks", "orchestrator/runs", "pipeline"):
+                (root / kind).mkdir(parents=True, exist_ok=True)
+            (workspace / "workflow.yaml").write_text("max_plan_review_rounds: 3\n", encoding="utf-8")
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "desired_outcome": "通知フロー", "interview": {"run_id": "run"},
+            }))
+            (root / "orchestrator/runs/run.json").write_text(json.dumps({
+                "run_id": "run", "state": "awaiting_answer", "round": 2,
+                "questions": [{"question_id": "q1"}, {"question_id": "q2"}],
+                "answers": [],
+            }))
+            (root / "pipeline/events.jsonl").write_text(json.dumps({
+                "schema_version": 1, "event_id": "e1", "occurred_at": "2026-12-16T12:01:00Z",
+                "stage": "interview", "action": "answer_recorded", "requirement_id": "req",
+            }) + "\n")
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": str(root)}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+            self.assertIn("pipeline (未割当:0 / 実行中:0 / 完了:0)", rendered)
+            self.assertIn("Active / Pending", rendered)
+            self.assertIn("Interview: 回答待ち R2", rendered)
+            self.assertIn("Recent Pipeline Events", rendered)
+            self.assertIn("回答を記録", rendered)
+            self.assertLessEqual(len(rendered.splitlines()), 40)
+
     def test_frame_omits_pr_review_header_when_review_output_is_empty(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \

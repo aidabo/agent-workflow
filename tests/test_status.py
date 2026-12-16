@@ -64,6 +64,26 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(main(["pipeline-events", "--workspace", str(workspace), "--state-root", str(root)]), 0)
             self.assertEqual(json.loads(output.getvalue())["events"], [])
 
+    def test_worker_delivery_is_recorded_for_pipeline_timeline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = workspace / ".agent-workflow/state"
+            notification = root / "notifications/codex/assignment-1.json"
+            notification.parent.mkdir(parents=True)
+            notification.write_text(json.dumps({
+                "agent": "codex", "assignment_id": "assignment-1", "plan_id": "plan-1",
+                "task_id": "task-1", "event": "task_assigned",
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "worker-delivered", "--workspace", str(workspace), "--state-root", str(root),
+                    "--agent", "codex", "--assignment-id", "assignment-1", "--pane-id", "%2",
+                ]), 0)
+            events = [json.loads(line) for line in (root / "pipeline/events.jsonl").read_text().splitlines()]
+            self.assertEqual(events[-1]["action"], "task_delivered")
+            self.assertEqual(events[-1]["pane_id"], "%2")
+            self.assertEqual(events[-1]["actor"], "codex")
+
     def test_workflow_needs_human_stays_blocked_for_same_review_head(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

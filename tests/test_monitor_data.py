@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -218,6 +218,54 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn("計画 approved=1", lines[0])
             self.assertIn("未割当=1", lines[1])
             self.assertTrue(any("task-b" in line and "依存待ち=task-a" in line for line in lines))
+
+    def test_workflow_pipeline_lines_show_active_stages_blockers_and_recent_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "workspace"
+            root = workspace / ".agent-workflow/state"
+            for kind in ("requirements", "plans", "tasks", "orchestrator/runs", "pipeline"):
+                (root / kind).mkdir(parents=True, exist_ok=True)
+            (workspace / "workflow.yaml").write_text("max_plan_review_rounds: 3\n", encoding="utf-8")
+            requirements = [
+                {"requirement_id": "req-interview", "status": "clarified", "confirmation_status": "confirmed",
+                 "desired_outcome": "課金フロー", "interview": {"run_id": "run-4"}, "updated_at": "2026-12-16T12:00:00Z"},
+                {"requirement_id": "req-review", "status": "clarified", "confirmation_status": "confirmed",
+                 "desired_outcome": "イベント通知", "updated_at": "2026-12-16T11:00:00Z"},
+                {"requirement_id": "req-queue", "status": "clarified", "confirmation_status": "confirmed",
+                 "desired_outcome": "自律設定", "updated_at": "2026-12-16T10:00:00Z"},
+            ]
+            (root / "orchestrator/runs/run-4.json").write_text(json.dumps({
+                "run_id": "run-4", "state": "awaiting_answer", "round": 2,
+                "questions": [{"question_id": "q-1"}, {"question_id": "q-2"}, {"question_id": "q-3"}],
+                "answers": [{"question_id": "q-1"}], "updated_at": "2026-12-16T12:00:00Z",
+            }))
+            plans = [
+                {"plan_id": "plan-review", "requirement_id": "req-review", "status": "draft",
+                 "ai_review": {"status": "pending", "round": 2}, "updated_at": "2026-12-16T11:00:00Z"},
+                {"plan_id": "plan-queue", "requirement_id": "req-queue", "status": "approved",
+                 "updated_at": "2026-12-16T10:00:00Z"},
+            ]
+            records = [{"task_id": "task-queue", "plan_id": "plan-queue", "pipeline_managed": True,
+                        "agent": None, "state": "idle", "task_status": "ready", "repo_dir": "/workspace/product",
+                        "branch": "task/queue", "updated_at": "2026-12-16T10:00:00Z"}]
+            events = [
+                {"schema_version": 1, "event_id": "e1", "occurred_at": "2026-12-16T12:01:00Z",
+                 "stage": "interview", "action": "answer_recorded", "status": "succeeded", "requirement_id": "req-interview"},
+                {"schema_version": 1, "event_id": "e2", "occurred_at": "2026-12-16T12:02:00Z",
+                 "stage": "plan_review", "action": "plan_review_imported", "status": "pending", "plan_id": "plan-review"},
+            ]
+            (root / "pipeline/events.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+            lines = workflow_pipeline_lines(root, requirements, plans, records, max_rows=8)
+            rendered = "\n".join(lines)
+            self.assertIn("Active / Pending", rendered)
+            self.assertIn("req-interview", rendered)
+            self.assertIn("Interview: 回答待ち R2 残質問2件", rendered)
+            self.assertIn("PlanReview 2/3", rendered)
+            self.assertIn("Queue 1件", rendered)
+            self.assertIn("空きagent待ち", rendered)
+            self.assertIn("Recent Pipeline Events", rendered)
+            self.assertIn("回答を記録", rendered)
+            self.assertLessEqual(len(lines), 8)
 
     def test_orchestrator_lines_show_plan_and_revision_wait_reasons(self):
         with tempfile.TemporaryDirectory() as tmp:

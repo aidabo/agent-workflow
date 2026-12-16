@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_selected_plan
+from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_pipeline_lines, workflow_selected_plan
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -619,6 +619,14 @@ def color_workflow_warning(line: str) -> str:
     return f"{RED}{BOLD}{line}{RESET}" if "⚠ WARNING" in ANSI.sub("", line) else line
 
 
+def color_pipeline_line(line: str) -> str:
+    for tag, color in (("Interview:", YELLOW + BOLD), ("PlanReview", YELLOW + BOLD),
+                       ("Assigned", CYAN + BOLD), ("Queue", RED + BOLD),
+                       ("Recent Pipeline Events", MAGENTA + BOLD)):
+        line = line.replace(tag, f"{color}{tag}{RESET}")
+    return line
+
+
 def color_workflow_flow(line: str) -> str:
     """Color completed workflow stages and blink only the next transition."""
     marker = "  FLOW "
@@ -698,7 +706,10 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     if show_workflow_flow:
         task_offset = min(max(0, task_offset), max(0, artifact_task_count - 4))
     flow_rows = (1 + len(workflow_artifact_lines(state_records("requirements"), plan_records, records, max_tasks=4, task_offset=task_offset))) if show_workflow_flow else 0
-    available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - flow_rows - header_count)
+    pipeline_capacity = min(8, max(0, max_orchestrator_rows - 3 - flow_rows - header_count - 3)) if terminal_rows >= 24 and terminal_columns >= 100 else 0
+    pipeline_details = workflow_pipeline_lines(state_root(), requirement_records, plan_records, records, pipeline_capacity)
+    pipeline_rows = visual_rows(pipeline_details, terminal_columns)
+    available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - flow_rows - header_count - pipeline_rows)
     # Compact panes keep plan actions ahead of unassigned detail rows.
     plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count and terminal_rows >= 24 else 0))
     if terminal_rows < 24 and any(plan_action_command(action) for action in visible_plan_actions):
@@ -728,7 +739,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
                                             max_plan_details=max_plan_details, include_guidance=include_guidance,
                                             show_headers=show_workflow_headers, include_flow=show_workflow_flow,
                                             task_offset=task_offset, max_artifact_tasks=4,
-                                            requirements=requirement_records, plan_records=plan_records)
+                                            requirements=requirement_records, plan_records=plan_records,
+                                            pipeline_lines=pipeline_details)
     orchestrator = [color_workflow_flow(line) for line in orchestrator]
     orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - review_target
@@ -752,9 +764,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  -        ", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  -        ", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:", "  Active / Pending", "  pipeline:", "  Recent Pipeline Events", "  event:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
-    plan_details = [color_workflow_warning(color_human_next_action(color_workflow_header(line))) for line in raw_plan_details]
+    plan_details = [color_pipeline_line(color_workflow_warning(color_human_next_action(color_workflow_header(line)))) for line in raw_plan_details]
     implementation_details = [
         color_workflow_header(line) if line.startswith("  TASK ") else line
         for line in orchestrator[2:] if line not in raw_plan_details
@@ -772,6 +784,10 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}"
     if columns:
         header_line = truncate_ansi(header_line, columns)
+    running_count = sum(1 for record in records if record.get("state") != "done" and record.get("task_status") != "done" and (record.get("state") == "busy" or record.get("task_status") == "in_progress"))
+    completed_count = sum(1 for record in records if record.get("state") == "done" or record.get("task_status") == "done")
+    pipeline_count_label = f" | pipeline (未割当:{unassigned_count} / 実行中:{running_count} / 完了:{completed_count})" if pipeline_details else ""
+    plan_heading = truncate_display(f"計画・設計 | plan / review / 次{pipeline_count_label}", terminal_columns)
     output = [
         header_line,
         *provider_lines,
@@ -779,7 +795,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *review_lines,
         "",
         *([section_rule(terminal_columns)] if show_section_rules else []),
-        f"{BOLD}{MAGENTA}計画・設計 | plan / review / 次{RESET}",
+        f"{BOLD}{MAGENTA}{plan_heading}{RESET}",
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
