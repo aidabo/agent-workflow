@@ -242,16 +242,16 @@ stateDiagram-v2
 | workflow docs と tmux runtime の状態遷移・自動化が一致する | PR 1〜PR 4 | 本書第3章の findings が各 PR で解消されたことの照合 |
 | 変更に対するテストが成功 | PR 1〜PR 4 | 既存 unittest（`tests/`）＋追加テスト、`scripts/check-syntax.sh` |
 
-## 6. 未決（人に確認したいこと）
+## 6. 採用した判断
 
-| ID | 決めること | 推奨案 | 決まらないと止まる PR |
+| ID | 判断 | 適用 | 実装 |
 |---|---|---|---|
-| D1 | 新契約（ai_review 必須・docs PR merge 必須）の適用範囲 | 新規 plan にだけ `workflow_contract` の印を付けて必須にし、legacy plan は既存テスト維持 | PR 1 |
-| D2 | summary 確認後に plan draft を自動で作ってよいか（人の最後の入力が summary 確認になる） | docs に合わせて自動（controller）。人が `@orch plan` を打たなくてよい | PR 2 |
-| D3 | 同じ requirement に 2 つ目の plan draft を許すか | 禁止（active plan は 1 つ）。必要なら明示的な `supersede` command | PR 2 |
-| D4 | docs PR の対象 repo を誰が決めるか（複数 repo にまたがる場合を含む） | plan 作成時に記録。未指定なら plan-work draft が `agent-context.json` から一意に決めて記録し、一意でなければ人へ | PR 1・PR 2 |
-| D5 | docs PR の cross-review 結果の取り込み方（全員 APPROVE をそのまま approved とするか） | cross-review の全員 APPROVE を既存 `plan-review-import` の findings 形式に寄せて取り込む（自動 approve はしない） | PR 2 |
-| D6 | pane に出す JSON 概要の量 | 現在行は desired_outcome 1 行＋acceptance_criteria 件数など最小限。全文は command で見る | PR 3 |
+| D1 | 新契約の適用範囲 | interview confirmが作るplanだけworkflow contract v1とする。legacy planは既存挙動を保つ。 | PR 1 |
+| D2 | summary確認後のplan作成 | confirmがplanを作成し、monitor/controllerがplan-workを割り当てる。人はdocs PR mergeとplan approveを行う。 | PR 2 |
+| D3 | requirementごとのactive plan数 | draft/approvedを最大1つに制限し、別plan IDでの重複作成を拒否する。 | PR 2 |
+| D4 | docs PR対象repository | plan所属taskのrepo/repo_dirが一意でworkspace内にある場合だけ進む。不足・複数・不正はneeds_human。 | PR 1・PR 2 |
+| D5 | cross-review判定 | 現行PR headの全expected reviewer reportが揃ってから取り込む。全員APPROVEかつtest/secrets失敗なしでreview approvedとし、plan approveは自動化しない。 | PR 2 |
+| D6 | monitorの表示量 | 現在行は進行中task、bot/controller状態、summary確認またはreview待ちを短く表示する。詳細はtask/plan/workflow artifact commandで確認する。 | PR 3 |
 
 ## 7. 根拠の再確認コマンド（参考）
 

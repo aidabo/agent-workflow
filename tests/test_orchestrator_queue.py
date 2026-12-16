@@ -230,7 +230,12 @@ agents:
             self.assertIn("explicit confirmation", blocked["error"])
             enqueue(workspace, root, "codex", "interview", {"action": "confirm", "run_id": run_id}, "confirm-key")
             confirmed = process_once(root)[0]
+            self.assertEqual(confirmed["state"], "succeeded", confirmed)
             self.assertTrue(confirmed["result"]["confirmed"])
+            plan = confirmed["result"]["plan"]
+            self.assertEqual(plan["requirement_id"], requirement["requirement_id"])
+            self.assertEqual(plan["workflow_contract"], "v1")
+            self.assertEqual(plan["status"], "draft")
             enqueue(workspace, root, "codex", "interview", {"action": "confirm", "run_id": run_id}, "confirm-again-key")
             self.assertEqual(process_once(root)[0]["state"], "failed")
             enqueue(workspace, root, "codex", "interview", {"action": "close", "run_id": run_id, "text": summary}, "close-again-key")
@@ -414,7 +419,7 @@ agents:
             self.assertEqual(result["state"], "succeeded")
             self.assertTrue(result["result"]["reused"])
 
-    def test_task_draft_materializes_artifacts_when_repo_dir_is_known(self):
+    def test_task_draft_defers_artifacts_until_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root = state_root(workspace, None)
@@ -430,8 +435,8 @@ agents:
             }, "task-artifacts-key")
             result = process_once(root)[0]
             self.assertEqual(result["state"], "succeeded")
-            self.assertEqual(result["result"]["artifacts"]["state"], "materialized")
-            self.assertTrue((product / "docs/workflows/plan-1/plan.md").is_file())
+            self.assertEqual(result["result"]["artifacts"]["state"], "deferred")
+            self.assertFalse((product / "docs/workflows/plan-1/plan.md").exists())
 
     def test_task_draft_reports_ambiguous_repositories_without_materializing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -537,7 +542,7 @@ agents:
             task = json.loads((root / "tasks/task-1.json").read_text())
             self.assertIsNone(task["agent"])
 
-    def test_interview_requirement_plan_task_approve_flow(self):
+    def test_interview_confirmation_creates_plan_and_unreviewed_plan_cannot_approve(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root = state_root(workspace, None)
@@ -550,7 +555,9 @@ agents:
             closed = process_once(root)[0]["result"]["run"]
             requirement_id = closed["requirement_id"]
             enqueue(workspace, root, "codex", "interview", {"action": "confirm", "run_id": started["run_id"]}, "flow-confirm-key")
-            self.assertEqual(process_once(root)[0]["state"], "succeeded")
+            confirmation = process_once(root)[0]
+            self.assertEqual(confirmation["state"], "succeeded", confirmation)
+            self.assertEqual(confirmation["result"]["plan"]["workflow_contract"], "v1")
             enqueue(workspace, root, "codex", "plan", {"requirement_id": requirement_id}, "flow-plan-key")
             planned = process_once(root)[0]
             self.assertEqual(planned["state"], "succeeded")
@@ -564,15 +571,10 @@ agents:
             self.assertEqual(drafted["state"], "succeeded")
             enqueue(workspace, root, "codex", "plan", {"action": "approve", "plan_id": plan_id}, "flow-approve-key")
             approved = process_once(root)[0]
-            self.assertEqual(approved["state"], "succeeded")
-            self.assertEqual(json.loads((root / "plans" / f"{plan_id}.json").read_text())["status"], "approved")
-            enqueue(workspace, root, "codex", "assign", {"task_id": "task-flow-1", "agent": "codex"}, "flow-assign-key")
-            assigned = process_once(root)[0]
-            self.assertEqual(assigned["state"], "succeeded")
-            task = json.loads((root / "tasks" / "task-flow-1.json").read_text())
-            self.assertEqual(task["agent"], "codex")
-            self.assertEqual(task["task_status"], "in_progress")
-            self.assertTrue(list((root / "notifications/codex").glob("*.json")))
+            self.assertEqual(approved["state"], "failed")
+            self.assertIn("requires cross-review", approved["error"])
+            self.assertEqual(json.loads((root / "plans" / f"{plan_id}.json").read_text())["status"], "draft")
+            self.assertIsNone(json.loads((root / "tasks/task-flow-1.json").read_text())["agent"])
 
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -509,6 +509,64 @@ def history(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     return 0
 
 
+def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
+    """Return only completed reviews for the pull request's current head."""
+    try:
+        result = subprocess.run(
+            ["gh", "pr", "view", str(num), "-R", gh_repo, "--json", "title,state,headRefOid,labels,url"],
+            capture_output=True, text=True, timeout=float(os.environ.get("CR_GH_TIMEOUT", "12")), check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(json.dumps({"error": f"GitHub PR lookup failed: {type(exc).__name__}"}))
+        return 2
+    if result.returncode != 0:
+        print(json.dumps({"error": "GitHub PR lookup failed"}))
+        return 2
+    try:
+        pr = json.loads(result.stdout)
+    except (ValueError, TypeError, json.JSONDecodeError):
+        print(json.dumps({"error": "GitHub returned invalid PR metadata"}))
+        return 2
+    head = str(pr.get("headRefOid") or "")
+    rounds, report_dir = review_source(cfg, repo, num, pr.get("state", ""))
+    reviews = next((items for sha, _when, items in reversed(rounds) if sha == head[:8]), {})
+    for provider, summary in reviews.items():
+        summary["report"] = str(Path(report_dir) / f"{repo}-pr{num}-{head[:8]}-{provider}.md")
+    labels = [item.get("name") for item in pr.get("labels", []) if isinstance(item, dict)]
+    providers = {"claude", "codex", "deepseek"}
+    author = next((label.split(":", 1)[1] for label in labels
+                   if isinstance(label, str) and label.startswith("author:")), "")
+    if not author:
+        author = next((str(item.get("author")) for item in reviews.values()
+                       if isinstance(item, dict) and item.get("author") in providers), "")
+    expected = sorted(providers - ({author} if author in providers else set()))
+    if not author:
+        expected = sorted(providers)
+    missing = sorted(set(expected) - set(reviews))
+    limit = Path(cfg["state_dir"]) / f"{repo}-{num}.limit"
+    if pr.get("state") not in {"OPEN", "MERGED"}:
+        review_status = "needs_human"
+    elif limit.is_file() and missing:
+        review_status = "needs_human"
+    elif missing:
+        review_status = "pending"
+    elif all_approved({name: reviews[name] for name in expected}):
+        review_status = "approved"
+    else:
+        review_status = "changes_requested"
+    payload = {
+        "repo": repo, "github_repo": gh_repo, "number": num,
+        "url": pr.get("url"), "pr_state": pr.get("state"),
+        "head_sha": head, "status": review_status, "expected_reviewers": expected,
+        "missing_reviewers": missing,
+        "reviews": {name: reviews[name] for name in expected if name in reviews},
+    }
+    if review_status == "needs_human":
+        payload["reason"] = "cross-review reached its round limit" if limit.is_file() else "docs PR is closed without merge"
+    print(json.dumps(payload, ensure_ascii=False))
+    return 0
+
+
 def main() -> int:
     # name|gh repo|review worktree|report dir|legacy report dir (per workspace)
     repos = [(line.split("|") + ["", "", ""])[:5] for line in os.environ.get("CR_REPOS", "").splitlines() if "|" in line]
@@ -517,10 +575,12 @@ def main() -> int:
     if os.environ.get("CR_HISTORY"):                       # status.sh <repo> <PR>
         want_repo, want_num = os.environ["CR_HISTORY"].split("|")
         for name, gh_repo, wt, report_dir, legacy_report_dir in repos:
-            if name == want_repo:
-                return history(name, int(want_num), gh_repo,
-                               dict(base, report_dir=report_dir,
-                                    legacy_report_dir=legacy_report_dir or base["legacy_report_dir"]))
+            if name == want_repo or gh_repo == want_repo:
+                cfg = dict(base, report_dir=report_dir,
+                           legacy_report_dir=legacy_report_dir or base["legacy_report_dir"])
+                if os.environ.get("CR_WORKFLOW_JSON") == "1":
+                    return workflow_review_json(name, int(want_num), gh_repo, cfg)
+                return history(name, int(want_num), gh_repo, cfg)
         print(f"unknown repo: {want_repo}", file=sys.stderr)
         return 1
     done_days = float(os.environ.get("CROSS_REVIEW_DONE_DAYS", "3"))

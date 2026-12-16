@@ -235,6 +235,10 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
             return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
         if review_status == "pending":
             return f"plan review待ち（plan={plan_id}）"
+        if plan.get("workflow_contract") == "v1" and review_status != "approved":
+            return f"plan review準備中（plan={plan_id}）"
+        if plan.get("workflow_contract") == "v1" and review.get("pr_state") != "MERGED":
+            return f"人:docs PR merge待ち（plan={plan_id}）"
         if not plan_tasks and not plan.get("task_ids"):
             return f"taskを作成してから内容確認（plan={plan_id}）"
         return f"@orch plan approve {plan_id}（内容確認後）"
@@ -256,6 +260,8 @@ def plan_action_label(action: str | None) -> str:
         return "agent:task草案→人確認"
     if action.startswith("人がreview停止理由を確認"):
         return "人:review停止理由を確認"
+    if action.startswith("人:docs PR merge待ち"):
+        return "人:docs PRをmerge"
     if action.startswith("agent:task草案作成中"):
         return "agent:task草案作成中→完了待ち"
     if action.startswith("agent:plan/taskレビュー中"):
@@ -268,6 +274,8 @@ def plan_action_label(action: str | None) -> str:
         return "agent:指摘修正→再レビュー"
     if action.startswith("plan review待ち"):
         return "agent:review結果待ち"
+    if action.startswith("plan review準備中"):
+        return "agent:plan review準備中"
     return action
 
 
@@ -288,6 +296,8 @@ def plan_guidance(action: str | None) -> str | None:
         return "  入力: agentへのtask草案依頼文をprovider paneへ貼付して送信。草案後に人が内容確認"
     if action.startswith("人がreview停止理由を確認"):
         return "  案内: 人がreview結果とproviderエラーを確認し、解消方法を判断"
+    if action.startswith("人:docs PR merge待ち"):
+        return "  案内: cross-reviewのAPPROVEとdocs PRを確認し、PRをmergeしてからplan approveへ進む"
     if action.startswith("agent:task草案作成中"):
         return "  入力: 自動送信済み。agentがtask草案を作成中。完了後にplan/taskを確認"
     if action.startswith("agent:plan/taskレビュー中"):
@@ -300,6 +310,8 @@ def plan_guidance(action: str | None) -> str | None:
         return "  入力: agentへの指摘修正・再レビュー依頼文をprovider paneへ貼付して送信。人は結果を確認"
     if action.startswith("plan review待ち"):
         return "  案内: agentのreview結果待ち。結果が出たら内容を確認"
+    if action.startswith("plan review準備中"):
+        return "  案内: plan/task作成、docs PR作成、cross-review開始を待つ"
     return None
 
 
@@ -351,8 +363,32 @@ def workflow_selected_plan(plan_records: list[dict], records: list[dict]) -> dic
     return max(candidates, key=lambda p: str(p.get("updated_at") or ""), default={})
 
 
-def _current_workflow_text(plan_records: list[dict], records: list[dict]) -> str:
-    """Summarize the single state that currently drives the workflow."""
+def _current_workflow_text(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None,
+                           root: Path | None = None) -> str:
+    """Summarize concurrent workflow work and the next human decision."""
+    requirements = requirements or []
+    active_lines: list[str] = []
+    plan_by_id = {plan.get("plan_id"): plan for plan in plan_records}
+    active_tasks = [task for task in records if task.get("plan_id") in plan_by_id
+                    and task.get("plan_work") is not True
+                    and (task.get("agent") or task.get("state") == "busy" or task.get("task_status") == "in_progress")
+                    and task.get("state") not in {"done", "stale"}
+                    and task.get("task_status") not in {"done", "needs_human"}
+                    and task.get("state") not in {"blocked", "waiting_user", "needs_human"}]
+    for task in sorted(active_tasks, key=lambda item: str(item.get("updated_at") or ""), reverse=True)[:3]:
+        plan = plan_by_id.get(task.get("plan_id"), {})
+        active_lines.append(f"task={short_text(task.get('task_id'), 22)} {short_text(task.get('task_status') or task.get('state'), 16)} {short_text(task.get('agent') or '未割当', 12)} plan={short_text(plan.get('plan_id'), 22)}")
+    if active_lines:
+        return "  現在: " + " | ".join(active_lines)
+
+    pending = [item for item in requirements if item.get("status") == "clarified"
+               and item.get("confirmation_status") == "pending"]
+    if pending:
+        requirement = max(pending, key=lambda item: str(item.get("updated_at") or ""))
+        requirement_id = short_text(requirement.get("requirement_id"), 28)
+        summary = short_text(requirement.get("desired_outcome") or requirement.get("problem"), 42)
+        artifact = str((root or state_root()) / "requirements" / f"{requirement.get('requirement_id')}.json")
+        return f"  現在: 人:summary確認待ち | {summary} | JSON={artifact} | 次=内容を確認してorchestratorへ回答"
     selected = workflow_selected_plan(plan_records, records)
     plan_by_id = {selected.get("plan_id"): selected} if selected else {}
     work = [t for t in records if selected.get("status") == "draft" and t.get("plan_work") is True and t.get("plan_id") in plan_by_id
@@ -449,9 +485,10 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     return lines
 
 
-def current_workflow_line(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None) -> str:
+def current_workflow_line(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None,
+                          root: Path | None = None) -> str:
     """Return the current action; the workflow pipeline is rendered on its own row."""
-    return _current_workflow_text(plan_records, records)
+    return _current_workflow_text(plan_records, records, requirements, root)
 
 
 def _workflow_warning_target(plan_records: list[dict]) -> tuple[dict, str] | None:
@@ -474,7 +511,7 @@ def _workflow_warning_target(plan_records: list[dict]) -> tuple[dict, str] | Non
             continue
         joined = " ".join(findings)
         missing = [name for name in evidence_names if name in joined]
-        detail = f"不足={','.join(missing)}" if missing else "review指摘・evidenceを確認"
+        detail = f"不足={','.join(missing)}" if missing else (short_text(findings[0], 64) if findings else "review指摘・evidenceを確認")
         return plan, detail
     return None
 
@@ -515,7 +552,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     lines = [
         f"  要件 {status_summary(requirements)} | 計画 {status_summary(plan_records)}",
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
-        current_workflow_line(plan_records, records, requirements),
+        current_workflow_line(plan_records, records, requirements, base),
     ]
     warning = workflow_warning_line(plan_records)
     if warning:

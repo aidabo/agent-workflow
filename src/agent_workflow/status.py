@@ -22,6 +22,7 @@ from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment
 
 
+ROOT = Path(__file__).resolve().parents[2]
 PHASES = {
     "docs", "docs_review", "docs_human_review", "assigned", "coding", "test",
     "code_review", "code_human_review", "done",
@@ -257,6 +258,10 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         "created_at": now(),
         "updated_at": now(),
     }
+    if plan.get("workflow_contract") == "v1" and values.get("repo_dir"):
+        target_dir = expand_path(str(values["repo_dir"]), workspace)
+        if target_dir == workspace or workspace not in target_dir.parents:
+            raise ValueError("workflow task repo_dir must identify a repository inside workspace")
     for key, value in values.items():
         reject_secret_values(value, key)
     path = path_for(root, "tasks", task_id)
@@ -281,8 +286,32 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         task_ids = []
     if task_id not in task_ids:
         plan["task_ids"] = [*task_ids, task_id]
-        plan["updated_at"] = now()
-        atomic_write(plan_path_value, plan)
+    if plan.get("workflow_contract") == "v1":
+        targets = []
+        incomplete = []
+        for linked_id in plan["task_ids"]:
+            linked = read_json(path_for(root, "tasks", safe_id(str(linked_id), "task_id")))
+            if not isinstance(linked, dict) or not linked.get("repo") or not linked.get("repo_dir"):
+                incomplete.append(str(linked_id))
+                continue
+            target_dir = expand_path(str(linked["repo_dir"]), workspace)
+            if target_dir != workspace and workspace not in target_dir.parents:
+                raise ValueError("workflow target repository must stay inside workspace")
+            targets.append((str(linked["repo"]), str(target_dir)))
+        unique_targets = sorted(set(targets))
+        if incomplete:
+            plan.pop("repo", None)
+            plan.pop("repo_dir", None)
+            plan["workflow_target"] = {"state": "needs_human", "reason": f"task repository metadata is missing: {', '.join(incomplete)}"}
+        elif len(unique_targets) == 1:
+            plan["repo"], plan["repo_dir"] = unique_targets[0]
+            plan["workflow_target"] = {"state": "ready"}
+        elif len(unique_targets) > 1:
+            plan.pop("repo", None)
+            plan.pop("repo_dir", None)
+            plan["workflow_target"] = {"state": "needs_human", "reason": "plan tasks target multiple repositories"}
+    plan["updated_at"] = now()
+    atomic_write(plan_path_value, plan)
     if old_plan is not None:
         old_task_ids = old_plan.get("task_ids")
         if isinstance(old_task_ids, list) and task_id in old_task_ids:
@@ -594,6 +623,8 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                 "task_id": task_id, "plan_id": plan_id, "agent": None,
                 "summary": f"plan {plan_id} の{kind}作業", "goal": "人が判断できる計画とreview結果を整える",
                 "next_action": next_action, "repo_dir": str(workspace),
+                "review_findings": ([*review.get("critic_findings", []), *review.get("verifier_findings", [])]
+                                    if kind == "review" and isinstance(review, dict) else []),
                 "purpose_key": plan.get("requirement_id") or plan_id,
                 "acceptance_criteria": ["指摘と対応を記録する", "人の承認境界を維持する"],
                 "phase": "docs", "state": "idle", "task_status": "ready",
@@ -1309,6 +1340,7 @@ def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) 
         "plan_work": task.get("plan_work") is True,
         "repo": task.get("repo"), "repo_dir": task.get("repo_dir"), "branch": task.get("branch"),
         "purpose_key": task.get("purpose_key"), "acceptance_criteria": task.get("acceptance_criteria", []),
+        "review_findings": task.get("review_findings", []),
         "phase": task.get("phase"), "assigned_at": task.get("assigned_at"), "created_at": now(),
     })
 
@@ -1402,6 +1434,8 @@ def command_plan_approve(args: argparse.Namespace) -> int:
         if plan.get("status") != "draft":
             raise ValueError(f"plan {plan_id} is not draft: {plan.get('status')}")
         ai_review = plan.get("ai_review")
+        if plan.get("workflow_contract") == "v1" and not isinstance(ai_review, dict):
+            raise ValueError(f"plan {plan_id} requires cross-review before approval")
         if ai_review is not None and not isinstance(ai_review, dict):
             raise ValueError(f"plan {plan_id} has malformed ai_review")
         if isinstance(ai_review, dict) and ai_review.get("status") != "approved":
@@ -1450,6 +1484,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
 def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], explicit_target: str | None) -> None:
     """Require the generated docs PR to be merged before approving a workflow plan."""
     plan_id = safe_id(str(plan.get("plan_id") or ""), "plan_id")
+    contract_required = plan.get("workflow_contract") == "v1"
     targets: list[Path] = []
     if explicit_target:
         targets = [expand_path(explicit_target, workspace)]
@@ -1492,11 +1527,15 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
                 check_path(candidate_root, workspace)
                 raise ValueError(f"plan {plan_id} workflow worktree exists but its manifest is missing")
     if not manifest_candidates:
+        if contract_required:
+            raise ValueError(f"plan {plan_id} requires a workflow docs manifest and merged docs PR")
         if any((target.parent / f"{target.name}-workflow-{plan_id}").is_dir() for target in targets):
             raise ValueError(f"plan {plan_id} workflow docs manifest is missing; docs PR status cannot be verified")
         return
     candidates_with_pr = [item for item in manifest_candidates if isinstance(item[2].get("docs_pr"), dict) and item[2].get("docs_pr")]
     if not candidates_with_pr:
+        if contract_required:
+            raise ValueError(f"plan {plan_id} requires a workflow docs PR before approval")
         raise ValueError(f"plan {plan_id} requires a docs PR before approval")
     for pr_repo, manifest_path, manifest in candidates_with_pr:
         docs_pr = manifest.get("docs_pr")
@@ -2536,6 +2575,296 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
     return 0
 
 
+def workflow_docs_manifest_path(workspace: Path, repo_dir: str, plan_id: str) -> Path:
+    target = expand_path(repo_dir, workspace)
+    if target == workspace or workspace not in target.parents:
+        raise ValueError("workflow docs repository must stay inside workspace")
+    check_path(target, workspace)
+    docs_worktree = target.parent / f"{target.name}-workflow-{plan_id}"
+    candidates = [
+        docs_worktree / "docs" / "workflows" / plan_id / "workflow.json",
+        target / "docs" / "workflows" / plan_id / "workflow.json",
+    ]
+    for manifest_path in candidates:
+        if manifest_path.is_file() and not manifest_path.is_symlink():
+            return manifest_path
+    return candidates[0]
+
+
+def command_workflow_review_sync(args: argparse.Namespace) -> int:
+    """Import cross-review results for the workflow docs PR's current head."""
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    plan_id = safe_id(args.plan_id, "plan_id")
+    with assignment_lock(root):
+        plan_path_value = plan_path(root, plan_id)
+        plan = read_object(plan_path_value, "plan")
+        if plan.get("status") != "draft" or plan.get("workflow_contract") != "v1":
+            raise ValueError("workflow review sync requires a draft plan with workflow_contract=v1")
+        repo = plan.get("repo")
+        repo_dir = plan.get("repo_dir")
+        manifest = None
+        if isinstance(repo_dir, str) and repo_dir:
+            manifest_path = workflow_docs_manifest_path(workspace, repo_dir, plan_id)
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                pass
+        docs_pr = manifest.get("docs_pr") if isinstance(manifest, dict) else None
+        if not isinstance(repo, str) or "/" not in repo or not isinstance(docs_pr, dict) or not isinstance(docs_pr.get("number"), int):
+            raise ValueError(f"plan {plan_id} needs a unique repo/repo_dir and workflow docs PR before review sync")
+    try:
+        completed = subprocess.run(
+            ["bash", str(ROOT / "cross-review" / "status.sh"), repo, str(docs_pr["number"]), "--json"],
+            capture_output=True, text=True, timeout=25, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError(f"cross-review status lookup failed: {type(exc).__name__}") from exc
+    if completed.returncode != 0:
+        raise ValueError(completed.stderr.strip() or "cross-review status lookup failed")
+    try:
+        review = json.loads(completed.stdout)
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("cross-review status returned invalid JSON") from exc
+    if not isinstance(review, dict) or review.get("github_repo") != repo or review.get("number") != docs_pr["number"]:
+        raise ValueError("cross-review status does not match the workflow docs PR")
+    head = review.get("head_sha")
+    status = review.get("status")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head) or status not in PLAN_REVIEW_STATUSES:
+        raise ValueError("cross-review status is missing a valid head or review state")
+    findings = []
+    for provider, result in sorted((review.get("reviews") or {}).items()):
+        if isinstance(result, dict):
+            findings.append(json.dumps({
+                "provider": provider, "verdict": result.get("verdict"),
+                "severity_counts": result.get("sev", {}),
+                "tests_failed": bool(result.get("tests_failed")), "secrets": bool(result.get("secrets")),
+            "report": result.get("report"),
+            }, ensure_ascii=False, sort_keys=True))
+    if status == "needs_human" and review.get("reason"):
+        findings.append(str(review["reason"]))
+    with assignment_lock(root):
+        plan = read_object(plan_path_value, "plan")
+        previous = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        history = previous.get("history", [])
+        if not isinstance(history, list):
+            history = []
+        previous_head = previous.get("reviewed_head")
+        if previous_head and previous_head != head and previous.get("head_sha") != head:
+            history = [*history, {key: value for key, value in previous.items() if key != "history"}]
+        plan["ai_review"] = {
+            **previous,
+            "status": status,
+            "critic_findings": findings if status in {"changes_requested", "needs_human"} else [],
+            "verifier_findings": [],
+            "head_sha": head,
+            "reviewed_head": head if status in {"approved", "changes_requested"} else previous_head,
+            "expected_reviewers": review.get("expected_reviewers", []),
+            "missing_reviewers": review.get("missing_reviewers", []),
+            "pr_state": review.get("pr_state"),
+            "history": history,
+            "updated_at": now(),
+        }
+        plan["updated_at"] = now()
+        write_assignment_record(plan_path_value, plan)
+    print(json.dumps({"plan_id": plan_id, "review": plan["ai_review"]}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def mark_workflow_plan_needs_human(root: Path, path: Path, reason: str) -> None:
+    with assignment_lock(root):
+        current = read_object(path, "plan")
+        prior = current.get("ai_review") if isinstance(current.get("ai_review"), dict) else {}
+        current["ai_review"] = {**prior, "status": "needs_human", "critic_findings": [reason], "updated_at": now()}
+        current["updated_at"] = now()
+        write_assignment_record(path, current)
+
+
+def sync_workflow_task_reviews(workspace: Path, root: Path, task_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Copy current-head cross-review status onto active implementation tasks."""
+    synced = []
+    considered = 0
+    for task in sorted(task_records, key=lambda item: str(item.get("updated_at") or ""), reverse=True):
+        if task.get("task_status") == "done" or task.get("state") == "done":
+            continue
+        if task.get("phase") not in {"code_review", "code_human_review"} and task.get("task_status") != "ready_for_review":
+            continue
+        repo = task.get("repo")
+        pr = task.get("pr")
+        if not isinstance(repo, str) or "/" not in repo or not isinstance(pr, int):
+            continue
+        if considered >= 6:
+            break
+        considered += 1
+        try:
+            result = subprocess.run(
+                ["bash", str(ROOT / "cross-review" / "status.sh"), repo, str(pr), "--json"],
+                capture_output=True, text=True, timeout=25, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode != 0:
+            continue
+        try:
+            payload = json.loads(result.stdout)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict) or payload.get("github_repo") != repo or payload.get("number") != pr:
+            continue
+        head = payload.get("head_sha")
+        statuses = {"pending": "pending", "approved": "approved", "changes_requested": "changes_requested", "needs_human": "needs_you"}
+        status = statuses.get(payload.get("status"))
+        if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head) or not status:
+            continue
+        reviewers = payload.get("reviews") if isinstance(payload.get("reviews"), dict) else {}
+        summary = "; ".join(
+            f"{provider}: {value.get('verdict', '?')}" for provider, value in sorted(reviewers.items())
+            if isinstance(value, dict)
+        )
+        missing = payload.get("missing_reviewers") if isinstance(payload.get("missing_reviewers"), list) else []
+        if missing:
+            summary = f"{summary}; 待ち={','.join(str(value) for value in missing)}" if summary else f"待ち={','.join(str(value) for value in missing)}"
+        if payload.get("reason"):
+            summary = f"{summary}; {payload['reason']}" if summary else str(payload["reason"])
+        current_review = task.get("review") if isinstance(task.get("review"), dict) else {}
+        if current_review.get("head_sha") == head and current_review.get("status") == status and current_review.get("summary") == summary:
+            continue
+        task_path = path_for(root, "tasks", safe_id(str(task.get("task_id") or ""), "task_id"))
+        with assignment_lock(root):
+            current = read_object(task_path, "task")
+            current["review"] = {
+                "status": status, "summary": summary, "head_sha": head,
+                "expected_reviewers": payload.get("expected_reviewers", []),
+                "missing_reviewers": missing, "pr_state": payload.get("pr_state"),
+                "updated_at": now(),
+            }
+            current["updated_at"] = now()
+            write_assignment_record(task_path, current)
+        synced.append({"task_id": task.get("task_id"), "status": status, "head_sha": head})
+    return synced
+
+
+def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
+    """Create/update workflow docs PRs and import their cross-review state."""
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    plans_dir = root / "plans"
+    task_records = []
+    for task_path in sorted((root / "tasks").glob("*.json")):
+        try:
+            task_records.append(read_object(task_path, "task"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+    results = []
+    for path in sorted(plans_dir.glob("*.json")) if plans_dir.is_dir() else []:
+        try:
+            plan = read_object(path, "plan")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if plan.get("status") != "draft" or plan.get("workflow_contract") != "v1":
+            continue
+        plan_id = safe_id(str(plan.get("plan_id") or path.stem), "plan_id")
+        plan_tasks = [task for task in task_records if task.get("plan_id") == plan_id]
+        plan_work = [task for task in plan_tasks if task.get("plan_work") is True]
+        draft_done = max((task for task in plan_work
+                          if str(task.get("task_id") or "").startswith("plan-work-draft-")
+                          and (task.get("state") == "done" or task.get("task_status") == "done")),
+                         key=lambda task: str(task.get("completed_at") or task.get("updated_at") or ""), default=None)
+        review_done = max((task for task in plan_work
+                           if str(task.get("task_id") or "").startswith("plan-work-review-")
+                           and (task.get("state") == "done" or task.get("task_status") == "done")),
+                          key=lambda task: str(task.get("completed_at") or task.get("updated_at") or ""), default=None)
+        repo_dir = plan.get("repo_dir")
+        repo = plan.get("repo")
+        manifest_path = workflow_docs_manifest_path(workspace, repo_dir, plan_id) if isinstance(repo_dir, str) and repo_dir else None
+        manifest = {}
+        if manifest_path and manifest_path.is_file() and not manifest_path.is_symlink():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                manifest = {}
+        docs_pr = manifest.get("docs_pr") if isinstance(manifest, dict) else None
+        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        refresh_review_task = (
+            docs_pr and review.get("status") == "changes_requested" and review_done
+            and automation.get("processed_review_task") != review_done.get("task_id")
+        )
+        create_docs_pr = not docs_pr and draft_done is not None
+        if create_docs_pr or refresh_review_task:
+            task = review_done if refresh_review_task else draft_done
+            if create_docs_pr and not plan.get("task_ids"):
+                reason = "plan-work draft completed without creating implementation tasks"
+                mark_workflow_plan_needs_human(root, path, reason)
+                results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+                continue
+            if not isinstance(repo, str) or "/" not in repo or not isinstance(repo_dir, str) or not repo_dir:
+                reason = plan.get("workflow_target", {}).get("reason") if isinstance(plan.get("workflow_target"), dict) else "target repository is missing or ambiguous"
+                mark_workflow_plan_needs_human(root, path, str(reason))
+                results.append({"plan_id": plan_id, "state": "needs_human", "reason": str(reason)})
+                continue
+            target = Path(repo_dir).expanduser().resolve()
+            if workspace not in target.parents or not target.is_dir():
+                reason = "target repository is outside workspace or missing"
+                mark_workflow_plan_needs_human(root, path, reason)
+                results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+                continue
+            actor = task.get("agent") if isinstance(task, dict) else None
+            if actor not in {"claude", "codex", "deepseek"}:
+                reason = "plan-work task has no cross-review provider identity"
+                mark_workflow_plan_needs_human(root, path, reason)
+                results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+                continue
+            command = [
+                str(ROOT / "bin" / "agent-workflow-docs-pr"), "--workspace", str(workspace),
+                "--target-repo", str(target), "--plan-id", plan_id, "--force",
+            ]
+            env = dict(os.environ, CROSS_REVIEW_AGENT=actor, AGENT_WORKFLOW_PROVIDER=actor)
+            try:
+                completed = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False, env=env)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                completed = None
+                failure = type(exc).__name__
+            else:
+                failure = "docs PR creation failed" if completed.returncode != 0 else ""
+            if completed is None or completed.returncode != 0:
+                mark_workflow_plan_needs_human(root, path, failure)
+                results.append({"plan_id": plan_id, "state": "needs_human", "reason": failure})
+                continue
+            if refresh_review_task:
+                with assignment_lock(root):
+                    current = read_object(path, "plan")
+                    current["workflow_automation"] = {
+                        **(current.get("workflow_automation") if isinstance(current.get("workflow_automation"), dict) else {}),
+                        "processed_review_task": review_done.get("task_id"), "updated_at": now(),
+                    }
+                    write_assignment_record(path, current)
+        if docs_pr:
+            sync = subprocess.run(
+                [str(ROOT / "bin" / "agent-status"), "workflow-review-sync", "--workspace", str(workspace),
+                 "--state-root", str(root), "--plan-id", plan_id],
+                capture_output=True, text=True, timeout=35, check=False,
+            )
+            if sync.returncode != 0:
+                results.append({"plan_id": plan_id, "state": "pending", "reason": "cross-review result is not available yet"})
+                continue
+            try:
+                sync_result = json.loads(sync.stdout)
+            except (ValueError, TypeError, json.JSONDecodeError):
+                results.append({"plan_id": plan_id, "state": "pending", "reason": "cross-review sync returned invalid data"})
+                continue
+            synced_review = sync_result.get("review", {}) if isinstance(sync_result, dict) else {}
+            if refresh_review_task and synced_review.get("head_sha") == review.get("reviewed_head"):
+                reason = "plan-work review ended without updating workflow artifacts; inspect its result before retrying"
+                mark_workflow_plan_needs_human(root, path, reason)
+                results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+                continue
+            results.append({"plan_id": plan_id, "state": synced_review.get("status", "pending")})
+    task_reviews = sync_workflow_task_reviews(workspace, root, task_records)
+    print(json.dumps({"task_reviews": task_reviews, "workflows": results}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agent-status")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2569,6 +2898,13 @@ def main(argv: list[str] | None = None) -> int:
     workflow_artifacts.add_argument("--plan-id", required=True)
     workflow_artifacts.add_argument("--target-workspace")
     workflow_artifacts.add_argument("--force", action="store_true")
+    workflow_review_sync = sub.add_parser("workflow-review-sync")
+    workflow_review_sync.add_argument("--workspace", default=".")
+    workflow_review_sync.add_argument("--state-root")
+    workflow_review_sync.add_argument("--plan-id", required=True)
+    workflow_pipeline_advance = sub.add_parser("workflow-pipeline-advance")
+    workflow_pipeline_advance.add_argument("--workspace", default=".")
+    workflow_pipeline_advance.add_argument("--state-root")
     plan_create = sub.add_parser("plan-create")
     plan_parser(plan_create)
     requirement_create = sub.add_parser("requirement-create")
@@ -2658,6 +2994,10 @@ def main(argv: list[str] | None = None) -> int:
             return command_summary(args)
         if args.command == "workflow-artifacts":
             return command_workflow_artifacts(args)
+        if args.command == "workflow-review-sync":
+            return command_workflow_review_sync(args)
+        if args.command == "workflow-pipeline-advance":
+            return command_workflow_pipeline_advance(args)
         if args.command == "plan-create":
             return command_plan_create(args)
         if args.command == "requirement-create":

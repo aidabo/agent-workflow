@@ -160,17 +160,16 @@ def _latest_interview(root: Path, run_id: str | None = None) -> dict[str, Any] |
 
 
 def _materialize_workflow_artifacts(command: dict[str, Any], root: Path, plan_id: str, allow_auto_target: bool = False) -> dict[str, Any]:
-    """Refresh docs artifacts after a task identifies an unambiguous product repo."""
+    """Report readiness; generated docs belong in the dedicated docs-PR worktree."""
     if not allow_auto_target:
         return {"state": "needs_human", "reason": "repo_dir is not recorded"}
-    args = [str(ROOT / "bin/agent-status"), "workflow-artifacts", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id]
-    completed = subprocess.run(args, capture_output=True, text=True, check=False)
-    if completed.returncode != 0:
-        return {"state": "needs_human", "reason": completed.stderr.strip() or completed.stdout.strip() or "workflow artifact materialization failed"}
-    try:
-        return {"state": "materialized", **json.loads(completed.stdout)}
-    except json.JSONDecodeError:
-        return {"state": "needs_human", "reason": "workflow artifact command returned invalid JSON"}
+    plan = read_json(root / "plans" / f"{plan_id}.json")
+    repo_dir = plan.get("repo_dir") if isinstance(plan, dict) else None
+    return {
+        "state": "deferred",
+        "target_repo": repo_dir,
+        "reason": "workflow docs are materialized in the dedicated docs-PR worktree after plan/task drafting",
+    }
 
 
 def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
@@ -243,16 +242,56 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                         raise ValueError("interview requirement is missing or malformed")
                     if requirement.get("confirmation_status") != "pending":
                         raise ValueError("interview summary is already confirmed")
+                    # Confirmation is the workflow handoff: create one deterministic
+                    # draft plan so the always-on monitor can assign plan-work. Write
+                    # the plan first so a transient failure leaves the confirmation
+                    # retryable; the existing plan is reused on that retry.
+                    plan_id = safe_id(f"plan-{requirement['requirement_id']}", "plan_id")
+                    plan_path = root / "plans" / f"{plan_id}.json"
+                    plan = read_json(plan_path)
+                    for other_path in (root / "plans").glob("*.json"):
+                        if other_path == plan_path:
+                            continue
+                        other = read_json(other_path)
+                        if (isinstance(other, dict)
+                                and other.get("requirement_id") == requirement["requirement_id"]
+                                and other.get("status") in {"draft", "approved"}):
+                            raise ValueError(
+                                f"an active plan already exists for requirement {requirement['requirement_id']}: "
+                                f"{other.get('plan_id') or other_path.stem}"
+                            )
+                    if not plan:
+                        plan_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        spec = {key: requirement.get(key) for key in (
+                            "background", "problem", "users", "acceptance_criteria", "scope",
+                            "non_goals", "constraints", "open_questions", "assumptions", "risk_level",
+                        )}
+                        plan = {
+                            "plan_id": plan_id,
+                            "requirement_id": requirement["requirement_id"],
+                            "title": requirement.get("desired_outcome") or "workflow plan",
+                            "requirement": requirement.get("desired_outcome"),
+                            **spec,
+                            "task_ids": [],
+                            "interview": requirement.get("interview", {}),
+                            "workflow_contract": "v1",
+                            "status": "draft",
+                            "created_at": now(),
+                            "updated_at": now(),
+                        }
+                        atomic_write(plan_path, plan)
+                    elif plan.get("requirement_id") != requirement["requirement_id"] or plan.get("status") not in {"draft", "approved"}:
+                        raise ValueError(f"an active plan already exists for requirement {requirement['requirement_id']}")
                     requirement["confirmation_status"] = "confirmed"
-                    requirement["confirmed_at"] = now()
-                    requirement["confirmed_by"] = command["actor"]
+                    requirement["confirmed_at"] = requirement.get("confirmed_at") or now()
+                    requirement["confirmed_by"] = requirement.get("confirmed_by") or command["actor"]
                     requirement["updated_at"] = now()
                     atomic_write(requirement_path, requirement)
                     run["state"] = "confirmed"
-                    run["confirmed_at"] = now()
+                    run["confirmed_at"] = run.get("confirmed_at") or now()
                     run["updated_at"] = now()
                     atomic_write(run_path, run)
-                    return {"run": run, "requirement": requirement, "confirmed": True}
+                    return {"run": run, "requirement": requirement, "plan": plan, "confirmed": True}
                 if action == "close":
                     if not run.get("interactive"):
                         raise ValueError("only interactive interviews can be closed")
@@ -433,6 +472,17 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("plan requires explicit confirmation of the interview summary")
         plan_id = safe_id(str(params.get("plan_id") or f"plan-{requirement['requirement_id']}"), "plan_id")
         title = str(params.get("title") or requirement.get("desired_outcome") or "workflow plan")
+        for candidate_path in (root / "plans").glob("*.json"):
+            if candidate_path.stem == plan_id:
+                continue
+            candidate = read_json(candidate_path)
+            if (isinstance(candidate, dict)
+                    and candidate.get("requirement_id") == requirement["requirement_id"]
+                    and candidate.get("status") in {"draft", "approved"}):
+                raise ValueError(
+                    f"an active plan already exists for requirement {requirement['requirement_id']}: "
+                    f"{candidate.get('plan_id') or candidate_path.stem}"
+                )
         existing_plan = read_json(root / "plans" / f"{plan_id}.json")
         if isinstance(existing_plan, dict) and existing_plan:
             if existing_plan.get("requirement_id") != requirement["requirement_id"]:
