@@ -620,10 +620,19 @@ def color_workflow_warning(line: str) -> str:
 
 
 def color_pipeline_line(line: str) -> str:
+    if line.startswith("  Active / Pending"):
+        return f"{MAGENTA}{BOLD}{line}{RESET}"
+    if line.startswith("  Recent Pipeline Events"):
+        return f"{MAGENTA}{BOLD}{line}{RESET}"
+    if not line.startswith("  pipeline:"):
+        return line
+    prefix, separator, body = line[len("  pipeline:"):].partition("  ")
+    if not separator:
+        return line
     for tag, color in (("Interview:", YELLOW + BOLD), ("PlanReview", YELLOW + BOLD),
-                       ("Assigned", CYAN + BOLD), ("Queue", RED + BOLD),
-                       ("Recent Pipeline Events", MAGENTA + BOLD)):
-        line = line.replace(tag, f"{color}{tag}{RESET}")
+                       ("Assigned", CYAN + BOLD), ("Queue", RED + BOLD), ("Plan ", YELLOW + BOLD)):
+        if body.startswith(tag):
+            return f"  pipeline: {prefix}  {color}{tag}{RESET}{body[len(tag):]}"
     return line
 
 
@@ -706,12 +715,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     if show_workflow_flow:
         task_offset = min(max(0, task_offset), max(0, artifact_task_count - 4))
     flow_rows = (1 + len(workflow_artifact_lines(state_records("requirements"), plan_records, records, max_tasks=4, task_offset=task_offset))) if show_workflow_flow else 0
-    pipeline_capacity = min(8, max(0, max_orchestrator_rows - 3 - flow_rows - header_count - 3)) if terminal_rows >= 24 and terminal_columns >= 100 else 0
-    pipeline_details = workflow_pipeline_lines(state_root(), requirement_records, plan_records, records, pipeline_capacity)
-    pipeline_rows = visual_rows(pipeline_details, terminal_columns)
-    available_orchestrator_rows = max(0, max_orchestrator_rows - 3 - flow_rows - header_count - pipeline_rows)
+    available_without_pipeline = max(0, max_orchestrator_rows - 3 - flow_rows - header_count)
     # Compact panes keep plan actions ahead of unassigned detail rows.
-    plan_budget = max(0, available_orchestrator_rows - (1 if unassigned_count and terminal_rows >= 24 else 0))
+    plan_budget = max(0, available_without_pipeline - (1 if unassigned_count and terminal_rows >= 24 else 0))
     if terminal_rows < 24 and any(plan_action_command(action) for action in visible_plan_actions):
         plan_budget = max(plan_budget, 2)
     def plan_rows(with_guidance: bool) -> tuple[int, int]:
@@ -733,7 +739,12 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     if visible_plan_count and not max_plan_details:
         max_plan_details, rendered_plan_rows = plan_rows(False)
         include_guidance = False
-    remaining_orchestrator_rows = max(0, available_orchestrator_rows - rendered_plan_rows)
+    remaining_after_plans = max(0, available_without_pipeline - rendered_plan_rows)
+    pipeline_reserve = 1 if unassigned_count and terminal_rows >= 24 else 0
+    pipeline_capacity = min(8, max(0, remaining_after_plans - pipeline_reserve)) if terminal_rows >= 24 and terminal_columns >= 100 else 0
+    pipeline_details = workflow_pipeline_lines(state_root(), requirement_records, plan_records, records, pipeline_capacity)
+    pipeline_rows = visual_rows(pipeline_details, terminal_columns)
+    remaining_orchestrator_rows = max(0, remaining_after_plans - pipeline_rows)
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
                                             max_plan_details=max_plan_details, include_guidance=include_guidance,
@@ -788,6 +799,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     completed_count = sum(1 for record in records if record.get("state") == "done" or record.get("task_status") == "done")
     pipeline_count_label = f" | pipeline (未割当:{unassigned_count} / 実行中:{running_count} / 完了:{completed_count})" if pipeline_details else ""
     plan_heading = truncate_display(f"計画・設計 | plan / review / 次{pipeline_count_label}", terminal_columns)
+    task_summary_lines = [] if pipeline_details else [orchestrator[1]]
     output = [
         header_line,
         *provider_lines,
@@ -799,11 +811,11 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
-        *([orchestrator[1]] if show_workflow_flow else (
+        *(task_summary_lines if show_workflow_flow else (
             [f"{BOLD}{CYAN}TASK | task / agent / state / 次{RESET}",
-             orchestrator[1], *implementation_details, *tasks]
+             *task_summary_lines, *implementation_details, *tasks]
             if terminal_rows >= 20 and task_capacity > 0 and task_rows >= 2
-            else [orchestrator[1], *implementation_details]
+            else [*task_summary_lines, *implementation_details]
         )),
     ]
     # The final guard protects against wrapped/optional rows added by future

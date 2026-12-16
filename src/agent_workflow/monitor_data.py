@@ -486,11 +486,11 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     return lines
 
 
-def pipeline_event_lines(root: Path, limit: int = 3) -> list[str]:
+def pipeline_event_lines(root: Path, limit: int = 3, events: list[dict] | None = None) -> list[str]:
     """Render a small allowlisted summary of recent persisted pipeline events."""
     stage_labels = {
         "interview": "Interview", "plan": "Plan", "plan_review": "PlanReview",
-        "implementation": "Assign", "done": "Done", "task": "Task",
+        "implementation": "実装", "done": "Done", "task": "Task",
         "coding": "Coding", "test": "Test", "code_review": "CodeReview",
     }
     action_labels = {
@@ -505,7 +505,8 @@ def pipeline_event_lines(root: Path, limit: int = 3) -> list[str]:
         "task_state_updated": "task状態を更新", "task_pr_merged": "PR mergeを検出",
     }
     rendered: list[str] = []
-    for event in reversed(read_pipeline_events(root, limit)):
+    history = events if events is not None else read_pipeline_events(root, limit)
+    for event in reversed(history[-max(1, limit):]):
         stage = stage_labels.get(event.get("stage"), "Workflow")
         action = action_labels.get(event.get("action"), "状態を更新")
         target = next((event.get(key) for key in ("task_id", "plan_id", "requirement_id")
@@ -526,11 +527,15 @@ def pipeline_event_lines(root: Path, limit: int = 3) -> list[str]:
     return rendered
 
 
-def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: list[dict], records: list[dict], max_review_rounds: int) -> list[tuple[str, str]]:
-    by_requirement = {item.get("requirement_id"): item for item in requirements if isinstance(item.get("requirement_id"), str)}
+def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: list[dict], records: list[dict],
+                           max_review_rounds: int, event_history: list[dict]) -> list[tuple[str, str]]:
+    by_requirement = {
+        item.get("requirement_id"): item for item in requirements
+        if isinstance(item.get("requirement_id"), str) and SAFE_ID.fullmatch(item["requirement_id"])
+    }
     task_by_plan: dict[str, list[dict]] = {}
     for task in records:
-        if isinstance(task.get("plan_id"), str):
+        if isinstance(task.get("plan_id"), str) and SAFE_ID.fullmatch(task["plan_id"]) and task.get("plan_work") is not True:
             task_by_plan.setdefault(task["plan_id"], []).append(task)
     run_records: dict[str, dict] = {}
     run_dir = root / "orchestrator" / "runs"
@@ -550,12 +555,9 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
     seen_runs: set[str] = set()
     for plan in plan_records:
         plan_id = plan.get("plan_id")
-        if not isinstance(plan_id, str) or plan.get("status") not in {"draft", "approved"}:
+        if not isinstance(plan_id, str) or not SAFE_ID.fullmatch(plan_id) or plan.get("status") not in {"draft", "approved"}:
             continue
-        tasks = task_by_plan.get(plan_id, [])
-        unfinished = [task for task in tasks if task.get("state") != "done" and task.get("task_status") != "done"]
-        if tasks and not unfinished:
-            continue
+        plan_display_id = short_text(plan_id, 30)
         requirement_id = plan.get("requirement_id")
         requirement = by_requirement.get(requirement_id) if isinstance(requirement_id, str) else None
         if requirement:
@@ -563,36 +565,49 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             interview = requirement.get("interview") if isinstance(requirement.get("interview"), dict) else {}
             if isinstance(interview.get("run_id"), str):
                 seen_runs.add(interview["run_id"])
+        tasks = task_by_plan.get(plan_id, [])
+        unfinished = [task for task in tasks if task.get("state") != "done" and task.get("task_status") != "done"]
+        if tasks and not unfinished:
+            continue
         title = short_text((requirement or {}).get("desired_outcome") or plan.get("title") or requirement_id or plan_id, 36)
         ai_review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
         unassigned = [task for task in unfinished if is_pipeline_unassigned(task)]
         running = [task for task in unfinished if task.get("agent") and not is_assignment_pending(task)]
-        if running:
+        active_plan_work = [task for task in records if task.get("plan_id") == plan_id
+                            and task.get("plan_work") is True
+                            and task.get("state") != "done" and task.get("task_status") != "done"]
+        if active_plan_work:
+            task = active_plan_work[0]
+            work_stage = "PlanReview" if "review" in str(task.get("task_id") or "") else "Plan"
+            owner = short_text(task.get("agent") or "未割当", 12)
+            progress = "作業中" if task.get("state") == "busy" else "割当待ち"
+            label = f"{work_stage} {owner} {progress}"
+        elif running:
             task = running[0]
             progress = "実行中" if task.get("state") == "busy" or task.get("task_status") == "in_progress" else "開始待ち"
-            label = f"Assigned {plan_id} → {short_text(task.get('task_id'), 30)} ({short_text(task.get('agent'), 12)} {progress})"
+            label = f"Assigned {plan_display_id} → {short_text(task.get('task_id'), 30)} ({short_text(task.get('agent'), 12)} {progress})"
         elif unassigned:
             by_id = {item.get("task_id"): item for item in records if isinstance(item.get("task_id"), str)}
             plans = {item.get("plan_id"): item for item in plan_records if isinstance(item.get("plan_id"), str)}
             reason = unassigned_reason(unassigned[0], by_id, plans, records)
             label = f"Queue {len(unassigned)}件 (理由: {short_text(reason, 38)})"
         elif ai_review.get("status") in {"pending", "changes_requested", "needs_human"}:
-            review_events = [event for event in read_pipeline_events(root, 200)
+            review_events = [event for event in event_history
                              if event.get("plan_id") == plan_id and event.get("stage") == "plan_review"
                              and event.get("action") == "plan_review_imported"]
             round_count = ai_review.get("round") if isinstance(ai_review.get("round"), int) else max(1, len(review_events))
             label = f"PlanReview {min(round_count, max_review_rounds)}/{max_review_rounds} (critic/verifier確認中)"
         elif plan.get("status") == "draft":
-            label = f"Plan {plan_id} (人のapprove待ち)" if ai_review.get("status") == "approved" else f"Plan {plan_id} (草案・review待ち)"
+            label = f"Plan {plan_display_id} (人のapprove待ち)" if ai_review.get("status") == "approved" else f"Plan {plan_display_id} (草案・review待ち)"
         elif unfinished:
-            label = f"Queue {plan_id} (task割当待ち)"
+            label = f"Queue {plan_display_id} (task割当待ち)"
         else:
-            label = f"Plan {plan_id} (task未作成)"
+            label = f"Plan {plan_display_id} (task未作成)"
         items.append((str(plan.get("updated_at") or ""), f"  pipeline: {short_text(requirement_id or plan_id, 24)}  {label} | {title}"))
 
     for requirement in requirements:
         requirement_id = requirement.get("requirement_id")
-        if not isinstance(requirement_id, str) or requirement_id in seen_requirements:
+        if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id) or requirement_id in seen_requirements:
             continue
         if requirement.get("status") not in {"needs_clarification", "clarified"}:
             continue
@@ -601,22 +616,27 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
         if run and isinstance(run.get("run_id"), str):
             seen_runs.add(run["run_id"])
         title = short_text(requirement.get("desired_outcome") or requirement.get("problem") or requirement_id, 36)
+        stage = "Interview"
         if requirement.get("confirmation_status") != "confirmed":
-            label = "Interview: summary確認待ち"
+            label = "summary確認待ち"
         elif run:
             questions = run.get("questions") if isinstance(run.get("questions"), list) else []
             answers = run.get("answers") if isinstance(run.get("answers"), list) else []
             remaining = max(0, len(questions) - len(answers))
             round_no = run.get("round") if isinstance(run.get("round"), int) else interview.get("round", 1)
             if run.get("state") == "awaiting_answer":
-                label = f"Interview: 回答待ち R{round_no} 残質問{remaining}件"
+                label = f"回答待ち R{round_no} 残質問{remaining}件"
             elif run.get("state") == "awaiting_confirmation":
-                label = "Interview: summary確認待ち"
+                label = "summary確認待ち"
+            elif run.get("state") in {"confirmed", "completed", "clarified"}:
+                stage = "Plan"
+                label = "plan作成待ち"
             else:
-                label = "Interview: 対話中・次の質問待ち"
+                label = "対話中・次の質問待ち"
         else:
-            label = "Interview: plan作成待ち"
-        items.append((str(requirement.get("updated_at") or ""), f"  pipeline: {short_text(requirement_id, 24)}  Interview: {label} | {title}"))
+            stage = "Plan"
+            label = "plan作成待ち"
+        items.append((str(requirement.get("updated_at") or ""), f"  pipeline: {short_text(requirement_id, 24)}  {stage}: {label} | {title}"))
     for run_id, run in run_records.items():
         if run_id in seen_runs or run.get("state") not in {"interactive", "awaiting_answer", "answered", "awaiting_confirmation"}:
             continue
@@ -669,15 +689,16 @@ def workflow_pipeline_lines(root: Path, requirements: list[dict], plan_records: 
         max_review_rounds = load_workflow_config(workspace / "workflow.yaml")["max_plan_review_rounds"]
     except (OSError, ValueError, TypeError):
         max_review_rounds = 3
-    active = _pipeline_active_items(root, requirements, plan_records, records, max_review_rounds)
-    events = pipeline_event_lines(root, 2)
+    event_history = read_pipeline_events(root, 200)
+    active = _pipeline_active_items(root, requirements, plan_records, records, max_review_rounds, event_history)
+    events = pipeline_event_lines(root, 2, event_history)
     if not active and not events:
         return []
     lines: list[str] = []
     if not active:
         if max_rows == 1:
-            return events[-1:]
-        return ["  Recent Pipeline Events", *events[-(max_rows - 1):]]
+            return events[:1]
+        return ["  Recent Pipeline Events", *events[:max_rows - 1]]
     event_count = min(len(events), 2)
     while event_count and max_rows - 1 - (event_count + 1) < 1:
         event_count -= 1
@@ -689,7 +710,7 @@ def workflow_pipeline_lines(root: Path, requirements: list[dict], plan_records: 
         lines.append(f"  pipeline: … 他 {len(active) - visible}件")
     if event_count:
         lines.append("  Recent Pipeline Events")
-        lines.extend(events[-event_count:])
+        lines.extend(events[:event_count])
     return lines[:max_rows]
 
 
