@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import io
 import fcntl
+from collections import deque
 import hashlib
 import json
 import os
@@ -504,6 +505,14 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             write_assignment_record(path_for(root, "agents", agent), record)
             write_assignment_notification(root, agent, task)
             assigned.append({"task_id": task["task_id"], "agent": agent})
+    for assignment in assigned:
+        task = read_json(path_for(root, "tasks", safe_id(str(assignment["task_id"]), "task_id")))
+        record_pipeline_event(root, {
+            "actor": assignment["agent"], "stage": "implementation", "action": "task_assigned",
+            "status": task.get("task_status") or "unknown", "plan_id": task.get("plan_id"),
+            "task_id": assignment["task_id"], "repo": task.get("repo"), "branch": task.get("branch"),
+            "source": "assign_ready",
+        })
     print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
     return 0
 
@@ -815,6 +824,15 @@ def command_advance(args: argparse.Namespace) -> int:
                 waiting = assignment_result.get("waiting", [])
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             warnings.append("assign-ready failed because workflow task or worker state is invalid")
+    for completed_task in advanced:
+        task_id = completed_task.get("task_id")
+        task = read_json(path_for(root, "tasks", safe_id(str(task_id), "task_id"))) if isinstance(task_id, str) else {}
+        record_pipeline_event(root, {
+            "actor": "monitor", "stage": "done", "action": "task_pr_merged",
+            "status": "done", "plan_id": task.get("plan_id") if isinstance(task, dict) else None,
+            "task_id": task_id, "pr": completed_task.get("pr"),
+            "reason": "implementation PR merged", "source": "advance",
+        })
     print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned,
                       "assignments": assignments, "waiting": waiting, "warnings": warnings},
                      ensure_ascii=False, indent=2))
@@ -927,6 +945,9 @@ def command_plan_review(args: argparse.Namespace) -> int:
         }
         plan["updated_at"] = now()
         write_assignment_record(path, plan)
+    record_pipeline_event(root, actor=os.environ.get("CROSS_REVIEW_AGENT") or "reviewer",
+                          stage="plan_review", action="plan_review_updated",
+                          status=args.review_status or "pending", plan_id=plan_id, source="status")
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
 
@@ -998,6 +1019,9 @@ def command_plan_review_import(args: argparse.Namespace) -> int:
         }
         plan["updated_at"] = now()
         write_assignment_record(path, plan)
+    record_pipeline_event(workspace_root, actor=os.environ.get("CROSS_REVIEW_AGENT") or "reviewer",
+                          stage="plan_review", action="plan_review_imported",
+                          status=review_status, plan_id=plan_id, source="status")
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
 
@@ -1250,6 +1274,72 @@ def assignment_lock(root: Path):
             fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
 
+def append_pipeline_event(root: Path, event: dict[str, Any]) -> dict[str, Any]:
+    """Append a compact, secret-checked workflow transition event."""
+    record = {
+        "schema_version": 1,
+        "event_id": uuid.uuid4().hex,
+        "occurred_at": now(),
+        **event,
+    }
+    try:
+        for key in ("actor", "plan_id", "requirement_id", "task_id", "command_id"):
+            if record.get(key) is not None:
+                safe_id(str(record[key]), key)
+        reject_secret_values(record, "pipeline event")
+    except ValueError:
+        print("agent-status: pipeline event warning: rejected unsafe event", file=os.sys.stderr)
+        return None
+    path = root / "pipeline" / "events.jsonl"
+    try:
+        with assignment_lock(root):
+            if path.parent.is_symlink() or path.is_symlink():
+                raise ValueError("pipeline event path must not be a symlink")
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            path.parent.chmod(0o700)
+            fd = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
+            try:
+                os.fchmod(fd, 0o600)
+                payload = (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+                with os.fdopen(fd, "ab", closefd=False) as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(fd)
+            finally:
+                os.close(fd)
+    except (OSError, ValueError) as exc:
+        print(f"agent-status: pipeline event warning: {type(exc).__name__}", file=os.sys.stderr)
+        return None
+    return record
+
+
+def record_pipeline_event(root: Path, event: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any] | None:
+    """Accept positional records and keyword fields for transition call sites."""
+    return append_pipeline_event(root, {**(event or {}), **fields})
+
+
+def command_pipeline_events(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    limit = args.limit
+    if not 1 <= limit <= 500:
+        raise ValueError("pipeline event limit must be between 1 and 500")
+    path = root / "pipeline" / "events.jsonl"
+    events: deque[dict[str, Any]] = deque(maxlen=limit)
+    with assignment_lock(root):
+        if not path.parent.is_symlink() and path.is_file() and not path.is_symlink():
+            with path.open("r", encoding="utf-8", errors="replace") as stream:
+                for line in stream:
+                    try:
+                        event = json.loads(line)
+                    except (ValueError, TypeError, json.JSONDecodeError):
+                        continue
+                    if isinstance(event, dict) and event.get("schema_version") == 1:
+                        events.append(event)
+    print(json.dumps({"events": list(events), "count": len(events)}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def command_requirement_create(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
@@ -1478,6 +1568,11 @@ def command_plan_approve(args: argparse.Namespace) -> int:
         plan["status"] = "approved"
         plan["updated_at"] = now()
         write_assignment_record(path, plan)
+    append_pipeline_event(root, {
+        "actor": os.environ.get("CROSS_REVIEW_AGENT") or "operator",
+        "stage": "assign", "action": "plan_approved", "status": "approved",
+        "plan_id": plan_id, "requirement_id": plan.get("requirement_id"), "source": "status",
+    })
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
 
@@ -1635,6 +1730,11 @@ def command_assign(args: argparse.Namespace) -> int:
         write_assignment_record(task_path, task)
         write_assignment_record(agent_path, agent_record)
         write_assignment_notification(root, agent, task)
+    append_pipeline_event(root, {
+        "actor": agent, "stage": "implementation", "action": "task_assigned",
+        "status": task.get("task_status") or "unknown", "plan_id": task.get("plan_id"),
+        "task_id": task_id, "repo": task.get("repo"), "branch": task.get("branch"), "source": "status",
+    })
     print(json.dumps({"task": task, "agent": agent_record}, ensure_ascii=False, indent=2))
     return 0
 
@@ -1756,14 +1856,23 @@ def command_plan_create(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     with assignment_lock(root):
-        return _command_plan_create_impl(args)
+        result = _command_plan_create_impl(args)
+    record_pipeline_event(root, actor=os.environ.get("CROSS_REVIEW_AGENT") or "operator",
+                          stage="plan", action="plan_created", status="draft",
+                          plan_id=args.plan_id, requirement_id=args.requirement_id, source="status")
+    return result
 
 
 def command_task_create(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     with assignment_lock(root):
-        return _command_task_create_impl(args)
+        result = _command_task_create_impl(args)
+    record_pipeline_event(root, actor=args.agent or os.environ.get("CROSS_REVIEW_AGENT") or "planner",
+                          stage="plan", action="task_drafted", status="ready",
+                          plan_id=args.plan_id, task_id=args.task_id, repo=args.repo,
+                          branch=args.branch, source="status")
+    return result
 
 
 def validate_enum(value: str | None, values: set[str], label: str) -> None:
@@ -2413,6 +2522,21 @@ def command_status(args: argparse.Namespace) -> int:
     if (args.command == "end" and task.get("plan_work") is True
             and str(task.get("task_id") or "").startswith("plan-work-review-")):
         write_review_return_notification(root, task)
+    if args.command in {"begin", "test", "end"} or any(
+        value is not None for value in (args.phase, args.state, args.task_status, args.pr, args.review_status)
+    ):
+        phase = str(task.get("phase") or "")
+        stage = "plan_review" if task.get("plan_work") is True else (
+            "implementation_review" if phase in {"code_review", "code_human_review"} else phase or "task"
+        )
+        action = {"begin": "task_started", "test": "task_tested", "end": "task_completed"}.get(args.command, "task_state_updated")
+        append_pipeline_event(root, {
+            "actor": agent, "stage": stage, "action": action,
+            "status": task.get("task_status") or task.get("state") or "unknown",
+            "plan_id": task.get("plan_id"), "task_id": task_id,
+            "repo": task.get("repo"), "branch": task.get("branch"), "pr": task.get("pr"),
+            "source": "task_status",
+        })
     print(json.dumps({"task": task, "agent": agent_record}, ensure_ascii=False, indent=2))
     return 0
 
@@ -2999,6 +3123,10 @@ def main(argv: list[str] | None = None) -> int:
     workflow_pipeline_advance.add_argument("--state-root")
     workflow_pipeline_advance.add_argument("--plan-id")
     workflow_pipeline_advance.add_argument("--retry", action="store_true")
+    pipeline_events = sub.add_parser("pipeline-events")
+    pipeline_events.add_argument("--workspace", default=".")
+    pipeline_events.add_argument("--state-root")
+    pipeline_events.add_argument("--limit", type=int, default=20)
     plan_create = sub.add_parser("plan-create")
     plan_parser(plan_create)
     requirement_create = sub.add_parser("requirement-create")
@@ -3092,6 +3220,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_workflow_review_sync(args)
         if args.command == "workflow-pipeline-advance":
             return command_workflow_pipeline_advance(args)
+        if args.command == "pipeline-events":
+            return command_pipeline_events(args)
         if args.command == "plan-create":
             return command_plan_create(args)
         if args.command == "requirement-create":

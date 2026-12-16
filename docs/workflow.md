@@ -63,7 +63,12 @@ agentだけでは決められない場合に限る。
 ```yaml
 continue_after_review: true
 review_followup_mode: blocking
+auto_plan_to_assign: true
+max_plan_review_rounds: 3
+auto_continue_after_merge: true
 ```
+
+`auto_plan_to_assign`は既定でfalse、`max_plan_review_rounds`は3。`auto_continue_after_merge`はnullを既存の`auto_advance`設定の継承値として予約し、明示時はtrue/falseで上書きする予定である。これらはパイプライン自動化の段階導入用設定であり、各設定の動作は対応する自動化機能が導入された段階から有効になる。Task 1の設定・イベント基盤だけではplanの自動承認やmerge後dispatchは起動しない。
 
 `blocking`はCHANGES_REQUESTED、[高]／[中]指摘、テスト失敗、秘密値検出をfollow-up対象にする。`all`はこれに加えてreviewerの提案も対象にする。既存taskがある場合はtaskを上書きせず、欠けたfollow-up eventだけを補修する。
 

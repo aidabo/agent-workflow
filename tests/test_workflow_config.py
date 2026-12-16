@@ -1,3 +1,5 @@
+import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +12,14 @@ from agent_workflow.workflow_config import load_workflow_config
 
 
 class WorkflowConfigTests(unittest.TestCase):
+    def test_existing_auto_flags_keep_legacy_scalar_compatibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "workflow.yaml"
+            path.write_text("auto_advance: 1\nauto_assign: yes\n", encoding="utf-8")
+            config = load_workflow_config(path)
+            self.assertEqual(config["auto_advance"], 1)
+            self.assertEqual(config["auto_assign"], "yes")
+
     def test_loads_review_continuation_and_session_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "workflow.yaml"
@@ -25,6 +35,37 @@ class WorkflowConfigTests(unittest.TestCase):
             self.assertEqual(config["review_followup_mode"], "all")
             self.assertTrue(config["continue_after_review"])
             self.assertEqual(config["monitor_session"], "monitor")
+
+    def test_autonomous_pipeline_settings_default_safe_and_resolve_when_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "workflow.yaml"
+            defaults = load_workflow_config(path)
+            self.assertFalse(defaults["auto_plan_to_assign"])
+            self.assertEqual(defaults["max_plan_review_rounds"], 3)
+            self.assertIsNone(defaults["auto_continue_after_merge"])
+
+            path.write_text(
+                "auto_plan_to_assign: true\n"
+                "max_plan_review_rounds: 2\n"
+                "auto_continue_after_merge: true\n"
+            )
+            config = load_workflow_config(path)
+            self.assertTrue(config["auto_plan_to_assign"])
+            self.assertEqual(config["max_plan_review_rounds"], 2)
+            self.assertTrue(config["auto_continue_after_merge"])
+            rendered = subprocess.run(
+                [str(ROOT / "bin/agent-workflow"), "config", "--workspace", tmp, "--config", str(path)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(rendered.returncode, 0, rendered.stderr)
+            output = json.loads(rendered.stdout)["config"]
+            self.assertTrue(output["auto_plan_to_assign"])
+            self.assertEqual(output["max_plan_review_rounds"], 2)
+            self.assertTrue(output["auto_continue_after_merge"])
+
+            path.write_text("max_plan_review_rounds: 0\n")
+            with self.assertRaises(ValueError):
+                load_workflow_config(path)
 
     def test_rejects_unknown_or_nested_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:

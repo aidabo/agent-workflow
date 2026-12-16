@@ -332,6 +332,16 @@ agents:
             self.assertEqual(result["state"], "succeeded")
             self.assertIn("## 仕様", result["result"]["summary"]["markdown"])
 
+    def test_failed_interview_command_does_not_emit_success_transition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            enqueue(workspace, root, "codex", "interview", {"action": "close", "requirement_id": "missing"}, "failed-close")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "failed")
+            event_path = root / "pipeline/events.jsonl"
+            self.assertFalse(event_path.exists())
+
     def test_explain_video_writes_manifest_from_spec_plan_and_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
@@ -575,6 +585,9 @@ agents:
             self.assertIn("requires cross-review", approved["error"])
             self.assertEqual(json.loads((root / "plans" / f"{plan_id}.json").read_text())["status"], "draft")
             self.assertIsNone(json.loads((root / "tasks/task-flow-1.json").read_text())["agent"])
+            events = [json.loads(line) for line in (root / "pipeline/events.jsonl").read_text().splitlines()]
+            self.assertIn("summary_ready", [item["action"] for item in events])
+            self.assertIn("summary_confirmed", [item["action"] for item in events])
 
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:

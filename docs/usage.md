@@ -62,6 +62,7 @@ REPOS=(
 | `orchestrator command` | agent paneからcanonical commandをqueueへ送る | `status`／`tasks`／`task`の確認 |
 | `orchestrator controller` | queueを処理してresultをstateへ保存する | orchestrator sessionのcontroller |
 | `status` | taskのbegin、heartbeat、test、context、endを操作する | agentがtask状態を更新するとき |
+| `status pipeline-events` | interview/plan/review/assign/mergeの直近stateイベントを表示する | 上流pipelineの停止点・遷移を確認するとき |
 | `checkpoint` | taskの再開情報（review結果を含む）を保存する | 作業中の重要イベント、停止前 |
 | `checkpoint prune` | 古い完了taskのcheckpoint候補を表示・削除する | サイズ整理（既定dry-run） |
 | `resume` | 未完了taskとresume promptをJSONで表示する | tmux/マシン再起動後 |
@@ -73,6 +74,8 @@ REPOS=(
 | `cron check` | cross-reviewとobserverのcron登録状態を確認する | 初回設定の確認 |
 | `cron install` | cross-review watchとobserverをcrontabへ登録する | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
+
+`status pipeline-events`は`<state-root>/pipeline/events.jsonl`から直近の状態遷移だけを返す。directory/fileは0700/0600で作成し、会話本文やprovider promptは記録しない。unsafe IDまたは秘密値を含むイベントは安全のため記録を省略する。例: `{"stage":"interview","action":"summary_confirmed","status":"succeeded","task_id":"task-001"}`。`--limit`は1〜500件を指定する。
 
 worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
 

@@ -12,6 +12,14 @@ auto_resume: true
 auto_notify_assignments: true
 assignment_send_delay: 0.3
 
+# Staged opt-in settings for autonomous workflow features.
+# Each setting takes effect as its corresponding runtime feature is introduced.
+auto_plan_to_assign: false
+max_plan_review_rounds: 3
+# Planned merge-continuation setting; Task 1 records it but has no runtime effect yet.
+# null is reserved to inherit auto_advance when merge continuation is implemented.
+auto_continue_after_merge: null
+
 # none: do not create follow-up work
 # blocking: continue only unresolved blocking findings
 # all: include non-blocking review suggestions as follow-up work

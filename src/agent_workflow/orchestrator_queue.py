@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .status import assignment_lock, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
+from .status import assignment_lock, append_pipeline_event, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
 COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "summary", "explain-video", "review-ack"}
@@ -633,6 +633,40 @@ def _expired(command: dict[str, Any]) -> bool:
     return float(command.get("lease_until", 0)) <= time.time()
 
 
+def _pipeline_event_for_command(command: dict[str, Any]) -> dict[str, Any] | None:
+    verb = command.get("verb")
+    params = command.get("params") if isinstance(command.get("params"), dict) else {}
+    result = command.get("result") if isinstance(command.get("result"), dict) else {}
+    action = params.get("action")
+    if verb == "interview":
+        event_action = {
+            "ask": "question_added", "answer": "answer_recorded", "note": "context_noted",
+            "close": "summary_ready", "confirm": "summary_confirmed",
+        }.get(action, "interview_started")
+        stage = "interview" if action != "confirm" else "plan"
+    elif verb == "answer":
+        event_action, stage = "interview_answered", "interview"
+    elif verb == "review-ack":
+        event_action, stage = "review_acknowledged", "plan_review"
+    else:
+        return None
+    plan = result.get("plan") if isinstance(result.get("plan"), dict) else {}
+    task = result.get("task") if isinstance(result.get("task"), dict) else {}
+    requirement = result.get("requirement") if isinstance(result.get("requirement"), dict) else {}
+    return {
+        "actor": str(command.get("actor") or "unknown"),
+        "stage": stage,
+        "action": event_action,
+        "status": str(command.get("state") or "unknown"),
+        "command_id": command.get("command_id"),
+        "plan_id": plan.get("plan_id") or params.get("plan_id"),
+        "requirement_id": requirement.get("requirement_id") or params.get("requirement_id"),
+        "task_id": task.get("task_id") or params.get("task_id"),
+        "reason": command.get("error"),
+        "source": "orchestrator",
+    }
+
+
 def process_once(root: Path, expected_workspace: Path | None = None) -> list[dict[str, Any]]:
     base = queue_root(root)
     commands = base / "commands"
@@ -708,7 +742,10 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
                 "result": command.get("result"),
                 "error": command.get("error"),
             })
-            processed.append(command)
+        event = _pipeline_event_for_command(command) if command.get("state") == "succeeded" else None
+        if event:
+            append_pipeline_event(root, event)
+        processed.append(command)
     return processed
 
 
