@@ -435,7 +435,7 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
         if role == "orchestrator":
             controller_running = command in {"python", "python3"} or command.startswith(("python.", "python3."))
             state = "稼働中" if controller_running else "確認が必要"
-            notice = f" · {truncate_display(WORKFLOW_PIPELINE_NOTICE, 36)}" if WORKFLOW_PIPELINE_NOTICE else ""
+            notice = f" · {truncate_display(WORKFLOW_PIPELINE_NOTICE, 56)}" if WORKFLOW_PIPELINE_NOTICE else ""
             sessions.setdefault(session, []).append(
                 f"{DIM}{index}{RESET} orch controller {CYAN + BOLD}{state}{RESET}{notice}"
             )
@@ -829,8 +829,10 @@ def main() -> int:
                                           if isinstance(item, dict) and item.get("state") in priority]
                             current = min(candidates, key=lambda item: list(priority).index(item["state"])) if candidates else None
                             if current:
+                                reason = short_text(current.get("reason") or "", 28)
                                 WORKFLOW_PIPELINE_NOTICE = (
                                     f"plan={current.get('plan_id')} {priority[current['state']]}"
+                                    + (f": {reason}" if reason else "")
                                 )
                             elif task_reviews:
                                 WORKFLOW_PIPELINE_NOTICE = f"実装PR review同期={len(task_reviews)}"

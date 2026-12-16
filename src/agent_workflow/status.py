@@ -2722,6 +2722,20 @@ def mark_workflow_plan_needs_human(root: Path, path: Path, reason: str,
         write_assignment_record(path, current)
 
 
+def clear_workflow_plan_block(root: Path, path: Path) -> bool:
+    """Clear one plan's explicit stop marker after a safe retry condition."""
+    with assignment_lock(root):
+        current = read_object(path, "plan")
+        automation = dict(current.get("workflow_automation")) if isinstance(current.get("workflow_automation"), dict) else {}
+        if "blocked" not in automation:
+            return False
+        automation.pop("blocked", None)
+        current["workflow_automation"] = automation
+        current["updated_at"] = now()
+        write_assignment_record(path, current)
+        return True
+
+
 def sync_workflow_task_reviews(workspace: Path, root: Path, task_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Copy current-head cross-review status onto active implementation tasks."""
     synced = []
@@ -2840,27 +2854,15 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
         if blocked and args.retry:
+            clear_workflow_plan_block(root, path)
             automation.pop("blocked", None)
-            with assignment_lock(root):
-                current = read_object(path, "plan")
-                current_automation = current.get("workflow_automation") if isinstance(current.get("workflow_automation"), dict) else {}
-                current_automation.pop("blocked", None)
-                current["workflow_automation"] = current_automation
-                current["updated_at"] = now()
-                write_assignment_record(path, current)
             blocked = None
         if blocked and blocked.get("no_docs_pr") and not docs_pr:
             results.append({"plan_id": plan_id, "state": "needs_human", "reason": blocked.get("reason")})
             continue
         if blocked and blocked.get("no_docs_pr") and docs_pr:
+            clear_workflow_plan_block(root, path)
             automation.pop("blocked", None)
-            with assignment_lock(root):
-                current = read_object(path, "plan")
-                current_automation = current.get("workflow_automation") if isinstance(current.get("workflow_automation"), dict) else {}
-                current_automation.pop("blocked", None)
-                current["workflow_automation"] = current_automation
-                current["updated_at"] = now()
-                write_assignment_record(path, current)
         refresh_review_task = (
             docs_pr and review.get("status") == "changes_requested" and review_done
             and automation.get("processed_review_task") != review_done.get("task_id")
