@@ -280,7 +280,6 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         old_plan = read_json(old_plan_path)
         if not isinstance(old_plan, dict) or old_plan.get("status") != "draft":
             raise ValueError("--force cannot move a task out of a non-draft plan")
-    atomic_write(path, values)
     task_ids = plan.get("task_ids") if isinstance(plan, dict) else None
     if not isinstance(task_ids, list):
         task_ids = []
@@ -290,7 +289,8 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         targets = []
         incomplete = []
         for linked_id in plan["task_ids"]:
-            linked = read_json(path_for(root, "tasks", safe_id(str(linked_id), "task_id")))
+            linked = (values if linked_id == task_id
+                      else read_json(path_for(root, "tasks", safe_id(str(linked_id), "task_id"))))
             if not isinstance(linked, dict) or not linked.get("repo") or not linked.get("repo_dir"):
                 incomplete.append(str(linked_id))
                 continue
@@ -310,6 +310,7 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
             plan.pop("repo", None)
             plan.pop("repo_dir", None)
             plan["workflow_target"] = {"state": "needs_human", "reason": "plan tasks target multiple repositories"}
+    atomic_write(path, values)
     plan["updated_at"] = now()
     atomic_write(plan_path_value, plan)
     if old_plan is not None:
@@ -1558,7 +1559,7 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
             raise ValueError("gh CLI is required to verify the workflow docs PR")
         pr_ref = str(pr_url)
         try:
-            completed = subprocess.run([gh, "pr", "view", pr_ref, "--json", "state,mergedAt,url"], cwd=str(pr_repo), capture_output=True, text=True, check=False, timeout=15)
+            completed = subprocess.run([gh, "pr", "view", pr_ref, "--json", "state,mergedAt,url,headRefOid"], cwd=str(pr_repo), capture_output=True, text=True, check=False, timeout=15)
         except subprocess.TimeoutExpired as exc:
             raise ValueError(f"timed out verifying workflow docs PR #{number}") from exc
         if completed.returncode != 0:
@@ -1569,6 +1570,12 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
             raise ValueError("workflow docs PR returned invalid metadata") from exc
         if not isinstance(status, dict) or status.get("url") != pr_url or status.get("state") != "MERGED":
             raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} must be merged before approval")
+        if contract_required:
+            review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+            reviewed_head = review.get("reviewed_head")
+            merged_head = status.get("headRefOid")
+            if not isinstance(reviewed_head, str) or not re.fullmatch(r"[0-9a-f]{40}", reviewed_head) or merged_head != reviewed_head:
+                raise ValueError(f"plan {plan_id} docs PR head differs from the approved cross-review head")
         return
 
 
@@ -2401,7 +2408,7 @@ def command_status(args: argparse.Namespace) -> int:
                 checkpoint_path, task, task_id=task_id, agent=agent, workspace=workspace,
                 allow_done=args.command == "end",
             )
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             print(f"agent-status: checkpoint warning: {exc}", file=os.sys.stderr)
     if (args.command == "end" and task.get("plan_work") is True
             and str(task.get("task_id") or "").startswith("plan-work-review-")):
@@ -2646,9 +2653,9 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
     with assignment_lock(root):
         plan = read_object(plan_path_value, "plan")
         previous = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
-        automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
-        if blocked and (blocked.get("no_docs_pr") or blocked.get("head_sha") == head):
+        if blocked and (blocked.get("no_docs_pr") or blocked.get("head_sha") is None or blocked.get("head_sha") == head):
             print(json.dumps({
                 "plan_id": plan_id, "review": previous, "blocked": blocked, "unchanged": True,
             }, ensure_ascii=False, indent=2))
@@ -2783,6 +2790,8 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
     """Create/update workflow docs PRs and import their cross-review state."""
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
+    if args.retry and not args.plan_id:
+        raise ValueError("--retry requires --plan-id")
     plans_dir = root / "plans"
     task_records = []
     for task_path in sorted((root / "tasks").glob("*.json")):
@@ -2799,6 +2808,8 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         if plan.get("status") != "draft" or plan.get("workflow_contract") != "v1":
             continue
         plan_id = safe_id(str(plan.get("plan_id") or path.stem), "plan_id")
+        if args.plan_id and args.plan_id != plan_id:
+            continue
         plan_tasks = [task for task in task_records if task.get("plan_id") == plan_id]
         plan_work = [task for task in plan_tasks if task.get("plan_work") is True]
         draft_done = max((task for task in plan_work
@@ -2813,7 +2824,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         repo = plan.get("repo")
         try:
             manifest_path = workflow_docs_manifest_path(workspace, repo_dir, plan_id) if isinstance(repo_dir, str) and repo_dir else None
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             reason = str(exc)
             mark_workflow_plan_needs_human(root, path, reason, no_docs_pr=True)
             results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
@@ -2826,7 +2837,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                 manifest = {}
         docs_pr = manifest.get("docs_pr") if isinstance(manifest, dict) else None
         review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
-        automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
         if blocked and args.retry:
             automation.pop("blocked", None)
@@ -2881,7 +2892,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                 continue
             command = [
                 str(ROOT / "bin" / "agent-workflow-docs-pr"), "--workspace", str(workspace),
-                "--target-repo", str(target), "--plan-id", plan_id, "--force",
+                "--state-root", str(root), "--target-repo", str(target), "--plan-id", plan_id, "--force",
             ]
             env = dict(os.environ, CROSS_REVIEW_AGENT=actor, AGENT_WORKFLOW_PROVIDER=actor)
             try:
@@ -2973,6 +2984,7 @@ def main(argv: list[str] | None = None) -> int:
     workflow_pipeline_advance = sub.add_parser("workflow-pipeline-advance")
     workflow_pipeline_advance.add_argument("--workspace", default=".")
     workflow_pipeline_advance.add_argument("--state-root")
+    workflow_pipeline_advance.add_argument("--plan-id")
     workflow_pipeline_advance.add_argument("--retry", action="store_true")
     plan_create = sub.add_parser("plan-create")
     plan_parser(plan_create)

@@ -86,7 +86,14 @@ monitor / advance / resume が再読込
 
 - plan-work draft完了後、monitor/controllerがtask targetを検証し、専用docs worktreeでsummary・plan・taskをmaterializeしてPRを作成する。
 - cross-review watcherがreviewし、controllerは現行PR headの全reviewer reportを`plan.ai_review`へ同期する。report待ちの間はpending。
-- 指摘があればplan-work review taskを割り当て、修正後は同じdocs PRを更新する。修正taskがdocsを更新せずに終わる、対象repoが曖昧、PR作成に失敗するなどの場合は`needs_human`で停止し、同じheadの自動再割当を繰り返さない。修正後に再開する場合は`agent-status workflow-pipeline-advance --retry`を使う。
+- 指摘があればplan-work review taskを割り当て、修正後は同じdocs PRを更新する。修正taskがdocsを更新せずに終わる、対象repoが曖昧、PR作成に失敗するなどの場合は`needs_human`で停止し、同じheadの自動再割当を繰り返さない。修正後に再開する場合は対象planを指定して`agent-status workflow-pipeline-advance --retry --plan-id <id>`を使う。
+- 停止状態は`workflow_automation.blocked`に記録する。`no_docs_pr`はmanifestにPRが現れると解除、head指定付きblockは新headで解除、head不明のblockは人が確認した後に`agent-status workflow-pipeline-advance --retry --plan-id <id>`で対象planだけ再試行する。
+
+| block | 解除条件 |
+|---|---|
+| `no_docs_pr=true` | docs PR manifestが現れる、または対象planを明示して`--retry` |
+| `head_sha=<sha>` | PRのheadが変わる、または対象planを明示して`--retry` |
+| `head_sha=null` | 原因を確認して対象planを明示した`--retry` |
 - 全員APPROVE後も、docs PRのmergeとplan approveは人が行う。実装taskはPRの現行head reviewを`task.review`へ反映し、merge後はmonitorがmerge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄

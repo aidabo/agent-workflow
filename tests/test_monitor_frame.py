@@ -387,15 +387,38 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("deepseek", lines[0])
 
     def test_agent_lines_recognizes_versioned_python_controller_command(self):
-        panes = "agent-workflow-orchestrator\t0.0\t%1\t123\torchestrator\torchestrator\tpython3.12"
+        panes = "\n".join([
+            "monitor\t0.0\t%1\t123\torchestrator\torchestrator\tpython3.12",
+            "monitor\t0.1\t%2\t124\tprovider — codex\tprovider\tcodex",
+            "monitor\t0.2\t%3\t125\tmonitor\tmonitor\tpython3",
+        ])
         with patch.object(STATUS, "current_session", return_value="monitor"), \
-             patch.object(STATUS, "process_children", return_value={}), \
+             patch.object(STATUS, "process_children", return_value={124: ["/usr/local/bin/codex"]}), \
              patch.object(STATUS, "WORKFLOW_PIPELINE_NOTICE", "plan=p cross-review待ち"), \
+             patch.dict(STATUS.os.environ, {"AGENT_WORKFLOW_MONITOR_PANE_ID": "%3"}), \
+             patch.object(STATUS, "classify", return_value="idle"), \
              patch.object(STATUS, "run", return_value=panes):
             lines = STATUS.agent_lines(records=[])
         self.assertIn("orch controller", lines[0])
         self.assertIn("稼働中", lines[0])
         self.assertIn("plan=p cross-review待ち", lines[0])
+        self.assertIn("orch bot/codex", lines[0])
+        self.assertNotIn("0.2", lines[0])
+
+    def test_agent_pane_states_keeps_worker_panes_beside_orchestrator(self):
+        panes = "\n".join([
+            "monitor\t%1\t123\torchestrator\t/workspace\torchestrator",
+            "monitor\t%2\t124\tprovider — codex\t/workspace\tprovider",
+            "monitor\t%3\t125\tmonitor\t/workspace\tmonitor",
+            "monitor\t%4\t126\tcodex worker\t/workspace/product\t",
+        ])
+        with patch.object(STATUS, "current_session", return_value="monitor"), \
+             patch.object(STATUS, "process_children", return_value={124: ["/usr/local/bin/codex"], 126: ["/usr/local/bin/codex"]}), \
+             patch.dict(STATUS.os.environ, {"AGENT_WORKFLOW_MONITOR_PANE_ID": "%3"}), \
+             patch.object(STATUS, "classify", return_value="idle"), \
+             patch.object(STATUS, "run", return_value=panes):
+            states = STATUS.agent_pane_states()
+        self.assertEqual(states, {"codex": [("%4", "idle", "/workspace/product")]})
 
     def test_agent_lines_shows_background_cross_review_activity(self):
         panes = "ThinkAI-Agents\t1.1\t%1\t123\tpane1 [provider=deepseek]"

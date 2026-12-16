@@ -544,14 +544,19 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
         expected = sorted(providers)
     missing = sorted(set(expected) - set(reviews))
     limit = Path(cfg["state_dir"]) / f"{repo}-{num}.limit"
-    if pr.get("state") not in {"OPEN", "MERGED"}:
+    pr_state = pr.get("state")
+    if pr_state not in {"OPEN", "MERGED"}:
         review_status = "needs_human"
     elif limit.is_file() and missing:
+        review_status = "needs_human"
+    elif pr_state == "MERGED" and missing:
         review_status = "needs_human"
     elif missing:
         review_status = "pending"
     elif all_approved({name: reviews[name] for name in expected}):
         review_status = "approved"
+    elif pr_state == "MERGED":
+        review_status = "needs_human"
     else:
         review_status = "changes_requested"
     payload = {
@@ -562,7 +567,12 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
         "reviews": {name: reviews[name] for name in expected if name in reviews},
     }
     if review_status == "needs_human":
-        payload["reason"] = "cross-review reached its round limit" if limit.is_file() else "docs PR is closed without merge"
+        if limit.is_file():
+            payload["reason"] = "cross-review reached its round limit"
+        elif pr_state == "MERGED":
+            payload["reason"] = "docs PR merged before cross-review was fully approved"
+        else:
+            payload["reason"] = "docs PR is closed without merge"
     print(json.dumps(payload, ensure_ascii=False))
     return 0
 

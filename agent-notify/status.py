@@ -196,15 +196,14 @@ def current_session() -> str:
 
 
 def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
-    """Return agent -> [(pane_id, state, current_path)] outside this monitor session."""
-    me = current_session()
-    monitor_pane = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID", "")
+    """Return worker agent panes, excluding only this monitor pane and reserved roles."""
+    monitor_pane = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID") or os.environ.get("TMUX_PANE", "")
     children = process_children()
     panes: dict[str, list[tuple[str, str, str]]] = {}
     fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{pane_current_path}\t#{@aw_role}"
     for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
         parts = line.split("\t", 5)
-        if len(parts) != 6 or (monitor_pane and parts[1] == monitor_pane) or (not monitor_pane and parts[0] == me) or not parts[2].isdigit():
+        if len(parts) != 6 or (monitor_pane and parts[1] == monitor_pane) or not parts[2].isdigit():
             continue
         _session, pane_id, pid, title, current_path, role = parts
         # Orchestrator provider panes are a persistent bot surface. Never use
@@ -397,7 +396,7 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
 
 def agent_lines(records: list[dict] | None = None, review_lines: list[str] | None = None) -> list[str]:
     """One line per session: "ThinkAI-Agents  1.1 deepseek 待機 · 1.3 codex 作業中"."""
-    me = current_session()
+    monitor_pane = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID") or os.environ.get("TMUX_PANE", "")
     children = process_children()
     current_tasks = agent_current_tasks(records=records)
     active_reviewers: set[str] = set()
@@ -420,7 +419,7 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
         parts = line.split("\t", 6)
         if len(parts) == 5:
             parts.extend(("", ""))
-        if len(parts) != 7 or parts[0] == me or not parts[3].isdigit():
+        if len(parts) != 7 or (monitor_pane and parts[2] == monitor_pane) or not parts[3].isdigit():
             continue
         session, index, pane_id, pid, title, role, command = parts
         if role == "monitor":
@@ -826,8 +825,9 @@ def main() -> int:
                             task_reviews = pipeline_payload.get("task_reviews", []) if isinstance(pipeline_payload, dict) else []
                             priority = {"needs_human": "人判断待ち", "changes_requested": "指摘あり",
                                         "pending": "cross-review待ち", "approved": "review承認"}
-                            current = next((item for item in workflow_items
-                                            if isinstance(item, dict) and item.get("state") in priority), None)
+                            candidates = [item for item in workflow_items
+                                          if isinstance(item, dict) and item.get("state") in priority]
+                            current = min(candidates, key=lambda item: list(priority).index(item["state"])) if candidates else None
                             if current:
                                 WORKFLOW_PIPELINE_NOTICE = (
                                     f"plan={current.get('plan_id')} {priority[current['state']]}"

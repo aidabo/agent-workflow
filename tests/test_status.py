@@ -42,7 +42,7 @@ class StatusTests(unittest.TestCase):
                 "task_ids": ["implementation-task"],
                 "ai_review": {"status": "needs_human", "head_sha": head, "reviewed_head": head,
                               "updated_at": original_review_time, "critic_findings": ["review task produced no update"]},
-                "workflow_automation": {"blocked": {"head_sha": head, "no_docs_pr": False,
+                "workflow_automation": {"blocked": {"head_sha": None, "no_docs_pr": False,
                                                     "reason": "review task produced no update"}},
             }))
             (root / "requirements/req-1.json").write_text(json.dumps({
@@ -70,12 +70,37 @@ class StatusTests(unittest.TestCase):
             plan = json.loads((root / "plans/plan-1.json").read_text())
             self.assertEqual(plan["ai_review"]["status"], "needs_human")
             self.assertEqual(plan["ai_review"]["updated_at"], original_review_time)
-            self.assertEqual(plan["workflow_automation"]["blocked"]["head_sha"], head)
+            self.assertIsNone(plan["workflow_automation"]["blocked"]["head_sha"])
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main([
                     "assign-plan-work", "--workspace", str(workspace), "--state-root", str(root), "--agent", "codex",
                 ]), 0)
             self.assertFalse(list((root / "tasks").glob("plan-work-review-*.json")))
+            plan["workflow_automation"]["blocked"]["head_sha"] = head
+            (root / "plans/plan-1.json").write_text(json.dumps(plan))
+            with patch("agent_workflow.status.subprocess.run", return_value=completed):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(main([
+                        "workflow-review-sync", "--workspace", str(workspace), "--state-root", str(root),
+                        "--plan-id", "plan-1",
+                    ]), 0)
+            unchanged = json.loads((root / "plans/plan-1.json").read_text())
+            self.assertEqual(unchanged["ai_review"]["status"], "needs_human")
+            self.assertEqual(unchanged["ai_review"]["updated_at"], original_review_time)
+            new_head = "b" * 40
+            changed_review = {**cross_review, "head_sha": new_head, "status": "pending",
+                              "missing_reviewers": ["claude", "deepseek"], "reviews": {}}
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(changed_review), stderr="")):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(main([
+                        "workflow-review-sync", "--workspace", str(workspace), "--state-root", str(root),
+                        "--plan-id", "plan-1",
+                    ]), 0)
+            advanced = json.loads((root / "plans/plan-1.json").read_text())
+            self.assertEqual(advanced["ai_review"]["status"], "pending")
+            self.assertEqual(advanced["ai_review"]["head_sha"], new_head)
+            self.assertNotIn("blocked", advanced["workflow_automation"])
 
     def test_pipeline_does_not_retry_docs_pr_until_block_is_cleared(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -105,22 +130,129 @@ class StatusTests(unittest.TestCase):
                     ]), 0)
                 run.assert_not_called()
 
+    def test_pipeline_retry_is_limited_to_the_selected_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = workspace / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir()
+            product = workspace / "product"
+            product.mkdir()
+            for plan_id in ("plan-a", "plan-b"):
+                (root / f"plans/{plan_id}.json").write_text(json.dumps({
+                    "plan_id": plan_id, "status": "draft", "workflow_contract": "v1",
+                    "repo": "owner/repo", "repo_dir": str(product), "task_ids": [f"impl-{plan_id}"],
+                    "ai_review": {"status": "needs_human"},
+                    "workflow_automation": {"blocked": {"head_sha": None, "no_docs_pr": True, "reason": "push failed"}},
+                }))
+                (root / f"tasks/impl-{plan_id}.json").write_text(json.dumps({
+                    "task_id": f"impl-{plan_id}", "plan_id": plan_id,
+                }))
+                (root / f"tasks/plan-work-draft-{plan_id}.json").write_text(json.dumps({
+                    "task_id": f"plan-work-draft-{plan_id}", "plan_id": plan_id, "plan_work": True,
+                    "agent": "codex", "phase": "done", "state": "done", "task_status": "done",
+                }))
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout="docs PR created", stderr="")) as run:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(main([
+                        "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                        "--retry", "--plan-id", "plan-a",
+                    ]), 0)
+            self.assertEqual(run.call_count, 1)
+            plan_a = json.loads((root / "plans/plan-a.json").read_text())
+            plan_b = json.loads((root / "plans/plan-b.json").read_text())
+            self.assertNotIn("blocked", plan_a["workflow_automation"])
+            self.assertTrue(plan_b["workflow_automation"]["blocked"]["no_docs_pr"])
+
+    def test_pipeline_clears_missing_pr_block_when_manifest_appears(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = workspace / ".agent-workflow/state"
+            product = workspace / "product"
+            docs_worktree = workspace / "product-workflow-plan-1"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir()
+            product.mkdir()
+            manifest = docs_worktree / "docs/workflows/plan-1/workflow.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(json.dumps({"docs_pr": {"number": 17}}))
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "status": "draft", "workflow_contract": "v1",
+                "repo": "owner/repo", "repo_dir": str(product), "task_ids": ["implementation-task"],
+                "ai_review": {"status": "needs_human"},
+                "workflow_automation": {"blocked": {"head_sha": None, "no_docs_pr": True, "reason": "create failed"}},
+            }))
+            (root / "tasks/implementation-task.json").write_text(json.dumps({
+                "task_id": "implementation-task", "plan_id": "plan-1",
+            }))
+            synced = {"plan_id": "plan-1", "review": {"status": "pending", "head_sha": "a" * 40}}
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(synced), stderr="")):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(main([
+                        "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                    ]), 0)
+            plan = json.loads((root / "plans/plan-1.json").read_text())
+            self.assertNotIn("blocked", plan["workflow_automation"])
+
     def test_pipeline_quarantines_external_repo_path_and_continues(self):
         with tempfile.TemporaryDirectory() as workspace_tmp, tempfile.TemporaryDirectory() as external_tmp:
             workspace = Path(workspace_tmp)
             root = workspace / ".agent-workflow/state"
             (root / "plans").mkdir(parents=True)
+            product = workspace / "product"
+            product.mkdir()
+            docs_worktree = workspace / "product-workflow-plan-good"
+            manifest = docs_worktree / "docs/workflows/plan-good/workflow.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(json.dumps({"docs_pr": {"number": 12, "url": "https://github.com/owner/repo/pull/12"}}))
             (root / "plans/plan-bad.json").write_text(json.dumps({
                 "plan_id": "plan-bad", "status": "draft", "workflow_contract": "v1",
                 "repo": "owner/repo", "repo_dir": external_tmp, "task_ids": [],
             }))
-            with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main([
-                    "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
-                ]), 0)
+            (root / "plans/plan-good.json").write_text(json.dumps({
+                "plan_id": "plan-good", "status": "draft", "workflow_contract": "v1",
+                "repo": "owner/repo", "repo_dir": str(product), "task_ids": [],
+                "ai_review": {"status": "pending"},
+            }))
+            sync_result = {"plan_id": "plan-good", "review": {"status": "pending", "head_sha": "a" * 40}}
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(sync_result), stderr="")) as run:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(main([
+                        "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                    ]), 0)
             plan = json.loads((root / "plans/plan-bad.json").read_text())
             self.assertEqual(plan["ai_review"]["status"], "needs_human")
             self.assertIn("inside workspace", plan["ai_review"]["critic_findings"][0])
+            self.assertEqual(run.call_count, 1)
+
+    def test_task_creation_validates_all_linked_repo_paths_before_writing(self):
+        with tempfile.TemporaryDirectory() as workspace_tmp, tempfile.TemporaryDirectory() as external_tmp:
+            workspace = Path(workspace_tmp)
+            product = workspace / "product"
+            product.mkdir()
+            root = workspace / ".agent-workflow/state"
+            for name in ("plans", "tasks"):
+                (root / name).mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "status": "draft", "workflow_contract": "v1",
+                "task_ids": ["existing-task"],
+            }))
+            (root / "tasks/existing-task.json").write_text(json.dumps({
+                "task_id": "existing-task", "plan_id": "plan-1",
+                "repo": "owner/repo", "repo_dir": external_tmp,
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "task-create", "--workspace", str(workspace), "--state-root", str(root),
+                    "--plan-id", "plan-1", "--task-id", "new-task", "--summary", "S",
+                    "--goal", "G", "--repo", "owner/repo", "--repo-dir", str(product),
+                ]), 2)
+            self.assertFalse((root / "tasks/new-task.json").exists())
+            plan = json.loads((root / "plans/plan-1.json").read_text())
+            self.assertEqual(plan["task_ids"], ["existing-task"])
 
     def test_workflow_artifacts_materialize_and_reuse_docs_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -633,6 +765,107 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 0)
             finally:
                 os.environ["PATH"] = previous_path
+
+    def test_plan_approve_rejects_merged_docs_pr_head_not_reviewed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            target = workspace / "product"
+            target.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=target, check=True)
+            state = workspace / ".agent-workflow/state"
+            for kind in ("plans", "requirements", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [],
+            }))
+            (state / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft",
+                "workflow_contract": "v1", "task_ids": ["task"],
+                "ai_review": {"status": "approved", "critic_findings": [], "verifier_findings": [],
+                              "reviewed_head": "a" * 40},
+            }))
+            (state / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "repo_dir": str(target), "depends_on": [],
+            }))
+            worktree = workspace / "product-workflow-plan"
+            manifest_dir = worktree / "docs/workflows/plan"
+            manifest_dir.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=worktree, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=worktree, check=True)
+            (manifest_dir / "workflow.json").write_text(json.dumps({
+                "docs_pr": {"number": 12, "url": "https://github.com/example/product/pull/12", "state": "open"},
+            }))
+            fake_bin = workspace / "fake-bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text(
+                "#!/bin/sh\nprintf '%s\\n' "
+                "'{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\","
+                "\"url\":\"https://github.com/example/product/pull/12\",\"headRefOid\":\""
+                + "b" * 40 + "\"}'\n"
+            )
+            gh.chmod(0o755)
+            previous_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 2)
+            finally:
+                os.environ["PATH"] = previous_path
+            plan = json.loads((state / "plans/plan.json").read_text())
+            self.assertEqual(plan["status"], "draft")
+
+    def test_plan_approve_rejects_merged_docs_pr_head_not_reviewed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            target = workspace / "product"
+            target.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=target, check=True)
+            state = workspace / ".agent-workflow/state"
+            for kind in ("plans", "requirements", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [],
+            }))
+            (state / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft",
+                "workflow_contract": "v1", "repo": "example/product", "repo_dir": str(target),
+                "task_ids": ["task"],
+                "ai_review": {"status": "approved", "critic_findings": [], "verifier_findings": [],
+                              "reviewed_head": "a" * 40},
+            }))
+            (state / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "repo": "example/product",
+                "repo_dir": str(target), "depends_on": [],
+            }))
+            artifact_dir = target / "docs/workflows/plan"
+            artifact_dir.mkdir(parents=True)
+            (artifact_dir / "workflow.json").write_text(json.dumps({
+                "docs_pr": {"number": 12, "url": "https://github.com/example/product/pull/12", "state": "open"},
+            }))
+            fake_bin = workspace / "fake-bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text(
+                "#!/bin/sh\nprintf '%s\\n' "
+                "'{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\","
+                "\"url\":\"https://github.com/example/product/pull/12\",\"headRefOid\":\""
+                + "b" * 40 + "\"}'\n"
+            )
+            gh.chmod(0o755)
+            previous_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 2)
+            finally:
+                os.environ["PATH"] = previous_path
+            plan = json.loads((state / "plans/plan.json").read_text())
+            self.assertEqual(plan["status"], "draft")
 
     def test_plan_approve_finds_manifest_in_workflow_worktree_and_uses_pr_url(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -91,7 +91,7 @@ bin/agent-workflow-docs-pr \
 
 ## 自動reviewと人の境界
 
-summary確認後のsummary docs、plan/task docsは必ず同じworkflow docs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewする。controllerは現行headに対する全reviewerのreportが揃ってから判定を`plan.ai_review`へ取り込む。新headのreportが揃うまではpendingとし、前headの判定を再利用しない。指摘があればplan-work reviewを割り当て、修正後は同じdocs PRを更新して再レビューする。全員APPROVE後もdocs PRのmergeとplan approveは人が行う。
+summary確認後のsummary docs、plan/task docsは必ず同じworkflow docs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewする。controllerは現行headに対する全reviewerのreportが揃ってから判定を`plan.ai_review`へ取り込む。新headのreportが揃うまではpendingとし、前headの判定を再利用しない。指摘があればplan-work reviewを割り当て、修正後は同じdocs PRを更新して再レビューする。全員APPROVE後もdocs PRのmergeとplan approveは人が行う。review未完了またはCHANGES_REQUESTEDのままdocs PRがMERGEDされた場合は`needs_human`として停止し、mergeだけを理由にapprovedへ進めない。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
 monitorはdocs PRのmerge状態に関係なく、plan操作待ちを`現在: 人:内容確認→approve | plan=<id>`として表示する。`agent-status plan-approve`は対象workflowのdocs PRをGitHubで再確認し、product repoまたは決定的なworkflow専用worktreeのmanifestを使って、未mergeなら承認を拒否する。PR URLがmanifestにある場合はそのURLを使って対象repositoryを固定する。未merge状態は`workflow-artifacts`で確認する。
