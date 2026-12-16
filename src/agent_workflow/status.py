@@ -761,10 +761,13 @@ def command_advance(args: argparse.Namespace) -> int:
                     record["updated_at"] = now()
                     write_assignment_record(agent_path, record)
             advanced.append({"task_id": task_id, "pr": pr, "agent": final_agent})
-    assigned = False
+    # Keep retrying dependency-ready assignments on every monitor pass. A PR
+    # may have been marked done before GitHub reports MERGED, or every worker
+    # may have been busy on the first merged tick. assign-ready is idempotent
+    # and applies the approved-plan/dependency/free-worker gates each time.
+    assigned = bool(advanced)
     assignments = []
-    if args.assign_agent and advanced:
-        assigned = True
+    if args.assign_agent:
         captured = io.StringIO()
         with contextlib.redirect_stdout(captured):
             command_assign_ready(argparse.Namespace(
