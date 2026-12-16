@@ -241,3 +241,7 @@ pipeline管理task（`pipeline_managed=true`）は、人のassign承認なしに
 
 初期版が安定した後、planner agentによるdraft生成、assign候補の提案、受入確認の自動補助を追加する。
 
+### 現在のopt-in拡張
+
+上記は初期リリース時の境界を記録した設計履歴である。現在は`workflow.yaml`の`auto_plan_to_assign: true`を明示したworkspaceに限り、interview後のplan/task draftとdocs PR cross-reviewが完了した低・中リスクplanをcontrollerが承認し、`assign-ready`へ進める。全reviewerの現HEAD承認、findingsなし、確認済みrequirement、task依存・実行先検証を必須とし、high/unknown riskやreview上限到達は`needs_human`で停止する。高リスクのplan承認、実装PRのmerge、自動merge/deployは引き続き人が担当する。
+
