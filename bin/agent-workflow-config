@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -8,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from agent_workflow.workflow_config import (
+    auto_advance_enabled,
     auto_continue_after_merge_enabled,
     load_workspace_workflow_config,
     workflow_config_path,
@@ -20,11 +22,19 @@ def main() -> int:
     parser.add_argument("--config")
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
-    path = workflow_config_path(workspace, args.config)
-    values = load_workspace_workflow_config(workspace, args.config)
+    try:
+        path = workflow_config_path(workspace, args.config)
+        values = load_workspace_workflow_config(workspace, args.config)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"agent-workflow-config: {exc}", file=sys.stderr)
+        return 78
     print(json.dumps({
         "path": str(path), "config": values,
-        "auto_continue_after_merge_enabled": auto_continue_after_merge_enabled(values),
+        "auto_advance_enabled": auto_advance_enabled(values, os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE")),
+        "auto_continue_after_merge_enabled": auto_continue_after_merge_enabled(
+            values, os.environ.get("AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE"),
+            os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE"),
+        ),
     }, ensure_ascii=False, indent=2))
     return 0
 

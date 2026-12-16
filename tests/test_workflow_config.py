@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from agent_workflow.workflow_config import (
+    auto_advance_enabled,
     auto_continue_after_merge_enabled,
     load_workflow_config,
     load_workspace_workflow_config,
@@ -29,6 +30,18 @@ class WorkflowConfigTests(unittest.TestCase):
                 resolved = load_workspace_workflow_config(workspace)
                 self.assertTrue(resolved["auto_plan_to_assign"])
                 self.assertEqual(resolved["max_plan_review_rounds"], 4)
+
+    def test_config_cli_reports_invalid_workflow_file_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / "workflow.yaml").write_text("unknown_setting: true\n", encoding="utf-8")
+            result = subprocess.run(
+                [str(ROOT / "bin/agent-workflow-config"), "--workspace", str(workspace)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("unknown workflow config key", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
 
     def test_existing_auto_flags_keep_legacy_scalar_compatibility(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -73,6 +86,17 @@ class WorkflowConfigTests(unittest.TestCase):
 
             path.write_text("auto_advance: true\nauto_continue_after_merge: false\n", encoding="utf-8")
             self.assertFalse(auto_continue_after_merge_enabled(load_workflow_config(path)))
+
+    def test_explicit_monitor_environment_overrides_workflow_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "workflow.yaml"
+            path.write_text("auto_advance: true\nauto_continue_after_merge: false\n", encoding="utf-8")
+            config = load_workflow_config(path)
+            self.assertTrue(auto_advance_enabled(config, "1"))
+            self.assertTrue(auto_continue_after_merge_enabled(config, "1", "0"))
+            path.write_text("auto_advance: false\nauto_continue_after_merge: null\n", encoding="utf-8")
+            config = load_workflow_config(path)
+            self.assertTrue(auto_continue_after_merge_enabled(config, None, "1"))
 
     def test_autonomous_pipeline_settings_default_safe_and_resolve_when_enabled(self):
         with tempfile.TemporaryDirectory() as tmp:

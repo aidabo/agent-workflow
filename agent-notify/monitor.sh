@@ -44,10 +44,20 @@ if [[ -z "$workflow_state_root" ]]; then
   workflow_state_root="$workflow_workspace/.agent-workflow/state"
 fi
 workflow_auto_advance="${AGENT_WORKFLOW_AUTO_ADVANCE:-}"
-if [[ -z "$workflow_auto_advance" ]]; then
-  resolved_workflow_config="$("$script_dir/../bin/agent-workflow-config" --workspace "$workflow_workspace")"
-  workflow_auto_advance="$(python3 -c 'import json,sys; print("1" if json.load(sys.stdin)["auto_continue_after_merge_enabled"] else "0")' <<<"$resolved_workflow_config")"
+workflow_auto_continue_after_merge="${AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE:-}"
+resolved_auto_advance="1"
+resolved_auto_continue_after_merge="1"
+if [[ -z "$workflow_auto_advance" || -z "$workflow_auto_continue_after_merge" ]]; then
+  if ! resolved_workflow_config="$("$script_dir/../bin/agent-workflow-config" --workspace "$workflow_workspace" 2>&1)"; then
+    config_error="${resolved_workflow_config##*$'\n'}"
+    echo "[monitor] ERROR: workflow configuration could not be resolved (${config_error}). Check workflow.yaml or AGENT_WORKFLOW_CONFIG." >&2
+    exit 78
+  fi
+  resolved_modes="$(python3 -c 'import json,sys; c=json.load(sys.stdin); print("1" if c["auto_advance_enabled"] else "0", "1" if c["auto_continue_after_merge_enabled"] else "0", sep="\t")' <<<"$resolved_workflow_config")"
+  IFS=$'\t' read -r resolved_auto_advance resolved_auto_continue_after_merge <<<"$resolved_modes"
 fi
+workflow_auto_advance="${workflow_auto_advance:-$resolved_auto_advance}"
+workflow_auto_continue_after_merge="${workflow_auto_continue_after_merge:-$resolved_auto_continue_after_merge}"
 if [[ -v AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS ]]; then
   workflow_auto_assign_agents="$AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"
 elif [[ -f "$workflow_state_root/auto-assign.disabled" ]]; then
@@ -110,6 +120,7 @@ workflow_auto_notify_assignments="${AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS:-1}"
 workflow_assignment_send_delay="${AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY:-0.3}"
 workflow_env="AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workflow_workspace")"
 workflow_env+=" AGENT_WORKFLOW_AUTO_ADVANCE=$(printf '%q' "$workflow_auto_advance")"
+workflow_env+=" AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE=$(printf '%q' "$workflow_auto_continue_after_merge")"
 workflow_env+=" AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=$(printf '%q' "$workflow_auto_assign_agents")"
 workflow_env+=" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=$(printf '%q' "$workflow_auto_notify_assignments")"
 workflow_env+=" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY=$(printf '%q' "$workflow_assignment_send_delay")"
@@ -138,6 +149,7 @@ else
   tmux set-environment -t "$session" AGENT_WORKFLOW_WORKSPACE "$workflow_workspace"
   tmux set-environment -t "$session" AGENT_WORKFLOW_STATE_ROOT "$workflow_state_root"
   tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_ADVANCE "$workflow_auto_advance"
+  tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE "$workflow_auto_continue_after_merge"
   tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS "$workflow_auto_assign_agents"
   tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS "$workflow_auto_notify_assignments"
   tmux set-environment -t "$session" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY "$workflow_assignment_send_delay"

@@ -40,9 +40,7 @@ monitorのadvance周期ごとに、plan docs PRと更新の新しい実装review
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定する。手動で
 monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して同じ一覧を使うため、MERGED検出後に
-人が「進んでください」と入力しなくても次taskへ継続する。merge継続は`workflow.yaml`の`auto_continue_after_merge`で設定し、nullなら`auto_advance`を継承する。明示した`AGENT_WORKFLOW_AUTO_ADVANCE=0/1`はworkflow.yamlより優先される。`AGENT_WORKFLOW_AUTO_ADVANCE=0`または
-`start-agents.sh --no-assign`で明示的に無効化でき、この設定はstate rootのmarkerへ保存されるためmonitorを
-再起動しても維持される。merge操作自体は行わない。
+人が「進んでください」と入力しなくても次taskへ継続する。merge後の次task assignは`workflow.yaml`の`auto_continue_after_merge`で設定し、nullなら`auto_advance`を継承する。`AGENT_WORKFLOW_AUTO_ADVANCE`はplan pipeline/sweep、`AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE`はmerge後assignの個別overrideである。`auto_continue_after_merge: false`でも`auto_advance: true`ならmerge済みtaskをdoneとして記録し、plan reviewは続ける。`AGENT_WORKFLOW_AUTO_ADVANCE=0`はplan pipeline/sweepを止め、`AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE=0`を併用するとmerge後assignも止める。`start-agents.sh --no-assign`はworker assignを止めるmarkerをstate rootへ保存し、monitor再起動後も維持する。merge操作自体は行わない。
 割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。自動割当のpane配送条件と`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`の扱いは、このmonitor仕様を正本とする。
 
 monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。確認済み要件に紐づくdraft planの草案作成・指摘対応は、実装taskと別の計画taskとして空きagentへ自動割当する。割当結果・不正なstateの待機理由は計画欄に表示する。担当agentは`status begin/heartbeat/test/checkpoint/end`で計画taskを更新し、完了時に`end`を記録する。

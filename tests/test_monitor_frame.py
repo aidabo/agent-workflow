@@ -32,6 +32,32 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_merge_continuation_gate_does_not_disable_plan_maintenance(self):
+        policy = STATUS.monitor_advance_policy(auto_advance=True, auto_continue_after_merge=False,
+                                              auto_notify_assignments=True)
+        self.assertTrue(policy["detect_merges"])
+        self.assertFalse(policy["dispatch_after_merge"])
+        self.assertTrue(policy["sync_workflow"])
+        self.assertTrue(policy["deliver_assignments"])
+
+        disabled = STATUS.monitor_advance_policy(auto_advance=False, auto_continue_after_merge=False,
+                                                 auto_notify_assignments=True)
+        self.assertFalse(disabled["detect_merges"])
+        self.assertFalse(disabled["sync_workflow"])
+        self.assertTrue(disabled["deliver_assignments"])
+
+        merge_only = STATUS.monitor_advance_policy(auto_advance=False, auto_continue_after_merge=True,
+                                                   auto_notify_assignments=True)
+        self.assertTrue(merge_only["detect_merges"])
+        self.assertTrue(merge_only["dispatch_after_merge"])
+        self.assertFalse(merge_only["sync_workflow"])
+
+        notification_only = STATUS.monitor_advance_policy(auto_advance=False, auto_continue_after_merge=False,
+                                                           auto_notify_assignments=True)
+        self.assertTrue(notification_only["run"])
+        self.assertFalse(notification_only["detect_merges"])
+        self.assertTrue(notification_only["deliver_assignments"])
+
     def test_human_next_action_has_distinct_color(self):
         line = "  現在: draft | 次=人:内容確認→approve"
         self.assertIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action(line))

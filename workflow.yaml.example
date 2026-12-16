@@ -20,8 +20,8 @@ assignment_send_delay: 0.3
 # and run workflow-pipeline-advance --retry --plan-id <id> after reviewing the new head.
 auto_plan_to_assign: false
 max_plan_review_rounds: 3
-# null inherits auto_advance; explicit true/false overrides it for merge continuation.
-# AGENT_WORKFLOW_AUTO_ADVANCE, when set, takes precedence at runtime.
+# null inherits auto_advance; explicit true/false controls only next-task assignment after merge.
+# auto_advance controls plan pipeline/sweep; AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE overrides merge assignment.
 auto_continue_after_merge: null
 
 # none: do not create follow-up work

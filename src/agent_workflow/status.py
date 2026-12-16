@@ -1504,6 +1504,11 @@ def current_task_for(agent_record: dict[str, Any], task_ids: list[str]) -> str |
     return task_ids[-1] if task_ids else None
 
 
+def worker_slot_held(task: dict[str, Any]) -> bool:
+    """Review-waiting and completed tasks no longer occupy an agent's work slot."""
+    return task.get("state") != "done" and task.get("task_status") not in {"done", "ready_for_review"}
+
+
 def validate_plan_dependencies(root: Path, plan_id: str, task_ids: list[Any]) -> None:
     for task_id in task_ids:
         if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id):
@@ -1901,7 +1906,7 @@ def command_reconcile(args: argparse.Namespace) -> int:
         desired: dict[str, list[str]] = {name: [] for name in agents}
         for task_id, task in tasks.items():
             owner = task.get("agent")
-            if isinstance(owner, str) and owner in desired and task.get("state") != "done":
+            if isinstance(owner, str) and owner in desired and worker_slot_held(task):
                 desired[owner].append(task_id)
         for name, record in agents.items():
             ids = sorted(desired.get(name, []))
@@ -2542,13 +2547,13 @@ def command_status(args: argparse.Namespace) -> int:
             "updated_at": timestamp,
         }
     previous_active = set(previous_agent.get("active_task_ids", []))
-    release_for_review = effective_task_status == "ready_for_review"
-    if args.command == "end" or release_for_review:
+    release_worker_slot = not worker_slot_held({"state": effective_state, "task_status": effective_task_status})
+    if args.command == "end" or release_worker_slot:
         previous_active.discard(task_id)
     else:
         previous_active.add(task_id)
     current_task_id = previous_agent.get("current_task_id")
-    if args.command != "end" and not release_for_review:
+    if args.command != "end" and not release_worker_slot:
         current_task_id = task_id
     elif current_task_id == task_id:
         current_task_id = sorted(previous_active)[-1] if previous_active else None

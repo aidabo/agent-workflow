@@ -73,7 +73,16 @@ auto_continue_after_merge: true
 
 `auto_plan_to_assign`は既定でfalse、`max_plan_review_rounds`は3。`auto_plan_to_assign: true`の場合、controllerはworkflow docs PRの現HEADが全reviewerに承認され、findingsがなく、PRがOPENまたはMERGEDであることを確認した後にplanを承認して`assign-ready`へ進める。OPENのdocs PRはcross-review済みならmerge待ちにせずplan workの根拠として使うため、docs PR自体は未mergeで残る場合がある。承認時点のdocs PR headをplanの根拠として固定する。後からdocs PRをpush/closeしても既に割り当てたtaskは書き換えず、仕様変更はrevisionとして扱う。自動承認はlow/medium riskだけを対象にし、high/unknown riskや不完全なreviewは`needs_human`で止める。high riskを人が引き受ける場合は、riskを確認して`agent-status plan-review --plan-id <id> --review-status approved --clear-findings`を実行し、docs PRをmergeしてから`agent-status plan-approve --plan-id <id>`で承認する。設定・worker stateの問題は`needs_human`へ記録し、修正後に`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開できる。`auto_plan_to_assign: false`では従来どおり人がplanを承認し、workflow docs PRのmergeも必要である。実装taskのPR mergeは引き続き人が行う。
 
-`max_plan_review_rounds`はplan docs PRのcross-review/revision往復の上限である。上限で指摘が残ると`needs_human`になり、自動再割当を止める。人が追加roundを許可する場合はworkflow.yamlの上限を増やし、対象planだけを`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開する。`auto_continue_after_merge`はnullなら`auto_advance`を継承し、true/falseならmerge検出と後続taskのassignを明示的に上書きする。`AGENT_WORKFLOW_AUTO_ADVANCE`環境変数が明示されていればworkflow.yamlより優先する。merge自体は自動実行しない。
+`max_plan_review_rounds`はplan docs PRのcross-review/revision往復の上限である。上限で指摘が残ると`needs_human`になり、自動再割当を止める。人が追加roundを許可する場合はworkflow.yamlの上限を増やし、対象planだけを`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開する。`auto_continue_after_merge`はnullなら`auto_advance`を継承し、true/falseならMERGED検出後の次task自動assignだけを上書きする。falseでも`auto_advance: true`ならMERGED taskをdoneとして記録し、plan review・sweepは継続する。`auto_advance: false`かつ`auto_continue_after_merge: true`ならmerge検出とassignだけを実行する。`AGENT_WORKFLOW_AUTO_ADVANCE`はplan pipeline/sweep側、`AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE`はmerge後assign側をそれぞれ上書きする。merge自体は自動実行しない。
+
+| `auto_advance` | `auto_continue_after_merge` | plan pipeline/sweep | MERGED taskをdoneにする | 次taskを自動assign |
+|---|---|---|---|---|
+| true | null | yes | yes | yes |
+| true | false | yes | yes | no |
+| false | true | no | yes | yes |
+| false | null / false | no | no | no |
+
+`AGENT_WORKFLOW_AUTO_ADVANCE`は`auto_advance`を、`AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE`は`auto_continue_after_merge`を実行時に上書きする。workerへの既存assignment eventの配送は`auto_notify_assignments`が別に制御する。
 
 `blocking`はCHANGES_REQUESTED、[高]／[中]指摘、テスト失敗、秘密値検出をfollow-up対象にする。`all`はこれに加えてreviewerの提案も対象にする。既存taskがある場合はtaskを上書きせず、欠けたfollow-up eventだけを補修する。
 
@@ -161,7 +170,7 @@ stateDiagram-v2
 | `state` | `busy`, `waiting_user`, `blocked`, `stale`, `needs_human`, `idle`, `done` | agent/taskの現在状態 |
 | `task_status` | `planned`, `ready`, `in_progress`, `ready_for_review`, `needs_human`, `done` | taskの進行状態 |
 
-taskが`ready_for_review`へ進むと、agentのactive task indexから外してworker枠を解放する。taskの`agent`、branch、PR、review状態は残し、変更要求があればfollow-up taskの経路で再開する。
+taskが`ready_for_review`へ進むと、agentのactive task indexから外してworker枠を解放する。taskの`agent`、branch、PR、review状態は残し、`reconcile`もこのslotを再登録しない。変更要求はfollow-up/revision taskとして処理し、元PRのmerge追跡を維持する。
 
 通常の人確認待ちは`waiting_user`、レビュー上限・権限・仕様判断のエスカレーションは
 `needs_human`とする。`needs_human`から再開する場合は、docs taskなら`ready`、coding taskなら

@@ -94,7 +94,7 @@ class StatusTests(unittest.TestCase):
             (root / "tasks/review-task.json").write_text(json.dumps({
                 "task_id": "review-task", "plan_id": "plan-1", "pipeline_managed": True,
                 "agent": "codex", "phase": "coding", "state": "busy", "task_status": "in_progress",
-                "repo": "owner/repo", "repo_dir": str(product), "branch": "feature/review-task",
+                "repo": "owner/repo", "repo_dir": str(product), "branch": "feature/review-task", "pr": 17,
             }))
             (root / "tasks/next-task.json").write_text(json.dumps({
                 "task_id": "next-task", "plan_id": "plan-1", "pipeline_managed": True,
@@ -122,6 +122,39 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(agent["active_task_ids"], ["next-task"])
             self.assertEqual(agent["current_task_id"], "next-task")
             self.assertEqual(next_task["agent"], "codex")
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps({
+                        "state": "MERGED", "mergedAt": "2026-12-17T01:00:00Z",
+                        "mergeCommit": {"oid": "b" * 40},
+                    }), stderr="")), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "advance", "--workspace", str(workspace), "--state-root", str(root),
+                    "--assign-agent", "codex",
+                ]), 0)
+            review_task = json.loads((root / "tasks/review-task.json").read_text())
+            agent = json.loads((root / "agents/codex.json").read_text())
+            self.assertEqual(review_task["task_status"], "done")
+            self.assertEqual(agent["active_task_ids"], ["next-task"])
+            self.assertEqual(agent["current_task_id"], "next-task")
+
+    def test_reconcile_does_not_reclaim_ready_for_review_worker_slot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = workspace / ".agent-workflow/state"
+            for directory in ("agents", "tasks"):
+                (root / directory).mkdir(parents=True)
+            (root / "tasks/review-task.json").write_text(json.dumps({
+                "task_id": "review-task", "agent": "codex", "pipeline_managed": True,
+                "phase": "code_review", "state": "waiting_user", "task_status": "ready_for_review",
+            }))
+            (root / "agents/codex.json").write_text(json.dumps({
+                "agent": "codex", "active_task_ids": ["review-task"], "current_task_id": "review-task",
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["reconcile", "--workspace", str(workspace), "--state-root", str(root)]), 0)
+            agent = json.loads((root / "agents/codex.json").read_text())
+            self.assertEqual(agent["active_task_ids"], [])
+            self.assertIsNone(agent["current_task_id"])
 
     def test_pipeline_events_reject_unsafe_ids_and_secret_values(self):
         with tempfile.TemporaryDirectory() as tmp:
