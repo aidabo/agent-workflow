@@ -434,8 +434,12 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
             pane_rows.append((session, index, pane_id, title, agent, role, command))
     for session, index, pane_id, title, agent, role, command in pane_rows:
         if role == "orchestrator":
-            state = "稼働中" if command in {"python", "python3"} else "確認が必要"
-            sessions.setdefault(session, []).append(f"{DIM}{index}{RESET} orch controller {CYAN + BOLD}{state}{RESET}")
+            controller_running = command in {"python", "python3"} or command.startswith(("python.", "python3."))
+            state = "稼働中" if controller_running else "確認が必要"
+            notice = f" · {truncate_display(WORKFLOW_PIPELINE_NOTICE, 36)}" if WORKFLOW_PIPELINE_NOTICE else ""
+            sessions.setdefault(session, []).append(
+                f"{DIM}{index}{RESET} orch controller {CYAN + BOLD}{state}{RESET}{notice}"
+            )
             continue
         pane_state = classify(pane_id, title)
         label, color = STATES[pane_state]
@@ -518,6 +522,7 @@ MAX_REVIEW_ROWS = 10
 MEDIUM_PANE_ROWS = 40
 LAST_TASK_OFFSET = 0
 PLAN_WORK_NOTICE = ""
+WORKFLOW_PIPELINE_NOTICE = ""
 
 
 def decode_monitor_key(keys: str) -> str | None:
@@ -635,6 +640,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
     plan_records = state_records("plans")
+    requirement_records = state_records("requirements")
     show_workflow_flow = not task_view_all and terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
     show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
@@ -695,7 +701,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     orchestrator = format_orchestrator_lines(records=records, max_unassigned=max_unassigned,
                                             max_plan_details=max_plan_details, include_guidance=include_guidance,
                                             show_headers=show_workflow_headers, include_flow=show_workflow_flow,
-                                            task_offset=task_offset, max_artifact_tasks=4)
+                                            task_offset=task_offset, max_artifact_tasks=4,
+                                            requirements=requirement_records, plan_records=plan_records)
     orchestrator = [color_workflow_flow(line) for line in orchestrator]
     orchestrator_rows = visual_rows(orchestrator, terminal_columns) + bool(notice)
     task_budget = terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - review_target
@@ -750,10 +757,12 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
-        *([orchestrator[1]] if show_workflow_flow else [
-            f"{BOLD}{CYAN}TASK | task / agent / state / 次{RESET}",
-            orchestrator[1], *implementation_details, *tasks,
-        ]),
+        *([orchestrator[1]] if show_workflow_flow else (
+            [f"{BOLD}{CYAN}TASK | task / agent / state / 次{RESET}",
+             orchestrator[1], *implementation_details, *tasks]
+            if terminal_rows >= 20 and task_capacity > 0 and task_rows >= 2
+            else [orchestrator[1], *implementation_details]
+        )),
     ]
     # The final guard protects against wrapped/optional rows added by future
     # sections; the tail is task detail, so the current/plan/review rows remain.
@@ -781,9 +790,10 @@ def main() -> int:
         if not advance_lock.acquire(blocking=False):
             return
         def worker() -> None:
-            global PLAN_WORK_NOTICE
+            global PLAN_WORK_NOTICE, WORKFLOW_PIPELINE_NOTICE
             try:
                 PLAN_WORK_NOTICE = ""
+                WORKFLOW_PIPELINE_NOTICE = ""
                 panes = agent_pane_states() if auto_notify_assignments else {}
                 assignment_agents = auto_agents
                 if auto_advance:
@@ -804,12 +814,28 @@ def main() -> int:
                     # then sync cross-review for the current PR head into plan state.
                     # This keeps the dedicated orchestrator and worker panes available.
                     try:
-                        subprocess.run(
+                        pipeline_result = subprocess.run(
                             workflow_status_command(workflow_workspace, workflow_state_root, "workflow-pipeline-advance"),
                             capture_output=True, text=True, timeout=210, check=False,
                         )
-                    except (OSError, subprocess.TimeoutExpired):
-                        pass
+                        if pipeline_result.returncode != 0:
+                            WORKFLOW_PIPELINE_NOTICE = "pipeline sync failed"
+                        else:
+                            pipeline_payload = json.loads(pipeline_result.stdout)
+                            workflow_items = pipeline_payload.get("workflows", []) if isinstance(pipeline_payload, dict) else []
+                            task_reviews = pipeline_payload.get("task_reviews", []) if isinstance(pipeline_payload, dict) else []
+                            priority = {"needs_human": "人判断待ち", "changes_requested": "指摘あり",
+                                        "pending": "cross-review待ち", "approved": "review承認"}
+                            current = next((item for item in workflow_items
+                                            if isinstance(item, dict) and item.get("state") in priority), None)
+                            if current:
+                                WORKFLOW_PIPELINE_NOTICE = (
+                                    f"plan={current.get('plan_id')} {priority[current['state']]}"
+                                )
+                            elif task_reviews:
+                                WORKFLOW_PIPELINE_NOTICE = f"実装PR review同期={len(task_reviews)}"
+                    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
+                        WORKFLOW_PIPELINE_NOTICE = "pipeline sync unavailable"
                     # Planning/review work is a separate task. Only a unique idle pane
                     # in this workspace may receive it; implementation tasks keep
                     # their existing plan-approval gate.

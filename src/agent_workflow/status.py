@@ -2639,20 +2639,29 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
                 "provider": provider, "verdict": result.get("verdict"),
                 "severity_counts": result.get("sev", {}),
                 "tests_failed": bool(result.get("tests_failed")), "secrets": bool(result.get("secrets")),
-            "report": result.get("report"),
+                "report": result.get("report"),
             }, ensure_ascii=False, sort_keys=True))
     if status == "needs_human" and review.get("reason"):
         findings.append(str(review["reason"]))
     with assignment_lock(root):
         plan = read_object(plan_path_value, "plan")
         previous = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
+        if blocked and (blocked.get("no_docs_pr") or blocked.get("head_sha") == head):
+            print(json.dumps({
+                "plan_id": plan_id, "review": previous, "blocked": blocked, "unchanged": True,
+            }, ensure_ascii=False, indent=2))
+            return 0
+        if blocked:
+            automation.pop("blocked", None)
         history = previous.get("history", [])
         if not isinstance(history, list):
             history = []
         previous_head = previous.get("reviewed_head")
         if previous_head and previous_head != head and previous.get("head_sha") != head:
             history = [*history, {key: value for key, value in previous.items() if key != "history"}]
-        plan["ai_review"] = {
+        next_review = {
             **previous,
             "status": status,
             "critic_findings": findings if status in {"changes_requested", "needs_human"} else [],
@@ -2665,17 +2674,43 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
             "history": history,
             "updated_at": now(),
         }
-        plan["updated_at"] = now()
-        write_assignment_record(plan_path_value, plan)
-    print(json.dumps({"plan_id": plan_id, "review": plan["ai_review"]}, ensure_ascii=False, indent=2))
+        if status == "needs_human":
+            automation["blocked"] = {
+                "reason": review.get("reason") or "cross-review requires human attention",
+                "head_sha": head, "no_docs_pr": False, "blocked_at": now(),
+            }
+        review_keys = (
+            "status", "critic_findings", "verifier_findings", "head_sha", "reviewed_head",
+            "expected_reviewers", "missing_reviewers", "pr_state", "history",
+        )
+        review_unchanged = all(previous.get(key) == next_review.get(key) for key in review_keys)
+        if not review_unchanged or automation != (plan.get("workflow_automation") or {}):
+            plan["ai_review"] = next_review
+            plan["workflow_automation"] = automation
+            plan["updated_at"] = now()
+            write_assignment_record(plan_path_value, plan)
+        else:
+            next_review = previous
+    print(json.dumps({"plan_id": plan_id, "review": next_review}, ensure_ascii=False, indent=2))
     return 0
 
 
-def mark_workflow_plan_needs_human(root: Path, path: Path, reason: str) -> None:
+def mark_workflow_plan_needs_human(root: Path, path: Path, reason: str,
+                                   head_sha: str | None = None, no_docs_pr: bool = False) -> None:
     with assignment_lock(root):
         current = read_object(path, "plan")
         prior = current.get("ai_review") if isinstance(current.get("ai_review"), dict) else {}
         current["ai_review"] = {**prior, "status": "needs_human", "critic_findings": [reason], "updated_at": now()}
+        automation = current.get("workflow_automation") if isinstance(current.get("workflow_automation"), dict) else {}
+        automation["blocked"] = {
+            "reason": reason, "head_sha": head_sha, "no_docs_pr": no_docs_pr,
+            "blocked_at": (automation.get("blocked", {}).get("blocked_at")
+                           if isinstance(automation.get("blocked"), dict)
+                           and automation["blocked"].get("reason") == reason
+                           and automation["blocked"].get("head_sha") == head_sha
+                           else now()),
+        }
+        current["workflow_automation"] = automation
         current["updated_at"] = now()
         write_assignment_record(path, current)
 
@@ -2776,7 +2811,13 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                           key=lambda task: str(task.get("completed_at") or task.get("updated_at") or ""), default=None)
         repo_dir = plan.get("repo_dir")
         repo = plan.get("repo")
-        manifest_path = workflow_docs_manifest_path(workspace, repo_dir, plan_id) if isinstance(repo_dir, str) and repo_dir else None
+        try:
+            manifest_path = workflow_docs_manifest_path(workspace, repo_dir, plan_id) if isinstance(repo_dir, str) and repo_dir else None
+        except ValueError as exc:
+            reason = str(exc)
+            mark_workflow_plan_needs_human(root, path, reason, no_docs_pr=True)
+            results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+            continue
         manifest = {}
         if manifest_path and manifest_path.is_file() and not manifest_path.is_symlink():
             try:
@@ -2786,6 +2827,29 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         docs_pr = manifest.get("docs_pr") if isinstance(manifest, dict) else None
         review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
         automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
+        if blocked and args.retry:
+            automation.pop("blocked", None)
+            with assignment_lock(root):
+                current = read_object(path, "plan")
+                current_automation = current.get("workflow_automation") if isinstance(current.get("workflow_automation"), dict) else {}
+                current_automation.pop("blocked", None)
+                current["workflow_automation"] = current_automation
+                current["updated_at"] = now()
+                write_assignment_record(path, current)
+            blocked = None
+        if blocked and blocked.get("no_docs_pr") and not docs_pr:
+            results.append({"plan_id": plan_id, "state": "needs_human", "reason": blocked.get("reason")})
+            continue
+        if blocked and blocked.get("no_docs_pr") and docs_pr:
+            automation.pop("blocked", None)
+            with assignment_lock(root):
+                current = read_object(path, "plan")
+                current_automation = current.get("workflow_automation") if isinstance(current.get("workflow_automation"), dict) else {}
+                current_automation.pop("blocked", None)
+                current["workflow_automation"] = current_automation
+                current["updated_at"] = now()
+                write_assignment_record(path, current)
         refresh_review_task = (
             docs_pr and review.get("status") == "changes_requested" and review_done
             and automation.get("processed_review_task") != review_done.get("task_id")
@@ -2795,24 +2859,24 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
             task = review_done if refresh_review_task else draft_done
             if create_docs_pr and not plan.get("task_ids"):
                 reason = "plan-work draft completed without creating implementation tasks"
-                mark_workflow_plan_needs_human(root, path, reason)
+                mark_workflow_plan_needs_human(root, path, reason, no_docs_pr=True)
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
                 continue
             if not isinstance(repo, str) or "/" not in repo or not isinstance(repo_dir, str) or not repo_dir:
                 reason = plan.get("workflow_target", {}).get("reason") if isinstance(plan.get("workflow_target"), dict) else "target repository is missing or ambiguous"
-                mark_workflow_plan_needs_human(root, path, str(reason))
+                mark_workflow_plan_needs_human(root, path, str(reason), no_docs_pr=not bool(docs_pr))
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": str(reason)})
                 continue
             target = Path(repo_dir).expanduser().resolve()
             if workspace not in target.parents or not target.is_dir():
                 reason = "target repository is outside workspace or missing"
-                mark_workflow_plan_needs_human(root, path, reason)
+                mark_workflow_plan_needs_human(root, path, reason, no_docs_pr=not bool(docs_pr))
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
                 continue
             actor = task.get("agent") if isinstance(task, dict) else None
             if actor not in {"claude", "codex", "deepseek"}:
                 reason = "plan-work task has no cross-review provider identity"
-                mark_workflow_plan_needs_human(root, path, reason)
+                mark_workflow_plan_needs_human(root, path, reason, no_docs_pr=not bool(docs_pr))
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
                 continue
             command = [
@@ -2827,8 +2891,12 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                 failure = type(exc).__name__
             else:
                 failure = "docs PR creation failed" if completed.returncode != 0 else ""
+                if completed.returncode != 0:
+                    detail = ((completed.stderr or completed.stdout).strip().splitlines() or [""])[0][:300]
+                    if detail and not SECRET_VALUE.search(detail):
+                        failure = f"{failure}: {detail}"
             if completed is None or completed.returncode != 0:
-                mark_workflow_plan_needs_human(root, path, failure)
+                mark_workflow_plan_needs_human(root, path, failure, no_docs_pr=not bool(docs_pr))
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": failure})
                 continue
             if refresh_review_task:
@@ -2856,7 +2924,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
             synced_review = sync_result.get("review", {}) if isinstance(sync_result, dict) else {}
             if refresh_review_task and synced_review.get("head_sha") == review.get("reviewed_head"):
                 reason = "plan-work review ended without updating workflow artifacts; inspect its result before retrying"
-                mark_workflow_plan_needs_human(root, path, reason)
+                mark_workflow_plan_needs_human(root, path, reason, head_sha=review.get("reviewed_head") or synced_review.get("head_sha"))
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
                 continue
             results.append({"plan_id": plan_id, "state": synced_review.get("status", "pending")})
@@ -2905,6 +2973,7 @@ def main(argv: list[str] | None = None) -> int:
     workflow_pipeline_advance = sub.add_parser("workflow-pipeline-advance")
     workflow_pipeline_advance.add_argument("--workspace", default=".")
     workflow_pipeline_advance.add_argument("--state-root")
+    workflow_pipeline_advance.add_argument("--retry", action="store_true")
     plan_create = sub.add_parser("plan-create")
     plan_parser(plan_create)
     requirement_create = sub.add_parser("requirement-create")

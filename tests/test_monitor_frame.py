@@ -386,6 +386,17 @@ class MonitorFrameTests(unittest.TestCase):
             lines = STATUS.agent_lines(records=[])
         self.assertIn("deepseek", lines[0])
 
+    def test_agent_lines_recognizes_versioned_python_controller_command(self):
+        panes = "agent-workflow-orchestrator\t0.0\t%1\t123\torchestrator\torchestrator\tpython3.12"
+        with patch.object(STATUS, "current_session", return_value="monitor"), \
+             patch.object(STATUS, "process_children", return_value={}), \
+             patch.object(STATUS, "WORKFLOW_PIPELINE_NOTICE", "plan=p cross-review待ち"), \
+             patch.object(STATUS, "run", return_value=panes):
+            lines = STATUS.agent_lines(records=[])
+        self.assertIn("orch controller", lines[0])
+        self.assertIn("稼働中", lines[0])
+        self.assertIn("plan=p cross-review待ち", lines[0])
+
     def test_agent_lines_shows_background_cross_review_activity(self):
         panes = "ThinkAI-Agents\t1.1\t%1\t123\tpane1 [provider=deepseek]"
         with patch.object(STATUS, "current_session", return_value="monitor"), \
@@ -666,6 +677,7 @@ class MonitorFrameTests(unittest.TestCase):
                 "task_id": "active", "agent": "codex", "state": "busy", "task_status": "in_progress",
         }]), \
              patch.object(STATUS, "agent_lines", return_value=["agent"]), \
+             patch.object(STATUS.sys, "stdout", _TTY()), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 14))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["cross-review", "Open", "PR #120"])))
         self.assertIn("PR・コードレビュー", rendered)

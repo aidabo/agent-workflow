@@ -537,11 +537,12 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
                               max_unassigned: int = 4, max_plan_details: int = 4,
                               include_guidance: bool = True, show_headers: bool = False,
                               include_flow: bool = True, task_offset: int = 0,
-                              max_artifact_tasks: int = 4) -> list[str]:
+                              max_artifact_tasks: int = 4, requirements: list[dict] | None = None,
+                              plan_records: list[dict] | None = None) -> list[str]:
     base = root or state_root()
     records = records if records is not None else task_records(base)
-    requirements = state_records("requirements", base)
-    plan_records = state_records("plans", base)
+    requirements = requirements if requirements is not None else state_records("requirements", base)
+    plan_records = plan_records if plan_records is not None else state_records("plans", base)
     plans = {record.get("plan_id"): record for record in plan_records if isinstance(record.get("plan_id"), str)}
     by_id = {record.get("task_id"): record for record in records if isinstance(record.get("task_id"), str)}
     unfinished = [record for record in records if record.get("state") != "done" and record.get("task_status") != "done"]
