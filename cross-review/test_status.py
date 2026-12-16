@@ -237,6 +237,35 @@ class StatusCacheTests(unittest.TestCase):
             self.assertEqual(result["missing_reviewers"], ["claude", "deepseek"])
             self.assertEqual(result["reason"], "docs PR merged before cross-review was fully approved")
 
+    def test_workflow_review_json_marks_merged_changes_requested_as_needs_human(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state, reports = root / "state", root / "reports"
+            state.mkdir()
+            reports.mkdir()
+            cfg = {"state_dir": str(state), "report_dir": str(reports)}
+            head = "c" * 40
+            pr = {
+                "title": "Workflow docs", "state": "MERGED", "headRefOid": head,
+                "labels": [{"name": "author:codex"}], "url": "https://github.com/owner/repo/pull/17",
+            }
+            for reviewer, verdict in (("claude", "CHANGES_REQUESTED"), ("deepseek", "APPROVE")):
+                (state / f"repo-17-{head[:8]}-{reviewer}.done").touch()
+                (reports / f"repo-pr17-{head[:8]}-{reviewer}.md").write_text(
+                    f"- head: {head[:8]} / author: codex / reviewed: now\n"
+                    "- tests: (not configured)\n- secrets: none\n\n## 判定\n"
+                    f"{verdict}\n",
+                    encoding="utf-8",
+                )
+            (state / "repo-17.limit").touch()
+            output = io.StringIO()
+            with patch.object(S.subprocess, "run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(pr), stderr="")), contextlib.redirect_stdout(output):
+                self.assertEqual(S.workflow_review_json("repo", 17, "owner/repo", cfg), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["status"], "needs_human")
+            self.assertEqual(result["reason"], "docs PR merged before cross-review was fully approved")
+
     def test_workflow_review_json_allows_approval_only_after_full_current_head_review(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

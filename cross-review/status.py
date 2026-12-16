@@ -567,10 +567,10 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
         "reviews": {name: reviews[name] for name in expected if name in reviews},
     }
     if review_status == "needs_human":
-        if limit.is_file():
-            payload["reason"] = "cross-review reached its round limit"
-        elif pr_state == "MERGED":
+        if pr_state == "MERGED":
             payload["reason"] = "docs PR merged before cross-review was fully approved"
+        elif limit.is_file():
+            payload["reason"] = "cross-review reached its round limit"
         else:
             payload["reason"] = "docs PR is closed without merge"
     print(json.dumps(payload, ensure_ascii=False))

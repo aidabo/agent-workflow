@@ -240,6 +240,10 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(main([
                     "workflow-pipeline-advance", "--workspace", tmp, "--state-root", str(root), "--retry",
                 ]), 2)
+                self.assertEqual(main([
+                    "workflow-pipeline-advance", "--workspace", tmp, "--state-root", str(root),
+                    "--retry", "--plan-id", "missing-plan",
+                ]), 2)
 
     def test_pipeline_clears_missing_pr_block_when_manifest_appears(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -931,6 +935,53 @@ class StatusTests(unittest.TestCase):
                 "'{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\","
                 "\"url\":\"https://github.com/example/product/pull/12\",\"headRefOid\":\""
                 + "b" * 40 + "\"}'\n"
+            )
+            gh.chmod(0o755)
+            previous_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 2)
+            finally:
+                os.environ["PATH"] = previous_path
+            plan = json.loads((state / "plans/plan.json").read_text())
+            self.assertEqual(plan["status"], "draft")
+
+    def test_plan_approve_rejects_merged_docs_pr_without_head_oid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            target = workspace / "product"
+            target.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=target, check=True)
+            state = workspace / ".agent-workflow/state"
+            for kind in ("plans", "requirements", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [],
+            }))
+            (state / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft",
+                "workflow_contract": "v1", "task_ids": ["task"],
+                "ai_review": {"status": "approved", "critic_findings": [], "verifier_findings": [],
+                              "reviewed_head": "a" * 40},
+            }))
+            (state / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "repo_dir": str(target), "depends_on": [],
+            }))
+            artifact_dir = target / "docs/workflows/plan"
+            artifact_dir.mkdir(parents=True)
+            (artifact_dir / "workflow.json").write_text(json.dumps({
+                "docs_pr": {"number": 12, "url": "https://github.com/example/product/pull/12"},
+            }))
+            fake_bin = workspace / "fake-bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text(
+                "#!/bin/sh\nprintf '%s\\n' "
+                "'{\"state\":\"MERGED\",\"mergedAt\":\"2026-01-01T00:00:00Z\","
+                "\"url\":\"https://github.com/example/product/pull/12\"}'\n"
             )
             gh.chmod(0o755)
             previous_path = os.environ.get("PATH", "")

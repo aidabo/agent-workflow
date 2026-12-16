@@ -2806,6 +2806,12 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
     root = state_root(workspace, args.state_root)
     if args.retry and not args.plan_id:
         raise ValueError("--retry requires --plan-id")
+    if args.retry:
+        retry_plan_id = safe_id(args.plan_id, "plan_id")
+        retry_plan = read_json(plan_path(root, retry_plan_id))
+        if (not isinstance(retry_plan, dict) or retry_plan.get("plan_id") != retry_plan_id
+                or retry_plan.get("status") != "draft" or retry_plan.get("workflow_contract") != "v1"):
+            raise ValueError(f"--retry target must be an existing draft workflow plan: {retry_plan_id}")
     plans_dir = root / "plans"
     task_records = []
     for task_path in sorted((root / "tasks").glob("*.json")):
