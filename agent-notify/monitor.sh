@@ -43,7 +43,11 @@ workflow_state_root="${AGENT_WORKFLOW_STATE_ROOT:-}"
 if [[ -z "$workflow_state_root" ]]; then
   workflow_state_root="$workflow_workspace/.agent-workflow/state"
 fi
-workflow_auto_advance="${AGENT_WORKFLOW_AUTO_ADVANCE:-1}"
+workflow_auto_advance="${AGENT_WORKFLOW_AUTO_ADVANCE:-}"
+if [[ -z "$workflow_auto_advance" ]]; then
+  resolved_workflow_config="$("$script_dir/../bin/agent-workflow-config" --workspace "$workflow_workspace")"
+  workflow_auto_advance="$(python3 -c 'import json,sys; print("1" if json.load(sys.stdin)["auto_continue_after_merge_enabled"] else "0")' <<<"$resolved_workflow_config")"
+fi
 if [[ -v AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS ]]; then
   workflow_auto_assign_agents="$AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"
 elif [[ -f "$workflow_state_root/auto-assign.disabled" ]]; then

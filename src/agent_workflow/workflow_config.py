@@ -102,3 +102,8 @@ def workflow_config_path(workspace: Path, configured: str | Path | None = None) 
 
 def load_workspace_workflow_config(workspace: Path, configured: str | Path | None = None) -> dict[str, Any]:
     return load_workflow_config(workflow_config_path(workspace, configured))
+
+def auto_continue_after_merge_enabled(config: dict[str, Any]) -> bool:
+    """Resolve explicit merge continuation, inheriting legacy auto_advance when null."""
+    override = config.get("auto_continue_after_merge")
+    return bool(config.get("auto_advance")) if override is None else override is True

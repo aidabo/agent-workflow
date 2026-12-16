@@ -80,6 +80,49 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(event["task_id"], "task-1")
             self.assertNotIn("goal", event)
 
+    def test_ready_for_review_releases_worker_for_next_assigned_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = workspace / ".agent-workflow/state"
+            for directory in ("agents", "plans", "tasks"):
+                (root / directory).mkdir(parents=True)
+            product = workspace / "product"
+            product.mkdir()
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "status": "approved", "task_ids": ["review-task", "next-task"],
+            }))
+            (root / "tasks/review-task.json").write_text(json.dumps({
+                "task_id": "review-task", "plan_id": "plan-1", "pipeline_managed": True,
+                "agent": "codex", "phase": "coding", "state": "busy", "task_status": "in_progress",
+                "repo": "owner/repo", "repo_dir": str(product), "branch": "feature/review-task",
+            }))
+            (root / "tasks/next-task.json").write_text(json.dumps({
+                "task_id": "next-task", "plan_id": "plan-1", "pipeline_managed": True,
+                "agent": None, "phase": "assigned", "state": "idle", "task_status": "ready",
+                "repo": "owner/repo", "repo_dir": str(product), "branch": "feature/next-task",
+            }))
+            (root / "agents/codex.json").write_text(json.dumps({
+                "agent": "codex", "active_task_ids": ["review-task"], "current_task_id": "review-task",
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "test", "--workspace", str(workspace), "--state-root", str(root),
+                    "--agent", "codex", "--task-id", "review-task", "--phase", "code_review",
+                    "--state", "waiting_user", "--task-status", "ready_for_review",
+                ]), 0)
+                self.assertEqual(main([
+                    "assign-ready", "--workspace", str(workspace), "--state-root", str(root),
+                    "--plan-id", "plan-1", "--agent", "codex",
+                ]), 0)
+            review_task = json.loads((root / "tasks/review-task.json").read_text())
+            agent = json.loads((root / "agents/codex.json").read_text())
+            next_task = json.loads((root / "tasks/next-task.json").read_text())
+            self.assertEqual(review_task["agent"], "codex")
+            self.assertEqual(review_task["task_status"], "ready_for_review")
+            self.assertEqual(agent["active_task_ids"], ["next-task"])
+            self.assertEqual(agent["current_task_id"], "next-task")
+            self.assertEqual(next_task["agent"], "codex")
+
     def test_pipeline_events_reject_unsafe_ids_and_secret_values(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

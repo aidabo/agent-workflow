@@ -10,7 +10,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.workflow_config import load_workflow_config, load_workspace_workflow_config
+from agent_workflow.workflow_config import (
+    auto_continue_after_merge_enabled,
+    load_workflow_config,
+    load_workspace_workflow_config,
+)
 
 
 class WorkflowConfigTests(unittest.TestCase):
@@ -49,6 +53,26 @@ class WorkflowConfigTests(unittest.TestCase):
             self.assertEqual(config["review_followup_mode"], "all")
             self.assertTrue(config["continue_after_review"])
             self.assertEqual(config["monitor_session"], "monitor")
+
+    def test_auto_continue_after_merge_inherits_or_overrides_auto_advance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "workflow.yaml"
+            path.write_text("auto_advance: false\nauto_continue_after_merge: null\n", encoding="utf-8")
+            config = load_workflow_config(path)
+            self.assertFalse(auto_continue_after_merge_enabled(config))
+
+            path.write_text("auto_advance: false\nauto_continue_after_merge: true\n", encoding="utf-8")
+            config = load_workflow_config(path)
+            self.assertTrue(auto_continue_after_merge_enabled(config))
+            rendered = subprocess.run(
+                [str(ROOT / "bin/agent-workflow-config"), "--workspace", tmp],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(rendered.returncode, 0, rendered.stderr)
+            self.assertTrue(json.loads(rendered.stdout)["auto_continue_after_merge_enabled"])
+
+            path.write_text("auto_advance: true\nauto_continue_after_merge: false\n", encoding="utf-8")
+            self.assertFalse(auto_continue_after_merge_enabled(load_workflow_config(path)))
 
     def test_autonomous_pipeline_settings_default_safe_and_resolve_when_enabled(self):
         with tempfile.TemporaryDirectory() as tmp:

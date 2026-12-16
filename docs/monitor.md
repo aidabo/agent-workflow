@@ -40,7 +40,7 @@ monitorのadvance周期ごとに、plan docs PRと更新の新しい実装review
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定する。手動で
 monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して同じ一覧を使うため、MERGED検出後に
-人が「進んでください」と入力しなくても次taskへ継続する。`AGENT_WORKFLOW_AUTO_ADVANCE=0`または
+人が「進んでください」と入力しなくても次taskへ継続する。merge継続は`workflow.yaml`の`auto_continue_after_merge`で設定し、nullなら`auto_advance`を継承する。明示した`AGENT_WORKFLOW_AUTO_ADVANCE=0/1`はworkflow.yamlより優先される。`AGENT_WORKFLOW_AUTO_ADVANCE=0`または
 `start-agents.sh --no-assign`で明示的に無効化でき、この設定はstate rootのmarkerへ保存されるためmonitorを
 再起動しても維持される。merge操作自体は行わない。
 割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。自動割当のpane配送条件と`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`の扱いは、このmonitor仕様を正本とする。
@@ -57,6 +57,8 @@ cross-reviewは進行中agent paneを使用せず、review専用worktree上のsu
 paneのcurrent pathがtaskの`repo_dir`配下なら配送対象になる。汎用workerとしてworkspace rootにいるpaneも許可するが、workspace内の別repositoryにいるpaneへは配送しない。workspace rootとtask repositoryの両方に同じagentのidle paneがある場合は一意でないためqueueを保持する。
 
 `agent-status advance`はmonitorの各巡回で`assign-ready`を再試行する。依存taskがdoneでも空きworkerがいない間はready taskを保持し、次の巡回で再評価する。`assigned`は`--assign-agent`が指定され、同じ巡回でMERGED taskを検出したときだけtrueになる後方互換booleanである。後続巡回で新たに割り当てられたtaskは`assignments: [{task_id, agent}]`で確認する。割当不能の理由は`waiting`に含まれ、壊れたtask/worker stateは`warnings`へ記録する。assignment eventはworker通知queueへ置き、agentのpaneがidleかつworkspace/repositoryに一意に一致した巡回でdeliveryする。
+
+worker taskが`ready_for_review`になったときはagent indexから解放し、PRのcross-review/人のmergeを待つ間に別のready taskを受け取れる。元taskのPR・branch・agent記録は保持し、merge検出時にtaskだけを`done`へ進める。
 
 同じagentの複数taskはtaskごとに別行で表示する。cross-reviewのreview stateは対象PRのtaskだけに
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。

@@ -2542,12 +2542,13 @@ def command_status(args: argparse.Namespace) -> int:
             "updated_at": timestamp,
         }
     previous_active = set(previous_agent.get("active_task_ids", []))
-    if args.command == "end":
+    release_for_review = effective_task_status == "ready_for_review"
+    if args.command == "end" or release_for_review:
         previous_active.discard(task_id)
     else:
         previous_active.add(task_id)
     current_task_id = previous_agent.get("current_task_id")
-    if args.command != "end":
+    if args.command != "end" and not release_for_review:
         current_task_id = task_id
     elif current_task_id == task_id:
         current_task_id = sorted(previous_active)[-1] if previous_active else None
