@@ -765,20 +765,27 @@ def command_advance(args: argparse.Namespace) -> int:
     # may have been marked done before GitHub reports MERGED, or every worker
     # may have been busy on the first merged tick. assign-ready is idempotent
     # and applies the approved-plan/dependency/free-worker gates each time.
-    assigned = bool(advanced)
+    assigned = bool(args.assign_agent and advanced)
     assignments = []
+    waiting = []
     if args.assign_agent:
         captured = io.StringIO()
-        with contextlib.redirect_stdout(captured):
-            command_assign_ready(argparse.Namespace(
-                workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
-            ))
         try:
+            with contextlib.redirect_stdout(captured):
+                command_assign_ready(argparse.Namespace(
+                    workspace=args.workspace, state_root=args.state_root, plan_id=None, agent=args.assign_agent,
+                ))
             assignment_result = json.loads(captured.getvalue())
-        except (ValueError, TypeError, json.JSONDecodeError):
-            assignment_result = {}
-        assignments = assignment_result.get("assigned", []) if isinstance(assignment_result, dict) else []
-    print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned, "assignments": assignments, "warnings": warnings}, ensure_ascii=False, indent=2))
+            if not isinstance(assignment_result, dict):
+                warnings.append("assign-ready returned invalid JSON")
+            else:
+                assignments = assignment_result.get("assigned", [])
+                waiting = assignment_result.get("waiting", [])
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            warnings.append("assign-ready failed because workflow task or worker state is invalid")
+    print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned,
+                      "assignments": assignments, "waiting": waiting, "warnings": warnings},
+                     ensure_ascii=False, indent=2))
     return 0
 
 

@@ -50,7 +50,7 @@ cross-reviewは進行中agent paneを使用せず、review専用worktree上のsu
 
 paneのcurrent pathがtaskの`repo_dir`配下なら配送対象になる。汎用workerとしてworkspace rootにいるpaneも許可するが、workspace内の別repositoryにいるpaneへは配送しない。workspace rootとtask repositoryの両方に同じagentのidle paneがある場合は一意でないためqueueを保持する。
 
-`agent-status advance`はmonitorの各巡回で`assign-ready`を再試行する。依存taskがdoneでも空きworkerがいない間はready taskを保持し、次の巡回で再評価する。`assigned`はMERGED検出と同じ巡回で割当処理を試行したかを示す後方互換booleanである。後続巡回で新たに割り当てられたtaskは`assignments: [{task_id, agent}]`で確認する。assignment eventはworker通知queueへ置き、agentのpaneがidleかつworkspace/repositoryに一意に一致した巡回でdeliveryする。
+`agent-status advance`はmonitorの各巡回で`assign-ready`を再試行する。依存taskがdoneでも空きworkerがいない間はready taskを保持し、次の巡回で再評価する。`assigned`は`--assign-agent`が指定され、同じ巡回でMERGED taskを検出したときだけtrueになる後方互換booleanである。後続巡回で新たに割り当てられたtaskは`assignments: [{task_id, agent}]`で確認する。割当不能の理由は`waiting`に含まれ、壊れたtask/worker stateは`warnings`へ記録する。assignment eventはworker通知queueへ置き、agentのpaneがidleかつworkspace/repositoryに一意に一致した巡回でdeliveryする。
 
 同じagentの複数taskはtaskごとに別行で表示する。cross-reviewのreview stateは対象PRのtaskだけに
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。
