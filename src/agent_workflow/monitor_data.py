@@ -533,11 +533,13 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
     plan, _detail = target
     automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
     blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
-    reason = str(blocked.get("reason") or "")
-    if any(token in reason for token in ("merged", "round limit", "closed")):
+    if not blocked:
+        return "  人の操作: agent完了後に内容確認 | 確認: @orch status"
+    if blocked.get("retryable") is not True:
         return "  人の操作: cross-review停止理由を確認 | 確認: @orch status"
     plan_id = copyable_id(plan.get("plan_id", "?"))
-    return f"  人の操作: 原因確認後に再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
+    reason = short_text(blocked.get("reason") or "停止理由の解消", 40)
+    return f"  人の操作: {reason}の解消後に再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,

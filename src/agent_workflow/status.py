@@ -2684,7 +2684,7 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         if status == "needs_human":
             automation["blocked"] = {
                 "reason": review.get("reason") or "cross-review requires human attention",
-                "head_sha": head, "no_docs_pr": False, "blocked_at": now(),
+                "head_sha": head, "no_docs_pr": False, "retryable": False, "blocked_at": now(),
             }
         review_keys = (
             "status", "critic_findings", "verifier_findings", "head_sha", "reviewed_head",
@@ -2711,6 +2711,7 @@ def mark_workflow_plan_needs_human(root: Path, path: Path, reason: str,
         automation = current.get("workflow_automation") if isinstance(current.get("workflow_automation"), dict) else {}
         automation["blocked"] = {
             "reason": reason, "head_sha": head_sha, "no_docs_pr": no_docs_pr,
+            "retryable": True,
             "blocked_at": (automation.get("blocked", {}).get("blocked_at")
                            if isinstance(automation.get("blocked"), dict)
                            and automation["blocked"].get("reason") == reason
@@ -2812,6 +2813,10 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         if (not isinstance(retry_plan, dict) or retry_plan.get("plan_id") != retry_plan_id
                 or retry_plan.get("status") != "draft" or retry_plan.get("workflow_contract") != "v1"):
             raise ValueError(f"--retry target must be an existing draft workflow plan: {retry_plan_id}")
+        retry_block = (retry_plan.get("workflow_automation", {}).get("blocked")
+                       if isinstance(retry_plan.get("workflow_automation"), dict) else None)
+        if isinstance(retry_block, dict) and retry_block.get("retryable") is False:
+            raise ValueError(f"plan {retry_plan_id} is blocked for a human decision and cannot be retried automatically")
     plans_dir = root / "plans"
     task_records = []
     for task_path in sorted((root / "tasks").glob("*.json")):

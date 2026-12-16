@@ -294,6 +294,33 @@ def workflow_status_command(workspace: str, state_root: str, *args: str) -> list
     return command
 
 
+def workflow_pipeline_notice(result: object) -> str:
+    """Summarize the latest controller decision for its dedicated monitor row."""
+    if getattr(result, "returncode", 1) != 0:
+        return "pipeline sync failed"
+    try:
+        payload = json.loads(getattr(result, "stdout", ""))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return "pipeline sync unavailable"
+    if not isinstance(payload, dict):
+        return "pipeline sync unavailable"
+    priority = {
+        "needs_human": "人判断待ち", "changes_requested": "指摘あり",
+        "pending": "cross-review待ち", "approved": "review承認",
+    }
+    workflows = payload.get("workflows", [])
+    candidates = [item for item in workflows if isinstance(item, dict) and item.get("state") in priority] if isinstance(workflows, list) else []
+    current = min(candidates, key=lambda item: list(priority).index(item["state"])) if candidates else None
+    if current:
+        reason = short_text(current.get("reason") or "", 28)
+        return (f"plan={current.get('plan_id')} {priority[current['state']]}"
+                + (f": {reason}" if reason else ""))
+    task_reviews = payload.get("task_reviews", [])
+    if isinstance(task_reviews, list) and task_reviews:
+        return f"実装PR review同期={len(task_reviews)}"
+    return ""
+
+
 def advance_status_command(workspace: str, state_root: str, agents: list[str]) -> list[str]:
     command = workflow_status_command(workspace, state_root, "advance")
     for agent in agents:
@@ -817,25 +844,7 @@ def main() -> int:
                             workflow_status_command(workflow_workspace, workflow_state_root, "workflow-pipeline-advance"),
                             capture_output=True, text=True, timeout=210, check=False,
                         )
-                        if pipeline_result.returncode != 0:
-                            WORKFLOW_PIPELINE_NOTICE = "pipeline sync failed"
-                        else:
-                            pipeline_payload = json.loads(pipeline_result.stdout)
-                            workflow_items = pipeline_payload.get("workflows", []) if isinstance(pipeline_payload, dict) else []
-                            task_reviews = pipeline_payload.get("task_reviews", []) if isinstance(pipeline_payload, dict) else []
-                            priority = {"needs_human": "人判断待ち", "changes_requested": "指摘あり",
-                                        "pending": "cross-review待ち", "approved": "review承認"}
-                            candidates = [item for item in workflow_items
-                                          if isinstance(item, dict) and item.get("state") in priority]
-                            current = min(candidates, key=lambda item: list(priority).index(item["state"])) if candidates else None
-                            if current:
-                                reason = short_text(current.get("reason") or "", 28)
-                                WORKFLOW_PIPELINE_NOTICE = (
-                                    f"plan={current.get('plan_id')} {priority[current['state']]}"
-                                    + (f": {reason}" if reason else "")
-                                )
-                            elif task_reviews:
-                                WORKFLOW_PIPELINE_NOTICE = f"実装PR review同期={len(task_reviews)}"
+                        WORKFLOW_PIPELINE_NOTICE = workflow_pipeline_notice(pipeline_result)
                     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
                         WORKFLOW_PIPELINE_NOTICE = "pipeline sync unavailable"
                     # Planning/review work is a separate task. Only a unique idle pane

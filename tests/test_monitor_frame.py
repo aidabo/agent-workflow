@@ -405,6 +405,22 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("orch bot/codex", lines[0])
         self.assertNotIn("0.2", lines[0])
 
+    def test_workflow_pipeline_notice_prioritizes_human_stop_and_reports_reason(self):
+        result = SimpleNamespace(returncode=0, stdout=json.dumps({
+            "workflows": [
+                {"plan_id": "plan-pending", "state": "pending"},
+                {"plan_id": "plan-blocked", "state": "needs_human", "reason": "target repository is ambiguous"},
+            ],
+            "task_reviews": [],
+        }))
+        notice = STATUS.workflow_pipeline_notice(result)
+        self.assertTrue(notice.startswith("plan=plan-blocked 人判断待ち: "))
+        self.assertIn("target repository", notice)
+        self.assertEqual(
+            STATUS.workflow_pipeline_notice(SimpleNamespace(returncode=0, stdout="invalid json")),
+            "pipeline sync unavailable",
+        )
+
     def test_agent_pane_states_keeps_worker_panes_beside_orchestrator(self):
         panes = "\n".join([
             "monitor\t%1\t123\torchestrator\t/workspace\torchestrator",
