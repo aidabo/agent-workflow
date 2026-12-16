@@ -1,17 +1,31 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.workflow_config import load_workflow_config
+from agent_workflow.workflow_config import load_workflow_config, load_workspace_workflow_config
 
 
 class WorkflowConfigTests(unittest.TestCase):
+    def test_workspace_config_honors_agent_workflow_config_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "workspace"
+            workspace.mkdir()
+            (workspace / "workflow.yaml").write_text("auto_plan_to_assign: false\n")
+            override = Path(tmp) / "alternate-workflow.yaml"
+            override.write_text("auto_plan_to_assign: true\nmax_plan_review_rounds: 4\n")
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(override)}):
+                resolved = load_workspace_workflow_config(workspace)
+                self.assertTrue(resolved["auto_plan_to_assign"])
+                self.assertEqual(resolved["max_plan_review_rounds"], 4)
+
     def test_existing_auto_flags_keep_legacy_scalar_compatibility(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "workflow.yaml"

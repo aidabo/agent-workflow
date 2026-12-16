@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
-from .workflow_config import load_workflow_config
+from .workflow_config import load_workspace_workflow_config
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -522,7 +522,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
     """Assign one draft-plan preparation/review task without approving implementation."""
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
-    max_review_rounds = load_workflow_config(workspace / "workflow.yaml")["max_plan_review_rounds"]
+    max_review_rounds = load_workspace_workflow_config(workspace)["max_plan_review_rounds"]
     agents = [safe_id(agent, "agent") for agent in args.agent]
     waiting: list[dict[str, str]] = []
     selected: str | None = None
@@ -1539,6 +1539,23 @@ def validate_plan_dependencies(root: Path, plan_id: str, task_ids: list[Any]) ->
         visit(task_id)
 
 
+def workflow_plan_auto_risk(root: Path, plan: dict[str, Any]) -> str:
+    """Return the higher declared plan/requirement risk; missing data is unknown."""
+    requirement_id = plan.get("requirement_id")
+    if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
+        return "unknown"
+    try:
+        requirement = read_object(requirement_path(root, requirement_id), "requirement")
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return "unknown"
+    levels = {"low": 0, "medium": 1, "high": 2}
+    plan_risk = plan.get("risk_level")
+    requirement_risk = requirement.get("risk_level")
+    if plan_risk not in levels or requirement_risk not in levels:
+        return "unknown"
+    return max((plan_risk, requirement_risk), key=levels.__getitem__)
+
+
 def command_plan_approve(args: argparse.Namespace) -> int:
     plan_id = safe_id(args.plan_id, "plan_id")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -1564,12 +1581,12 @@ def command_plan_approve(args: argparse.Namespace) -> int:
                 if findings:
                     raise ValueError(f"plan {plan_id} has unresolved {finding_key}")
         if automatic:
-            config = load_workflow_config(workspace / "workflow.yaml")
+            config = load_workspace_workflow_config(workspace)
             if plan.get("workflow_contract") != "v1":
                 raise ValueError("automatic plan approval requires workflow_contract=v1")
             if not config.get("auto_plan_to_assign"):
                 raise ValueError("automatic plan approval is disabled")
-            if plan.get("risk_level") not in {"low", "medium"}:
+            if workflow_plan_auto_risk(root, plan) not in {"low", "medium"}:
                 raise ValueError("automatic plan approval requires low or medium risk")
             reviewed_head = ai_review.get("reviewed_head") if isinstance(ai_review, dict) else None
             review_head = ai_review.get("head_sha") if isinstance(ai_review, dict) else None
@@ -2984,7 +3001,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
     """Create/update workflow docs PRs and import their cross-review state."""
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
-    config = load_workflow_config(workspace / "workflow.yaml")
+    config = load_workspace_workflow_config(workspace)
     max_review_rounds = config["max_plan_review_rounds"]
     if args.retry and not args.plan_id:
         raise ValueError("--retry requires --plan-id")
@@ -3175,7 +3192,7 @@ def auto_approve_and_assign_plan(workspace: Path, root: Path, plan_path_value: P
     """Advance only fully reviewed, low/medium-risk plans under explicit opt-in."""
     plan = read_object(plan_path_value, "plan")
     review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
-    risk = plan.get("risk_level")
+    risk = workflow_plan_auto_risk(root, plan)
     if risk not in {"low", "medium"}:
         reason = f"automatic plan approval requires low or medium risk (found {risk if risk in {'high', 'low', 'medium'} else 'unknown'})"
         reviewed_head = review.get("reviewed_head")
@@ -3195,13 +3212,23 @@ def auto_approve_and_assign_plan(workspace: Path, root: Path, plan_path_value: P
         head_sha = review_head if isinstance(review_head, str) and re.fullmatch(r"[0-9a-f]{40}", review_head) else None
         mark_workflow_plan_needs_human(root, plan_path_value, reason, head_sha=head_sha, retryable=True)
         return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
-    active_plan_work = [task for task in state_records("tasks", root)
-                        if task.get("plan_id") == plan_id and task.get("plan_work") is True
-                        and task.get("state") != "done" and task.get("task_status") != "done"]
-    if active_plan_work:
+    plan_work = [task for task in state_records("tasks", root)
+                 if task.get("plan_id") == plan_id and task.get("plan_work") is True
+                 and task.get("state") != "done" and task.get("task_status") != "done"]
+    stopped_plan_work = [task for task in plan_work
+                         if task.get("state") in {"stale", "blocked", "waiting_user", "needs_human"}
+                         or task.get("task_status") == "needs_human"]
+    if stopped_plan_work:
+        reason = "plan-work task is stopped and needs human review"
+        reviewed_head = review.get("reviewed_head")
+        head_sha = reviewed_head if isinstance(reviewed_head, str) and re.fullmatch(r"[0-9a-f]{40}", reviewed_head) else None
+        mark_workflow_plan_needs_human(root, plan_path_value, reason, head_sha=head_sha, retryable=True)
+        return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
+    if plan_work:
         return {"plan_id": plan_id, "state": "pending", "reason": "plan-work task is still active"}
+    agents: list[str] = []
     try:
-        config = load_workflow_config(workspace / "workflow.yaml")
+        config = load_workspace_workflow_config(workspace)
         if not config.get("auto_plan_to_assign"):
             return {"plan_id": plan_id, "state": "pending", "reason": "auto_plan_to_assign is disabled"}
         if not config.get("auto_assign") or (root / "auto-assign.disabled").exists():
@@ -3218,8 +3245,9 @@ def auto_approve_and_assign_plan(workspace: Path, root: Path, plan_path_value: P
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         latest = read_json(plan_path_value)
         if isinstance(latest, dict) and latest.get("status") == "approved":
-            # A concurrent monitor pass may have won the same idempotent transition.
-            pass
+            # A concurrent monitor pass may have won approval; never bypass failed dispatch guards.
+            return {"plan_id": plan_id, "state": "approved_waiting",
+                    "reason": "plan was approved concurrently; retry assignment only after verifying its configuration"}
         else:
             reason = str(exc).splitlines()[0][:300] or type(exc).__name__
             if SECRET_VALUE.search(reason):

@@ -252,6 +252,28 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("plan/taskレビュー中", action)
         self.assertIn("完了待ち", action)
 
+    def test_monitor_guidance_respects_opt_in_auto_plan_mode(self):
+        from agent_workflow.monitor_data import plan_user_action
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / "workflow.yaml").write_text("auto_plan_to_assign: true\n", encoding="utf-8")
+            plan = {
+                "plan_id": "plan-auto", "workflow_contract": "v1", "status": "draft",
+                "ai_review": {"status": "approved", "pr_state": "OPEN"},
+                "task_ids": ["task-auto"],
+            }
+            assigned_plan = {**plan, "status": "approved"}
+            task = {"task_id": "task-auto", "plan_id": "plan-auto", "pipeline_managed": True,
+                    "agent": None, "state": "idle", "task_status": "ready",
+                    "repo_dir": str(workspace / "product"), "branch": "feature/task-auto"}
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_WORKSPACE": str(workspace)}):
+                draft_action = plan_user_action(plan, [])
+                assign_action = plan_user_action(assigned_plan, [task])
+            self.assertIn("自動approve/assign待ち", draft_action)
+            self.assertIn("assign-ready待ち", assign_action)
+            self.assertNotIn("@orch plan approve", draft_action)
+            self.assertNotIn("@orch assign", assign_action)
+
     def test_current_line_shows_pending_interview_summary_before_plan_exists(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -89,3 +90,15 @@ def load_workflow_config(path: Path) -> dict[str, Any]:
     if not isinstance(values["assignment_send_delay"], (int, float)) or values["assignment_send_delay"] < 0:
         raise ValueError("assignment_send_delay must be zero or greater")
     return values
+
+
+def workflow_config_path(workspace: Path, configured: str | Path | None = None) -> Path:
+    """Resolve explicit --config / AGENT_WORKFLOW_CONFIG before workspace defaults."""
+    value = configured or os.environ.get("AGENT_WORKFLOW_CONFIG")
+    if value:
+        return Path(value).expanduser().resolve()
+    return Path(workspace).expanduser().resolve() / "workflow.yaml"
+
+
+def load_workspace_workflow_config(workspace: Path, configured: str | Path | None = None) -> dict[str, Any]:
+    return load_workflow_config(workflow_config_path(workspace, configured))

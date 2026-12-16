@@ -15,6 +15,9 @@ assignment_send_delay: 0.3
 # Automatically approve and assign only current-head reviewed low/medium-risk plans.
 # High/unknown-risk plans and review-limit stops still require a human decision.
 # Reviewed workflow docs PRs need not be merged before task assignment in this mode.
+# For high risk after human approval: plan-review --review-status approved --clear-findings,
+# merge the workflow docs PR, then run plan-approve. For a higher retry limit, update this value
+# and run workflow-pipeline-advance --retry --plan-id <id> after reviewing the new head.
 auto_plan_to_assign: false
 max_plan_review_rounds: 3
 # Reserved for Task 3: merge continuation is not wired yet.
