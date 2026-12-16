@@ -809,6 +809,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
 
 
 def main() -> int:
+    global WORKFLOW_PIPELINE_NOTICE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--interval", type=float, default=3.0, help="agent refresh seconds (default 3)")
     ap.add_argument("--review-interval", type=float, default=20.0, help="cross-review refresh seconds (default 20)")

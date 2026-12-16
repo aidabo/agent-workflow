@@ -45,9 +45,8 @@ if [[ -z "$workflow_state_root" ]]; then
 fi
 workflow_auto_advance="${AGENT_WORKFLOW_AUTO_ADVANCE:-}"
 workflow_auto_continue_after_merge="${AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE:-}"
-if ! resolved_workflow_config="$("$script_dir/../bin/agent-workflow-config" --workspace "$workflow_workspace" 2>&1)"; then
-  config_error="${resolved_workflow_config##*$'\n'}"
-  echo "[monitor] ERROR: workflow configuration could not be resolved (${config_error}). Check workflow.yaml or AGENT_WORKFLOW_CONFIG." >&2
+if ! resolved_workflow_config="$("$script_dir/../bin/agent-workflow-config" --workspace "$workflow_workspace" 2> >(cat >&2))"; then
+  echo "[monitor] ERROR: workflow configuration could not be resolved. Check workflow.yaml or AGENT_WORKFLOW_CONFIG." >&2
   exit 78
 fi
 resolved_values="$(python3 -c 'import json,sys; c=json.load(sys.stdin); print("\t".join((c["path"], "1" if c["auto_advance_enabled"] else "0", "1" if c["auto_continue_after_merge_enabled"] else "0")))' <<<"$resolved_workflow_config")"
