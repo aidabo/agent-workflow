@@ -201,12 +201,16 @@ def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
     monitor_pane = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID", "")
     children = process_children()
     panes: dict[str, list[tuple[str, str, str]]] = {}
-    fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{pane_current_path}"
+    fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{pane_current_path}\t#{@aw_role}"
     for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
-        parts = line.split("\t", 4)
-        if len(parts) != 5 or (monitor_pane and parts[1] == monitor_pane) or (not monitor_pane and parts[0] == me) or not parts[2].isdigit():
+        parts = line.split("\t", 5)
+        if len(parts) != 6 or (monitor_pane and parts[1] == monitor_pane) or (not monitor_pane and parts[0] == me) or not parts[2].isdigit():
             continue
-        _session, pane_id, pid, title, current_path = parts
+        _session, pane_id, pid, title, current_path, role = parts
+        # Orchestrator provider panes are a persistent bot surface. Never use
+        # them as worker delivery targets, even when their prompt is idle.
+        if role in {"orchestrator", "provider", "monitor"}:
+            continue
         agent = agent_of(int(pid), children, title)
         if agent:
             panes.setdefault(agent, []).append((pane_id, classify(pane_id, title), current_path))
@@ -252,13 +256,24 @@ def assignment_prompt(event: dict) -> str:
         lines.append("acceptance_criteria:")
         lines.extend(f"- {value}" for value in criteria if isinstance(value, str))
     if event.get("plan_work") is True:
-        plan_kind = "task草案作成" if str(event.get("task_id") or "").startswith("plan-work-draft-") else "plan/taskレビュー"
+        is_draft = str(event.get("task_id") or "").startswith("plan-work-draft-")
+        plan_kind = "task草案作成" if is_draft else "plan/taskレビュー"
         lines.extend([
             f"現在: {plan_kind}",
             "このpaneで行うこと: planとtask草案、既存review findingsを確認して修正する",
             "完了条件: plan/taskを再レビュー可能な状態にし、確認した内容をnext_actionへ記録する",
-            "完了後: 人がreview結果を確認し、必要なら@orch plan approveを実行する",
+            "完了後: controllerがdocs PRとcross-reviewを進める。plan approveとmergeは人が行う",
         ])
+        review_findings = event.get("review_findings")
+        if isinstance(review_findings, list) and review_findings:
+            lines.append("review findings:")
+            lines.extend(f"- {str(value)[:1200]}" for value in review_findings[:12] if isinstance(value, str))
+        if is_draft:
+            lines.extend([
+                "各実装task draftにはrepo=owner/nameとworkspace内のrepo_dirを記録してください。",
+                "plan内で対象repositoryが複数になる場合や特定できない場合は、推測せずneeds_humanとして理由を記録してください。",
+                "docs artifactのmaterialize、docs PR作成、cross-review結果の取込はcontroller/monitorが行います。通常repositoryへworkflow docsを書かないでください。",
+            ])
     lines.extend([
         "agent-context.json は workspace の read-only context 設定です。product data や task の正本ではありません。",
         "存在する場合は agent-status context --context-file <workspace>/agent-context.json で screenshot/reference/repo の解決結果を確認し、agent-context.json 自体は編集しないでください。",
@@ -397,32 +412,44 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
         agent: ["task未割当" if is_assignment_pending(task) else (task_summary(task, 42) or short_text(task.get("next_action") or task.get("task_id"), 42))]
         for agent, task in current_tasks.items()
     }
-    fmt = "#{session_name}\t#{window_index}.#{pane_index}\t#{pane_id}\t#{pane_pid}\t#{pane_title}"
+    fmt = "#{session_name}\t#{window_index}.#{pane_index}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{@aw_role}\t#{pane_current_command}"
     sessions: dict[str, list[str]] = {}
     pane_count: dict[str, int] = {}
-    pane_rows: list[tuple[str, str, str, str, str]] = []
+    pane_rows: list[tuple[str, str, str, str, str, str, str]] = []
     for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
-        parts = line.split("\t", 4)
-        if len(parts) != 5 or parts[0] == me or not parts[3].isdigit():
+        parts = line.split("\t", 6)
+        if len(parts) == 5:
+            parts.extend(("", ""))
+        if len(parts) != 7 or parts[0] == me or not parts[3].isdigit():
             continue
-        session, index, pane_id, pid, title = parts
+        session, index, pane_id, pid, title, role, command = parts
+        if role == "monitor":
+            continue
         agent = agent_of(int(pid), children, title)
-        if agent:
-            pane_count[agent] = pane_count.get(agent, 0) + 1
-            pane_rows.append((session, index, pane_id, title, agent))
-    for session, index, pane_id, title, agent in pane_rows:
+        if role == "orchestrator":
+            pane_rows.append((session, index, pane_id, title, agent, role, command))
+        elif agent:
+            if role != "provider":
+                pane_count[agent] = pane_count.get(agent, 0) + 1
+            pane_rows.append((session, index, pane_id, title, agent, role, command))
+    for session, index, pane_id, title, agent, role, command in pane_rows:
+        if role == "orchestrator":
+            state = "稼働中" if command in {"python", "python3"} else "確認が必要"
+            sessions.setdefault(session, []).append(f"{DIM}{index}{RESET} orch controller {CYAN + BOLD}{state}{RESET}")
+            continue
         pane_state = classify(pane_id, title)
         label, color = STATES[pane_state]
         if agent in active_reviewers and pane_state != "attention":
             label, color = "レビュー中", CYAN + BOLD
+        name = f"orch bot/{agent}" if role == "provider" else agent
         contexts = task_by_agent.get(agent, [])
-        if pane_count[agent] == 1 and len(contexts) == 1:
+        if role != "provider" and pane_count.get(agent) == 1 and len(contexts) == 1:
             columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
             context_budget = max(8, (columns - 24 * max(1, len(pane_rows))) // max(1, len(pane_rows)))
             context = f" {DIM}· {truncate_display(contexts[0], context_budget)}{RESET}"
         else:
             context = ""
-        sessions.setdefault(session, []).append(f"{DIM}{index}{RESET} {agent} {color}{label}{RESET}{context}")
+        sessions.setdefault(session, []).append(f"{DIM}{index}{RESET} {name} {color}{label}{RESET}{context}")
     if not sessions:
         return [f"  {DIM}AI エージェントの pane がありません{RESET}"]
     columns = shutil.get_terminal_size((120, 24)).columns
@@ -771,6 +798,16 @@ def main() -> int:
                     command = advance_status_command(workflow_workspace, workflow_state_root, assignment_agents)
                     try:
                         subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                    # Materialize plan/task results in the isolated docs worktree,
+                    # then sync cross-review for the current PR head into plan state.
+                    # This keeps the dedicated orchestrator and worker panes available.
+                    try:
+                        subprocess.run(
+                            workflow_status_command(workflow_workspace, workflow_state_root, "workflow-pipeline-advance"),
+                            capture_output=True, text=True, timeout=210, check=False,
+                        )
                     except (OSError, subprocess.TimeoutExpired):
                         pass
                     # Planning/review work is a separate task. Only a unique idle pane

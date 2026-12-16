@@ -82,9 +82,7 @@ worker: status end
 monitor / advance / resume が再読込
 ```
 
-`status end` がtaskを`done`にし、agentのactive taskから外す。plan-work reviewの完了結果はorchestrator returnへ返し、
-`@orch status`の`review_returns`で確認する。PRがある場合は、monitorの`advance`がGitHubのmerge状態を確認し、
-merge commitをtaskとfinal checkpointへ記録する。
+`status end` がtaskを`done`にし、agentのactive taskから外す。plan-work draft完了後、monitor/controllerはtaskのtarget repoを検証し、専用docs worktreeへsummary・plan・taskをmaterializeしてPRを作る。cross-reviewは既存watcherが実行し、controllerはPRの現行headに対する全reviewer reportを`plan.ai_review`へ同期する。指摘があれば別plan-work review taskを割り当て、修正後は同じdocs PRを更新する。PR mergeとplan approveは人が行う。レビュー中の実装taskはcross-reviewの現行head判定をtask.reviewへ取り込み、実装PRのmerge状態はmonitorが確認してmerge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄
 

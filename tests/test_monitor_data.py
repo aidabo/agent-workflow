@@ -234,6 +234,36 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("plan/taskレビュー中", action)
         self.assertIn("完了待ち", action)
 
+    def test_current_line_shows_pending_interview_summary_before_plan_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "requirements").mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({
+                "requirement_id": "req-1", "status": "clarified", "confirmation_status": "pending",
+                "desired_outcome": "bot workflow", "updated_at": "2026-12-16T10:00:00Z",
+            }))
+            lines = format_orchestrator_lines(root)
+            current = next(line for line in lines if "現在:" in line)
+            self.assertIn("summary確認待ち", current)
+            self.assertIn("bot workflow", current)
+            self.assertIn("requirements/req-1.json", current)
+
+    def test_current_line_lists_multiple_active_worker_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            for name in ("one", "two"):
+                (root / f"plans/{name}.json").write_text(json.dumps({"plan_id": name, "status": "approved"}))
+                (root / f"tasks/task-{name}.json").write_text(json.dumps({
+                    "task_id": f"task-{name}", "plan_id": name, "agent": name, "state": "busy",
+                    "task_status": "in_progress", "updated_at": "2026-12-16T10:00:00Z",
+                }))
+            lines = format_orchestrator_lines(root)
+            current = next(line for line in lines if "現在:" in line)
+            self.assertIn("task-one", current)
+            self.assertIn("task-two", current)
+
     def test_plan_work_owner_and_kind_are_reflected_in_next_action(self):
         from agent_workflow.monitor_data import plan_user_action, plan_guidance
         plan = {"plan_id": "plan", "status": "draft", "task_ids": [],

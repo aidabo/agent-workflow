@@ -1,6 +1,6 @@
 # Workflow artifact lifecycle
 
-状態: workflow state、summary/plan/taskのdocs artifact、専用worktreeのdocs PR、cross-review、plan approve時のdocs PR merge gate、stale plan-work recoveryを提供する。review結果は`status end`で常にorchestrator returnへ保存し、実装taskの自動配送だけがruntime設定に依存する。
+状態: workflow state、summary/plan/taskのdocs artifact、専用worktreeのdocs PR、cross-review結果の自動取込、plan approve時のdocs PR merge gate、stale plan-work recoveryを提供する。計画task完了後はmonitor/controllerがdocs PRを作成・更新し、review結果を現行PR headごとにplanへ同期する。実装taskの自動配送だけがruntime設定に依存する。
 
 ## 目的
 
@@ -70,7 +70,7 @@ docs/workflows/<workflow-id>/
 
 `workflow.json`は対象workspaceの`<workspace>/.agent-workflow/state/`を正本とする派生スナップショットである。controllerが再生成し、利用者やagentが手編集しない。`stage`は保存された状態を置き換えず、`plan.status`、requirement confirmation、taskの`phase`/`state`/`task_status`、docs PRのmerge stateから導出する。再生成時にstateと異なる値を残さない。
 
-task草案に`repo_dir`が記録されている場合、orchestratorはtask作成後にこのmaterializeを自動実行する。`repo_dir`が無い、複数repositoryで対象が曖昧、または対象ディレクトリが安全に確定できない場合は、task作成を消さずに`artifacts.state=needs_human`として理由を返す。
+task草案を作成した時点ではworkflow artifactを対象repositoryへ書き込まない。plan-work draft task完了後、monitor/controllerがtaskの`repo`と`repo_dir`から対象を一意に確認し、専用docs worktree内へmaterializeする。複数repository、metadata不足、対象path不正の場合はtaskを保持したままplanを`needs_human`にし、理由をmonitorへ表示する。通常worktreeへ生成物を置かず、docs PR開始条件（clean worktree）を保つ。
 
 docs PRを作る場合は、workflow stateを持つworkspaceから次を実行する。対象repositoryのmain worktreeを変更せず、同じrepositoryの隣にworkflow専用worktreeを作成する。
 
@@ -81,7 +81,7 @@ bin/agent-workflow-docs-pr \
   --target-repo <repository-worktree>
 ```
 
-このcommandは対象repoがcleanで、`origin/<base-branch>`が取得済みであることを確認し、成果物をmaterializeしてdocs branchをpushし、既存の`bin/agent-pr-create`でPRを作成する。PR番号とURLは生成後の`workflow.json`へ記録する。対象repoがdirty、pathが安全でない、または既存workflow worktreeのbranchが異なる場合は停止する。`--dry-run`でworktreeとbranchだけを確認できる。
+このcommandは対象repoがcleanで、`origin/<base-branch>`が取得済みであることを確認し、成果物をmaterializeしてdocs branchをpushし、既存の`bin/agent-pr-create`でPRを作成する。PR番号とURLは生成後の`workflow.json`へ記録する。対象repoがdirty、pathが安全でない、または既存workflow worktreeのbranchが異なる場合は停止する。`--dry-run`でworktreeとbranchだけを確認できる。monitor/controllerはplan-work draft完了後に実行し、修正後は`--force`で同じdocs PRを更新する。
 
 実行には`gh`の認証と`CROSS_REVIEW_AGENT`（`claude`、`codex`、`deepseek`のいずれか）が必要である。既存の同じdocs branchにopen PRがある場合はPRを再作成せず、そのPR情報をmanifestへ記録する。closed PRやbase branchと同じdocs branchは停止する。既定のworktreeは`<repository>-workflow-<plan-id>`で、対象workspaceの配下に作成される。
 
@@ -91,7 +91,7 @@ bin/agent-workflow-docs-pr \
 
 ## 自動reviewと人の境界
 
-summary確認後のsummary docs、plan/task docsは必ず同じworkflow docs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewし、指摘があればorchestratorへ返してplan-workを修正・再レビューする。docs PRのmergeは人が行い、その後にplan approveを行う。
+summary確認後のsummary docs、plan/task docsは必ず同じworkflow docs PRとして作成する。docs PRをClaude、DeepSeek、Codexがcross-reviewする。controllerは現行headに対する全reviewerのreportが揃ってから判定を`plan.ai_review`へ取り込む。新headのreportが揃うまではpendingとし、前headの判定を再利用しない。指摘があればplan-work reviewを割り当て、修正後は同じdocs PRを更新して再レビューする。全員APPROVE後もdocs PRのmergeとplan approveは人が行う。
 reviewが終わるまで人へ`@orch plan approve`を提示しない。
 
 monitorはdocs PRのmerge状態に関係なく、plan操作待ちを`現在: 人:内容確認→approve | plan=<id>`として表示する。`agent-status plan-approve`は対象workflowのdocs PRをGitHubで再確認し、product repoまたは決定的なworkflow専用worktreeのmanifestを使って、未mergeなら承認を拒否する。PR URLがmanifestにある場合はそのURLを使って対象repositoryを固定する。未merge状態は`workflow-artifacts`で確認する。

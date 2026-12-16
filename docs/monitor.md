@@ -31,6 +31,8 @@ local task/heartbeat表示は更新する。screenshot/referenceのdirectory sca
 
 monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`code_human_review`、または`ready_for_review`のtaskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。記録済みPRがMERGEDなら、未完了taskをphase/stateに関係なくdoneへ進める（stale/blockedを含む）。設計・契約docs taskもこの経路で完了する。PRを自動検出して紐付ける対象は従来どおりreview待ちの実装taskに限る。merge操作は行わない。
 
+`workflow-pipeline-advance`はレビュー中の実装taskについてcross-reviewの現行head判定を読み、結果をtaskの`review`へ保存する。古いheadのreportは現行判定として使わない。plan docs PRの結果も`plan.ai_review`へ同期し、全員APPROVEとdocs PR MERGEDの両方が確認できるまでplan approveを案内しない。
+
 大型端末のFLOW欄は、未完了のplan-work task（実行中または割当待ち）が属するdraft planを優先し、現在行・工程図・artifact表で同じplanを表示する。artifact表にはそのplanのtaskとplan IDを持たないlegacy/error taskを表示する。別planのtaskは混ぜない。
 
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
@@ -42,6 +44,8 @@ monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して
 割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。自動割当のpane配送条件と`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`の扱いは、このmonitor仕様を正本とする。
 
 monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。確認済み要件に紐づくdraft planの草案作成・指摘対応は、実装taskと別の計画taskとして空きagentへ自動割当する。割当結果・不正なstateの待機理由は計画欄に表示する。担当agentは`status begin/heartbeat/test/checkpoint/end`で計画taskを更新し、完了時に`end`を記録する。
+
+`agent orch` / `@orch up` が作るorchestrator sessionはworker sessionから独立して稼働する。session内の`orchestrator`と`provider` role paneはbot用に予約し、worker assignmentの配送先から除外する。monitorのagent欄には`orch bot/<provider>`とcontrollerの稼働状態を表示する。worker paneで別taskを開始しても、専用sessionのcontrollerとbot paneはそのまま継続する。
 
 cross-reviewは進行中agent paneを使用せず、review専用worktree上のsubagent/background processで実行する。review結果はinboxへ保存し、作業paneがbusyの間は通知も保留する。reviewのためにagentの`current_task_id`を切り替えない。
 レビュー進捗の`remaining:`には、現行HEADですでに結果を記録したreviewerを再掲しない。DeepSeekはClaude CLIを内部で使用していても、reviewer identityは`deepseek`のまま扱う。

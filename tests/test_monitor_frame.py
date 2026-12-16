@@ -365,7 +365,7 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("計画・レビュー用task", prompt)
         self.assertIn("現在: plan/taskレビュー", prompt)
         self.assertIn("完了条件: plan/taskを再レビュー可能", prompt)
-        self.assertIn("完了後: 人がreview結果を確認", prompt)
+        self.assertIn("完了後: controllerがdocs PRとcross-reviewを進める", prompt)
         self.assertNotIn("無ければ専用branchを作成", prompt)
 
     def test_plan_work_prompt_names_draft_stage(self):
