@@ -136,10 +136,12 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
                 "mergeCommit": {"oid": "abc"},
             }), stderr="")
-            with patch("agent_workflow.status.subprocess.run", return_value=response):
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
                 self.assertEqual(main(["advance", "--workspace", tmp]), 0)
             task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
             self.assertEqual((task["phase"], task["state"], task["task_status"], task["merge_commit"]), ("done", "done", "done", "abc"))
+            self.assertFalse(json.loads(output.getvalue())["assigned"])
 
     def test_advance_marks_merged_docs_pr_done(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -168,6 +170,75 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 with patch("agent_workflow.status.subprocess.run") as run:
                     self.assertEqual(main(["advance", "--workspace", tmp]), 0)
                 run.assert_not_called()
+
+    def test_advance_retries_dependency_ready_assignment_after_worker_frees(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "plan-create", "--workspace", tmp, "--plan-id", "plan-1", "--title", "Plan", "--requirement", "R",
+            ]), 0)
+            for task_id, dependency in (("merged-task", None), ("next-task", "merged-task")):
+                args = ["task-create", "--workspace", tmp, "--plan-id", "plan-1",
+                        "--task-id", task_id, "--summary", task_id, "--goal", "goal"]
+                if dependency:
+                    args.extend(["--depends-on", dependency])
+                self.assertEqual(main(args), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "merged-task", "--agent", "codex"]), 0)
+            self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", "merged-task"]), 0)
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "other-active-task",
+                "--phase", "coding", "--goal", "finish existing work",
+            ]), 0)
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp, "--assign-agent", "codex"]), 0)
+            first_pass = json.loads(output.getvalue())
+            self.assertEqual(first_pass["advanced"], [])
+            self.assertEqual(first_pass["assignments"], [])
+            self.assertIn({"task_id": "next-task", "reason": "no_free_agent"}, first_pass["waiting"])
+            next_path = Path(tmp) / ".agent-workflow/state/tasks/next-task.json"
+            self.assertEqual(json.loads(next_path.read_text())["task_status"], "ready")
+
+            self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", "other-active-task"]), 0)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp, "--assign-agent", "codex"]), 0)
+            second_pass = json.loads(output.getvalue())
+            self.assertEqual(second_pass["advanced"], [])
+            self.assertFalse(second_pass["assigned"])
+            self.assertEqual(second_pass["assignments"], [{"task_id": "next-task", "agent": "codex"}])
+            poll = io.StringIO()
+            with contextlib.redirect_stdout(poll):
+                self.assertEqual(main(["worker-poll", "--workspace", tmp, "--agent", "codex"]), 0)
+            events = json.loads(poll.getvalue())["events"]
+            self.assertEqual(events[0]["task_id"], "next-task")
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp, "--assign-agent", "codex"]), 0)
+            self.assertEqual(json.loads(output.getvalue())["assignments"], [])
+            poll = io.StringIO()
+            with contextlib.redirect_stdout(poll):
+                self.assertEqual(main(["worker-poll", "--workspace", tmp, "--agent", "codex"]), 0)
+            self.assertEqual(len(json.loads(poll.getvalue())["events"]), 1)
+
+    def test_advance_reports_invalid_assignment_state_without_failing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            (root / "plans/plan.json").write_text(json.dumps({"plan_id": "plan", "status": "approved"}))
+            (root / "tasks/bad-task.json").write_text(json.dumps({
+                "task_id": "bad-task", "plan_id": "plan", "pipeline_managed": True,
+                "agent": None, "state": "idle", "task_status": "ready", "depends_on": "malformed",
+            }))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp, "--assign-agent", "codex"]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["assignments"], [])
+            self.assertIn("assign-ready failed", result["warnings"][0])
 
     def test_advance_marks_merged_docs_pr_done(self):
         with tempfile.TemporaryDirectory() as tmp:
