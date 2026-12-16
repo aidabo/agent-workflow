@@ -72,6 +72,24 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.sys, "stdout", _TTY()):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
         self.assertIn("FLOW interview(要件)", rendered)
+
+    def test_all_task_view_replaces_wide_workflow_card_with_full_task_list(self):
+        records = [
+            {"task_id": "current", "plan_id": "plan-current", "summary": "Current plan task",
+             "pipeline_managed": True, "agent": "codex", "state": "busy", "task_status": "in_progress"},
+            {"task_id": "other", "plan_id": "plan-other", "summary": "Other plan task",
+             "pipeline_managed": True, "agent": "claude", "state": "busy", "task_status": "in_progress"},
+        ]
+        plans = [{"plan_id": "plan-current", "status": "draft", "task_ids": ["current"]}]
+        with patch.object(STATUS, "task_records", return_value=records), \
+             patch.object(STATUS, "state_records", side_effect=lambda kind: plans if kind == "plans" else []), \
+             patch.object(STATUS, "agent_lines", return_value=[]), \
+             patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
+            rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews(), task_view_all=True))
+        self.assertNotIn("FLOW interview(要件)", rendered)
+        self.assertIn("TASK | task / agent / state / 次", rendered)
+        self.assertIn("Current plan task", rendered)
+        self.assertIn("Other plan task", rendered)
     def test_monitor_key_decoder_prioritizes_arrow_sequences(self):
         self.assertEqual(STATUS.decode_monitor_key("\x1b[A"), "up")
         self.assertEqual(STATUS.decode_monitor_key("\x1b[B"), "down")

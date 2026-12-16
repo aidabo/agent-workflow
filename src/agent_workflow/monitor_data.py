@@ -336,10 +336,26 @@ def workflow_table_widths(columns: int | None = None) -> tuple[int, int, int]:
     return 28 + share, 28 + share, 40 + extra - share * 2
 
 
+def workflow_selected_plan(plan_records: list[dict], records: list[dict]) -> dict:
+    """Select one plan consistently for the current line, flow, and artifact table."""
+    plan_by_id = {p.get("plan_id"): p for p in plan_records
+                  if p.get("status") in {"draft", "approved"}}
+    work = [t for t in records if t.get("plan_work") is True and t.get("plan_id") in plan_by_id
+            and plan_by_id[t.get("plan_id")].get("status") == "draft"
+            and t.get("state") not in {"done", "stale"} and t.get("task_status") != "done"]
+    latest_work = max(work, key=lambda t: str(t.get("updated_at") or ""), default=None)
+    if latest_work:
+        return plan_by_id[latest_work.get("plan_id")]
+    actionable = [p for p in plan_by_id.values() if plan_user_action(p, records)]
+    candidates = actionable or list(plan_by_id.values())
+    return max(candidates, key=lambda p: str(p.get("updated_at") or ""), default={})
+
+
 def _current_workflow_text(plan_records: list[dict], records: list[dict]) -> str:
     """Summarize the single state that currently drives the workflow."""
-    plan_by_id = {p.get("plan_id"): p for p in plan_records if p.get("status") == "draft"}
-    work = [t for t in records if t.get("plan_work") is True and t.get("plan_id") in plan_by_id
+    selected = workflow_selected_plan(plan_records, records)
+    plan_by_id = {selected.get("plan_id"): selected} if selected else {}
+    work = [t for t in records if selected.get("status") == "draft" and t.get("plan_work") is True and t.get("plan_id") in plan_by_id
             and t.get("state") not in {"done", "stale"} and t.get("task_status") != "done"]
     latest = max(work, key=lambda t: str(t.get("updated_at") or ""), default=None)
     if latest:
@@ -366,7 +382,7 @@ def _current_workflow_text(plan_records: list[dict], records: list[dict]) -> str
 
 def workflow_flow_line(requirements: list[dict], plan_records: list[dict], records: list[dict]) -> str:
     """Render the compact interview-to-provider workflow pipeline."""
-    plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
+    plan = workflow_selected_plan(plan_records, records)
     plan_id = plan.get("plan_id")
     requirement_id = plan.get("requirement_id")
     requirement = next((item for item in requirements if item.get("requirement_id") == requirement_id), None) if requirement_id else {}
@@ -390,19 +406,19 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
 
 
 def workflow_artifact_tasks(plan_id: str, records: list[dict]) -> list[dict]:
-    """Return the scrollable artifact task order used by both monitor and pager."""
+    """Return the selected plan's tasks plus legacy tasks without a plan ID."""
     current_tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
-    other_tasks = [item for item in records if item.get("plan_id") != plan_id and item.get("plan_work") is not True]
+    legacy_tasks = [item for item in records if not item.get("plan_id") and item.get("plan_work") is not True]
     active_tasks = [item for item in current_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
-    active_other = [item for item in other_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
+    active_legacy = [item for item in legacy_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
     (active_tasks or current_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    active_other.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    return (active_tasks or current_tasks) + active_other
+    (active_legacy or legacy_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    return (active_tasks or current_tasks) + (active_legacy or legacy_tasks)
 
 
 def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4, task_offset: int = 0) -> list[str]:
     """Show the concrete requirement, plan, and task artifacts for the active plan."""
-    plan = max((item for item in plan_records if item.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
+    plan = workflow_selected_plan(plan_records, records)
     if not plan:
         return []
     plan_id = plan.get("plan_id")
@@ -416,7 +432,7 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     requirement_width, plan_width, task_width = workflow_table_widths()
     header = f"  対象要件 {table_cell('要件名', requirement_width)}│ {table_cell('plan', plan_width)}│ {table_cell('task', task_width)}"
     if not tasks:
-        return [header, f"  対象     {table_cell(requirement_name, requirement_width)}│ {table_cell(plan_name, plan_width)}│ {table_cell('', task_width)}"]
+        return [header, f"  -        {table_cell(requirement_name, requirement_width)}│ {table_cell(plan_name, plan_width)}│ {table_cell('', task_width)}"]
     lines = [header]
     for task in tasks[task_offset:task_offset + max_tasks]:
         task_name = task.get("summary") or task.get("task_id") or "未作成"
@@ -425,11 +441,11 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
         task_detail = f"{task_name} [{task_state}] {task_agent}".strip()
         task_plan_id = task.get("plan_id")
         row_requirement = requirement_name if task_plan_id == plan_id else ""
-        row_plan = plan_name if task_plan_id == plan_id else (task_plan_id or "")
-        lines.append(f"  対象     {table_cell(row_requirement, requirement_width)}│ {table_cell(row_plan, plan_width)}│ {table_cell(task_detail, task_width)}")
+        row_plan = plan_name if task_plan_id == plan_id else "legacy"
+        lines.append(f"  -        {table_cell(row_requirement, requirement_width)}│ {table_cell(row_plan, plan_width)}│ {table_cell(task_detail, task_width)}")
     remaining = max(0, len(tasks) - task_offset - max_tasks)
     if remaining > 0:
-        lines.append(f"  対象     {table_cell('', requirement_width)}│ {table_cell('', plan_width)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', task_width)}")
+        lines.append(f"  -        {table_cell('', requirement_width)}│ {table_cell('', plan_width)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', task_width)}")
     return lines
 
 

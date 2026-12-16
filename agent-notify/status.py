@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks
+from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_selected_plan
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -608,7 +608,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
     plan_records = state_records("plans")
-    show_workflow_flow = terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
+    show_workflow_flow = not task_view_all and terminal_rows >= 28 and terminal_columns >= 112 and any(plan.get("status") in {"draft", "approved"} for plan in plan_records)
     show_section_rules = terminal_rows >= 24
     notice = PLAN_WORK_NOTICE
     # Cross-review is the primary operator surface: reserve every fetched row
@@ -634,7 +634,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     visible_plan_count = len(visible_plan_actions)
     unassigned_count = sum(1 for record in records if is_pipeline_unassigned(record))
     header_count = int(show_workflow_headers and visible_plan_count > 0) + int(show_workflow_headers and unassigned_count > 0)
-    artifact_plan = max((plan for plan in plan_records if plan.get("status") in {"draft", "approved"}), key=lambda item: str(item.get("updated_at") or ""), default={})
+    artifact_plan = workflow_selected_plan(plan_records, records)
     artifact_task_count = len(workflow_artifact_tasks(artifact_plan.get("plan_id"), records)) if show_workflow_flow and artifact_plan.get("plan_id") else 0
     if show_workflow_flow:
         task_offset = min(max(0, task_offset), max(0, artifact_task_count - 4))
@@ -692,7 +692,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  -        ", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     plan_details = [color_workflow_warning(color_human_next_action(color_workflow_header(line))) for line in raw_plan_details]
     implementation_details = [

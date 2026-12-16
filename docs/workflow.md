@@ -94,6 +94,8 @@ review完了後は`現在: review確認待ち | plan=<id> | 担当=<agent> | 次
 plan操作待ちは`現在: <label> | plan=<id>`形式で、担当と次操作をlabel内の`人:`／`agent:`で示す。docs PRのmerge状態はplan guidanceには出さず、`workflow-artifacts`で確認する。完了条件欄はまだ表示しない。
 独立した`docs確認待ち`という現在行はまだ実装していないため、docs PR merge待ちはplan guidanceの次操作で確認する。
 
+大型端末のFLOW工程図と要件/plan/task表は同じ現在planを表示する。plan-work taskが動いている間は、そのtaskが属するdraft planを優先する。task一覧には選択中planのtaskだけを表示し、別planのtaskは混ぜない。
+
 レビュー後の継続を有効にした場合は、cross-reviewがreviewed HEADを`base_head`としてfollow-up taskを一度だけ作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。
 
 ## task_statusの遷移

@@ -141,6 +141,62 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
             self.assertEqual((task["phase"], task["state"], task["task_status"], task["merge_commit"]), ("done", "done", "done", "abc"))
 
+    def test_advance_marks_merged_docs_pr_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "docs-task",
+                "--repo", "owner/repo", "--pr", "42", "--phase", "docs",
+                "--state", "busy", "--task-status", "in_progress",
+            ]), 0)
+            response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
+                "mergeCommit": {"oid": "abc"},
+            }), stderr="")
+            with patch("agent_workflow.status.subprocess.run", return_value=response):
+                self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/docs-task.json").read_text())
+            self.assertEqual((task["phase"], task["state"], task["task_status"]), ("done", "done", "done"))
+
+    def test_advance_does_not_autolink_unreviewed_docs_or_coding_task(self):
+        for phase in ("docs", "coding"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(main([
+                    "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                    "--repo", "owner/repo", "--branch", "feature", "--phase", phase,
+                    "--state", "busy", "--task-status", "in_progress",
+                ]), 0)
+                with patch("agent_workflow.status.subprocess.run") as run:
+                    self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+                run.assert_not_called()
+
+    def test_advance_marks_merged_docs_pr_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "docs-task",
+                "--repo", "owner/repo", "--pr", "42", "--phase", "docs",
+                "--state", "busy", "--task-status", "in_progress",
+            ]), 0)
+            response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
+                "mergeCommit": {"oid": "abc"},
+            }), stderr="")
+            with patch("agent_workflow.status.subprocess.run", return_value=response):
+                self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/docs-task.json").read_text())
+            self.assertEqual((task["phase"], task["state"], task["task_status"]), ("done", "done", "done"))
+
+    def test_advance_does_not_autolink_unreviewed_docs_task_without_pr(self):
+        for phase in ("docs", "coding"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(main([
+                    "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                    "--repo", "owner/repo", "--branch", "feature", "--phase", phase,
+                    "--state", "busy", "--task-status", "in_progress",
+                ]), 0)
+                with patch("agent_workflow.status.subprocess.run") as run:
+                    self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+                run.assert_not_called()
+
     def test_advance_preserves_assigned_attempt_flag_when_no_next_task_exists(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([
