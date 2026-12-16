@@ -164,7 +164,18 @@ def _materialize_workflow_artifacts(command: dict[str, Any], root: Path, plan_id
     if not allow_auto_target:
         return {"state": "needs_human", "reason": "repo_dir is not recorded"}
     plan = read_json(root / "plans" / f"{plan_id}.json")
-    repo_dir = plan.get("repo_dir") if isinstance(plan, dict) else None
+    task_ids = plan.get("task_ids") if isinstance(plan, dict) else None
+    tasks = [read_json(root / "tasks" / f"{safe_id(str(task_id), 'task_id')}.json")
+             for task_id in task_ids] if isinstance(task_ids, list) else []
+    repo_dirs = {
+        str((Path(str(task.get("repo_dir"))).expanduser()
+             if Path(str(task.get("repo_dir"))).expanduser().is_absolute()
+             else Path(str(command["workspace"])) / str(task.get("repo_dir"))).resolve())
+        for task in tasks if isinstance(task, dict) and task.get("repo_dir")
+    }
+    if len(repo_dirs) > 1 or any(not isinstance(task, dict) or not task.get("repo_dir") for task in tasks):
+        return {"state": "needs_human", "reason": "multiple task repositories or missing repo_dir"}
+    repo_dir = next(iter(repo_dirs), None)
     return {
         "state": "deferred",
         "target_repo": repo_dir,

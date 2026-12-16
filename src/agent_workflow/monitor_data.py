@@ -530,18 +530,28 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
     target = _workflow_warning_target(plan_records)
     if not target:
         return None
-    return "  人の操作: agent完了後に内容確認 | 確認: @orch status"
+    plan, _detail = target
+    automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+    blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
+    if not blocked:
+        return "  人の操作: agent完了後に内容確認 | 確認: @orch status"
+    if blocked.get("retryable") is not True:
+        return "  人の操作: cross-review停止理由を確認 | 確認: @orch status"
+    plan_id = copyable_id(plan.get("plan_id", "?"))
+    reason = short_text(blocked.get("reason") or "停止理由の解消", 40)
+    return f"  人の操作: {reason}の解消後に再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
 
 
 def format_orchestrator_lines(root: Path | None = None, records: list[dict] | None = None,
                               max_unassigned: int = 4, max_plan_details: int = 4,
                               include_guidance: bool = True, show_headers: bool = False,
                               include_flow: bool = True, task_offset: int = 0,
-                              max_artifact_tasks: int = 4) -> list[str]:
+                              max_artifact_tasks: int = 4, requirements: list[dict] | None = None,
+                              plan_records: list[dict] | None = None) -> list[str]:
     base = root or state_root()
     records = records if records is not None else task_records(base)
-    requirements = state_records("requirements", base)
-    plan_records = state_records("plans", base)
+    requirements = requirements if requirements is not None else state_records("requirements", base)
+    plan_records = plan_records if plan_records is not None else state_records("plans", base)
     plans = {record.get("plan_id"): record for record in plan_records if isinstance(record.get("plan_id"), str)}
     by_id = {record.get("task_id"): record for record in records if isinstance(record.get("task_id"), str)}
     unfinished = [record for record in records if record.get("state") != "done" and record.get("task_status") != "done"]

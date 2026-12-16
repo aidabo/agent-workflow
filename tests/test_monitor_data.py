@@ -73,6 +73,24 @@ class MonitorDataTests(unittest.TestCase):
         ])
         self.assertIn("@orch status", line)
 
+    def test_retryable_workflow_block_shows_plan_scoped_retry_command(self):
+        line = workflow_human_action_line([{
+            "plan_id": "plan-12", "status": "draft",
+            "ai_review": {"status": "needs_human", "critic_findings": ["docs PR creation failed"]},
+            "workflow_automation": {"blocked": {"reason": "docs PR creation failed", "retryable": True}},
+        }])
+        self.assertIn("docs PR creation failed", line)
+        self.assertIn("--retry --plan-id plan-12", line)
+
+    def test_merged_or_review_limited_block_does_not_suggest_retry(self):
+        line = workflow_human_action_line([{
+            "plan_id": "plan-1", "status": "draft",
+            "ai_review": {"status": "needs_human", "critic_findings": ["docs PR merged before review"]},
+            "workflow_automation": {"blocked": {"reason": "docs PR merged before cross-review approval"}},
+        }])
+        self.assertIn("@orch status", line)
+        self.assertNotIn("--retry", line)
+
     def test_workflow_table_widths_expand_into_wide_terminal(self):
         self.assertEqual(workflow_table_widths(112), (28, 28, 40))
         wide = workflow_table_widths(160)

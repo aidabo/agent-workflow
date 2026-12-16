@@ -459,7 +459,7 @@ agents:
             self.assertEqual(result["state"], "succeeded")
             self.assertEqual(result["result"]["artifacts"]["state"], "needs_human")
             self.assertIn("multiple task repositories", result["result"]["artifacts"]["reason"])
-            self.assertTrue((first / "docs/workflows").is_dir())
+            self.assertFalse((first / "docs/workflows").exists())
             self.assertFalse((second / "docs/workflows").exists())
 
     def test_task_draft_rejects_non_string_repository_metadata(self):

@@ -33,6 +33,8 @@ monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`c
 
 `workflow-pipeline-advance`はレビュー中の実装taskについてcross-reviewの現行head判定を読み、結果をtaskの`review`へ保存する。古いheadのreportは現行判定として使わない。plan docs PRの結果も`plan.ai_review`へ同期し、全員APPROVEとdocs PR MERGEDの両方が確認できるまでplan approveを案内しない。
 
+monitorのadvance周期ごとに、plan docs PRと更新の新しい実装review taskを確認する。実装review PRの同期は1周期あたり最大6件とし、GitHub APIが遅い場合は自動処理threadだけが待機してmonitor描画を止めない。
+
 大型端末のFLOW欄は、未完了のplan-work task（実行中または割当待ち）が属するdraft planを優先し、現在行・工程図・artifact表で同じplanを表示する。artifact表にはそのplanのtaskとplan IDを持たないlegacy/error taskを表示する。別planのtaskは混ぜない。
 
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を

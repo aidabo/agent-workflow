@@ -82,7 +82,20 @@ worker: status end
 monitor / advance / resume が再読込
 ```
 
-`status end` がtaskを`done`にし、agentのactive taskから外す。plan-work draft完了後、monitor/controllerはtaskのtarget repoを検証し、専用docs worktreeへsummary・plan・taskをmaterializeしてPRを作る。cross-reviewは既存watcherが実行し、controllerはPRの現行headに対する全reviewer reportを`plan.ai_review`へ同期する。指摘があれば別plan-work review taskを割り当て、修正後は同じdocs PRを更新する。PR mergeとplan approveは人が行う。レビュー中の実装taskはcross-reviewの現行head判定をtask.reviewへ取り込み、実装PRのmerge状態はmonitorが確認してmerge commitをtaskとfinal checkpointへ記録する。
+`status end` はtaskを`done`にし、agentのactive taskから外す。その後のplan/docs reviewは次のように進む。
+
+- plan-work draft完了後、monitor/controllerがtask targetを検証し、専用docs worktreeでsummary・plan・taskをmaterializeしてPRを作成する。
+- cross-review watcherがreviewし、controllerは現行PR headの全reviewer reportを`plan.ai_review`へ同期する。report待ちの間はpending。
+- 指摘があればplan-work review taskを割り当て、修正後は同じdocs PRを更新する。修正taskがdocsを更新せずに終わる、対象repoが曖昧、PR作成に失敗するなどの場合は`needs_human`で停止し、同じheadの自動再割当を繰り返さない。修正後に再開する場合は対象planを指定して`agent-status workflow-pipeline-advance --retry --plan-id <id>`を使う。
+- 停止状態は`workflow_automation.blocked`に記録する。`no_docs_pr`はmanifestにPRが現れると解除、head指定付きblockは新headで解除、head不明のblockは人が確認した後に`agent-status workflow-pipeline-advance --retry --plan-id <id>`で対象planだけ再試行する。
+
+| block | retryable | 解除条件 |
+|---|---|---|
+| `no_docs_pr=true` | true | docs PR manifestが現れる、または原因修正後に対象planを`--retry --plan-id <id>`で再試行 |
+| `head_sha=<sha>` | true | PR headが変わる、またはartifact修正後に対象planを明示して再試行 |
+| `head_sha=null` | true | 原因を解決し、対象planを明示して再試行 |
+| cross-review limit / merge前未承認 | false | 自動retryしない。人がPR状況を確認して次の対応を決める |
+- 全員APPROVE後も、docs PRのmergeとplan approveは人が行う。実装taskはPRの現行head reviewを`task.review`へ反映し、merge後はmonitorがmerge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄
 
