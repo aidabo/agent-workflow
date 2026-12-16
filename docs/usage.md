@@ -72,11 +72,10 @@ REPOS=(
 | `gate` | 1件のPRをdry-run判定する | 1件の`ELIGIBLE`/`BLOCKED`確認 |
 | `observe` | `automation:auto-merge`ラベル付きopen PRを一括観測する | cron、夜間のdry-run観測 |
 | `cron check` | cross-reviewとobserverのcron登録状態を確認する | 初回設定の確認 |
-
 | `cron install` | cross-review watchとobserverをcrontabへ登録する | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
 
-`status pipeline-events`は`<state-root>/pipeline/events.jsonl`から直近の状態遷移だけを返す。directory/fileは0700/0600で作成し、会話本文やprovider promptは記録しない。
+`status pipeline-events`は`<state-root>/pipeline/events.jsonl`から直近の状態遷移だけを返す。directory/fileは0700/0600で作成し、会話本文やprovider promptは記録しない。unsafe IDまたは秘密値を含むイベントは安全のため記録を省略する。例: `{"stage":"interview","action":"summary_confirmed","status":"succeeded","task_id":"task-001"}`。`--limit`は1〜500件を指定する。
 
 worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
 

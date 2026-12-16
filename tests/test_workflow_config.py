@@ -12,6 +12,14 @@ from agent_workflow.workflow_config import load_workflow_config
 
 
 class WorkflowConfigTests(unittest.TestCase):
+    def test_existing_auto_flags_keep_legacy_scalar_compatibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "workflow.yaml"
+            path.write_text("auto_advance: 1\nauto_assign: yes\n", encoding="utf-8")
+            config = load_workflow_config(path)
+            self.assertEqual(config["auto_advance"], 1)
+            self.assertEqual(config["auto_assign"], "yes")
+
     def test_loads_review_continuation_and_session_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "workflow.yaml"

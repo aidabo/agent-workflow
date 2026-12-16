@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from agent_workflow.context import resolve_context
 from agent_workflow.monitor_data import format_task_lines
-from agent_workflow.status import atomic_write, latest_review, main, reject_secret, sweep_stale
+from agent_workflow.status import append_pipeline_event, atomic_write, latest_review, main, reject_secret, sweep_stale
 
 
 class StatusTests(unittest.TestCase):
@@ -41,6 +41,28 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(event["action"], "task_started")
             self.assertEqual(event["task_id"], "task-1")
             self.assertNotIn("goal", event)
+
+    def test_pipeline_events_reject_unsafe_ids_and_secret_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            self.assertIsNone(append_pipeline_event(root, {"stage": "interview", "action": "answer", "actor": "../escape"}))
+            self.assertIsNone(append_pipeline_event(root, {"stage": "interview", "action": "answer", "reason": "sk-" + "a" * 24}))
+            self.assertFalse((root / "pipeline/events.jsonl").exists())
+
+    def test_pipeline_events_reader_rejects_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "workspace"
+            outside = Path(tmp) / "outside"
+            workspace.mkdir()
+            outside.mkdir()
+            (outside / "events.jsonl").write_text('{"schema_version":1,"action":"outside"}\n')
+            root = workspace / ".agent-workflow/state"
+            root.mkdir(parents=True)
+            (root / "pipeline").symlink_to(outside, target_is_directory=True)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["pipeline-events", "--workspace", str(workspace), "--state-root", str(root)]), 0)
+            self.assertEqual(json.loads(output.getvalue())["events"], [])
 
     def test_workflow_needs_human_stays_blocked_for_same_review_head(self):
         with tempfile.TemporaryDirectory() as tmp:

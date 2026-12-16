@@ -742,7 +742,7 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
                 "result": command.get("result"),
                 "error": command.get("error"),
             })
-        event = _pipeline_event_for_command(command)
+        event = _pipeline_event_for_command(command) if command.get("state") == "succeeded" else None
         if event:
             append_pipeline_event(root, event)
         processed.append(command)

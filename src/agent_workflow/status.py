@@ -1282,15 +1282,14 @@ def append_pipeline_event(root: Path, event: dict[str, Any]) -> dict[str, Any]:
         "occurred_at": now(),
         **event,
     }
-    for key in ("actor", "plan_id", "requirement_id", "task_id", "command_id"):
-        if record.get(key) is not None:
-            safe_id(str(record[key]), key)
     try:
+        for key in ("actor", "plan_id", "requirement_id", "task_id", "command_id"):
+            if record.get(key) is not None:
+                safe_id(str(record[key]), key)
         reject_secret_values(record, "pipeline event")
     except ValueError:
-        for key in ("reason", "repo", "branch"):
-            record.pop(key, None)
-        record["reason_redacted"] = True
+        print("agent-status: pipeline event warning: rejected unsafe event", file=os.sys.stderr)
+        return None
     path = root / "pipeline" / "events.jsonl"
     try:
         with assignment_lock(root):
@@ -1328,7 +1327,7 @@ def command_pipeline_events(args: argparse.Namespace) -> int:
     path = root / "pipeline" / "events.jsonl"
     events: deque[dict[str, Any]] = deque(maxlen=limit)
     with assignment_lock(root):
-        if path.is_file() and not path.is_symlink():
+        if not path.parent.is_symlink() and path.is_file() and not path.is_symlink():
             with path.open("r", encoding="utf-8", errors="replace") as stream:
                 for line in stream:
                     try:

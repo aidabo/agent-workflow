@@ -332,6 +332,16 @@ agents:
             self.assertEqual(result["state"], "succeeded")
             self.assertIn("## 仕様", result["result"]["summary"]["markdown"])
 
+    def test_failed_interview_command_does_not_emit_success_transition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            enqueue(workspace, root, "codex", "interview", {"action": "close", "requirement_id": "missing"}, "failed-close")
+            result = process_once(root)[0]
+            self.assertEqual(result["state"], "failed")
+            event_path = root / "pipeline/events.jsonl"
+            self.assertFalse(event_path.exists())
+
     def test_explain_video_writes_manifest_from_spec_plan_and_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

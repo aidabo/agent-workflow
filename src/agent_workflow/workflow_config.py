@@ -78,7 +78,7 @@ def load_workflow_config(path: Path) -> dict[str, Any]:
         raise ValueError("review_followup_mode must be none, blocking, or all")
     if values["continue_base"] != "reviewed_head":
         raise ValueError("continue_base must be reviewed_head")
-    for key in ("auto_advance", "auto_assign", "auto_resume", "auto_notify_assignments", "auto_plan_to_assign"):
+    for key in ("auto_plan_to_assign",):
         if not isinstance(values[key], bool):
             raise ValueError(f"{key} must be true or false")
     if values["auto_continue_after_merge"] is not None and not isinstance(values["auto_continue_after_merge"], bool):
