@@ -3,7 +3,7 @@
 - 対象 plan: `plan-tmux-workflow-stage1-ea4b6fd4`
 - 対象 task: `tmux-workflow-discovery-ea4b6fd4`（第①段階のworkflow現状と差分を監査）
 - 調査日: 2026-12-16
-- 調査基準: `agent-workflow` main `f426ee7` と、workspace `/home/aidabo/work/legacy` の実state
+- 調査基準: `agent-workflow` main `f426ee7` と、調査対象 workspace `<workspace>` の実state
 - 本書の位置づけ: **discovery（調査・設計）の成果物**。実装コードは変更していない。PRごとの実装単位と受入条件は第5章に置く。
 
 ## 1. 調査の方法と結論
@@ -14,7 +14,7 @@ docs（`docs/workflow.md`・`docs/workflow-artifacts-lifecycle.md`・`docs/monit
 
 1. **部品はほぼ揃っている**（interview の run/requirement 保存、plan/task draft、plan-work 自動割当、plan-review と fanout、docs PR 作成 script、plan-approve の docs PR merge 検証、assign-ready と pane 配送）。
 2. **足りないのは「つなぎ」と「fail-closed の強制」**。とくに、docs PR の作成と cross-review 結果の plan への取り込みが自動化されておらず、`plan-approve` は `ai_review` も docs PR も無い plan を後方互換で通してしまう。実際に本 plan は `ai_review` キーなし・docs PR なしで承認され、workflow 成果物は承認後に git 管理外の workspace root `docs/workflows/...` へ生成された。
-3. **monitor の「現在地」が第①段階を表せていない**。承認済み plan の実行中タスクがあっても現在行は `workflow待機中` になり、計画行にも出ない。interview の summary 確認待ち（`confirmation_status=pending`）も monitor 上は `clarified` 件数にしか見えず、JSON の保存場所・確認command も出ない。
+3. **interactive monitor の「現在地」が第①段階を表せていない**。承認済み plan の実行中タスクがあっても現在行は `workflow待機中` になり、計画行にも出ない。interview の summary 確認待ち（`confirmation_status=pending`）も、plan がまだ無いと interactive monitor は FLOW 行を出さないため現在行・計画欄・FLOW のどこにも見えず、JSON の保存場所・確認command も出ない。
 4. したがって実装対象は、**新しい review engine や新しい state store を作ることではなく**、既存の docs-pr / cross-review / plan-review-import / plan-approve / monitor_data を次の 3 点で結び直すことに絞る。
    - 承認前に review と docs PR merge を必須にする（fail-closed）
    - summary 確認 → plan/plan-work → docs PR/cross-review → plan.ai_review → approve → assign の自動遷移
@@ -40,7 +40,7 @@ flowchart TD
 
 実態の要点（根拠）:
 
-- interview は `orchestrator_queue.py:222` の `interview` verb。`close` は必須キー・`open_questions=[]`・`acceptance_criteria` 非空を検証し、requirement を `status=clarified, confirmation_status=pending` で作る（`orchestrator_queue.py:288-310`）。`confirm` は `confirmation_status=confirmed` と run の `state=confirmed` を書くだけ（`orchestrator_queue.py:237-259`）。
+- interview は `orchestrator_queue.py:222` の `interview` verb。`close` は必須キー・`open_questions=[]`・`acceptance_criteria` 非空を検証し、requirement を `status=clarified, confirmation_status=pending` で作る（`orchestrator_queue.py:256-303`）。`confirm` は `confirmation_status=confirmed` と run の `state=confirmed` を書くだけ（`orchestrator_queue.py:237-255`）。
 - `@orch plan approve` は controller 経由で `agent-status plan-approve` を呼び、成功後に `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`（または `agents.yaml`）が解決できれば `assign-ready --plan-id` を自動実行する（`orchestrator_queue.py:382-414`）。
 - plan draft の準備・指摘対応は monitor の定期処理が `assign-plan-work` を呼ぶ（`agent-notify/status.py:780-797`）。`assign-plan-work` が作るのは `plan_work=true, pipeline_managed=false` の task で、`plan-work-draft-...` か `plan-work-review-...` の 2 種（`status.py:513-519, 593-602`）。
 - plan approve の必須チェックは、draft であること・ai_review が dict なら approved かつ findings 空・requirement が clarified/confirmed/open_questions 空・task の所属と依存 DAG・docs PR merge（`status.py:1395-1535`）。
@@ -65,10 +65,11 @@ flowchart TD
 
 - **docs の主張**: summary 確認後、orchestrator が plan と task 草案を作成し、task 作成・plan review・review import・実装 task の assign を orchestrator が進める（`docs/workflow-artifacts-lifecycle.md:21-24`）。利用者の mutation は `@orch interview` と `@orch plan approve` の 2 つに限定する（同 `:16-19`、`docs/usage.md:79`）。
 - **runtime**:
-  - `interview confirm` は requirement の `confirmation_status` と run を更新するだけ（`orchestrator_queue.py:237-259`）。plan を作るのは `@orch plan`（`orchestrator_queue.py:382`）だけで、controller / monitor から `confirm` を契機に自動で呼ばれる箇所はない。
+  - `interview confirm` は requirement の `confirmation_status` と run を更新するだけ（`orchestrator_queue.py:237-255`）。plan を作るのは `@orch plan`（`orchestrator_queue.py:382`）だけで、controller / monitor から `confirm` を契機に自動で呼ばれる箇所はない。
   - orchestrator provider の初期 prompt は「Other mutations require the user's explicit command」と明記しており（`bin/agent-orchestrator-provider:17`）、確認後も人が `@orch plan` を入力する前提のまま。
-  - monitor の現在行 `_current_workflow_text`（`monitor_data.py:354-381`）は plan-work task か plan 操作しか見ない。plan がまだ無い summary 確認待ちでは `現在: workflow待機中` になる。`workflow_selected_plan`（`monitor_data.py:339`）も plan が無ければ `{}`、FLOW 行（`workflow_flow_line`、`monitor_data.py:383-405`）も plan が無ければ描画されない（`format_orchestrator_lines:526-528`）。
-  - requirement の `awaiting_confirmation` は requirement の `status` ではなく `confirmation_status` 側にある。要件集計は `status` の件数なので `要件 clarified=N` と表示され（`monitor_data.py:516`）、確認待ちと区別できない。
+  - monitor の現在行 `_current_workflow_text`（`monitor_data.py:354-381`）は plan-work task か plan 操作しか見ない。plan がまだ無い summary 確認待ちでは `現在: workflow待機中` になる。`workflow_selected_plan`（`monitor_data.py:339-352`）も plan が無ければ `{}` を返す。
+  - FLOW 行は場所によって挙動が違う。`format_orchestrator_lines`（`monitor_data.py:499-528`）は `include_flow=True` なら plan の有無に関係なく `workflow_flow_line`（`monitor_data.py:383-405`）を足し、plan が無いときは最新 requirement の `confirmation_status`（例: `interview(要件)[pending]`）を出す。一方 interactive monitor の `frame`（`agent-notify/status.py:611,668-670`）は `draft`/`approved` の plan が 1 つも無いと `show_workflow_flow=False` にして FLOW 行を出さない。別の進行中 plan があるときはその plan の requirement が選ばれるため、新しい確認待ち requirement は FLOW にも出ない。**結果として、interactive monitor の pane では plan が無い summary 確認待ちが見えない**。
+  - requirement の確認状態は requirement の `status` ではなく `confirmation_status` 側にある。要件集計は `status` の件数なので `要件 clarified=N` と表示され（`monitor_data.py:516`）、確認待ちかどうかは件数からは分からない（FLOW 行に出る場合は `[pending]` で判別できる）。
   - JSON summary の保存場所（`<state-root>/requirements/interview-<run_id>.json`、`<state-root>/orchestrator/runs/<run_id>.json`）と閲覧 command（例: `agent-status requirement-show`）は monitor / 割当 prompt のどこにも出ない。
 - **影響**: 完了条件「interview/plan/task 成果物の保存・表示」「tmux pane にJSON概要、保存場所、確認command を提示」を満たさない。確認後に人が次コマンドを覚えている必要がある。
 - **扱い**: confirm 後の自動 plan 作成（controller）と、summary 確認待ちの現在行・保存場所・確認command 表示（第5章 PR 2・PR 3）。
@@ -80,7 +81,15 @@ flowchart TD
   - `plan_user_action`（`monitor_data.py:195-244`）は draft plan と「approved かつ未割当 ready task が空き agent 待ちのとき」だけ文字列を返す。**approved plan で task が割当済み・実行中（`in_progress`）のときは `None`** を返す（`:241-244`）。
   - 計画行は `plan_user_action` が非空の plan だけ表示する（`monitor_data.py:542-546`）。このため実行中の承認済み plan は計画行から消える。
   - `workflow_selected_plan`（`monitor_data.py:339-352`）は 1 つの plan しか選ばない（最近の draft plan-work 優先、次に操作可能な plan、次に更新が新しい plan）。FLOW と成果物表もその 1 plan のみ。
-  - **実測（本 task 実行中）**: `plan-tmux-workflow-stage1-ea4b6fd4` は approved、`tmux-workflow-discovery-ea4b6fd4` は deepseek で `in_progress`。`format_orchestrator_lines` の出力は `現在: workflow待機中` で、計画行は 1 行も無く、FLOW 行だけが `provider[deepseek/busy]` を示した。
+  - **実測（本 task 実行中）**: `plan-tmux-workflow-stage1-ea4b6fd4` は approved、`tmux-workflow-discovery-ea4b6fd4` は deepseek で `in_progress`。`format_orchestrator_lines`（`show_headers=True`）の出力は次のとおりで、現在行は `現在: workflow待機中`、計画行は 1 行も無く、FLOW 行だけが `provider[deepseek/busy]` を示した。
+
+    ```text
+    要件 clarified=6 | 計画 approved=6 superseded=1
+    task 未割当=6 割当済/実行中=6 完了=27
+    現在: workflow待機中
+    FLOW interview(要件)[confirmed] ━━━▶ plan(計画)[approved] ━━━▶ task[in_progress] ━━━▶ provider[deepseek/busy]
+    対象要件 要件名 ... │ plan ... │ task 第①段階のworkflow現状と差分を監査 [in_progress] deepseek
+    ```
 - **影響**: 複数 agent が並行作業しているとき、monitor の「現在地カード」が何も指さない。要件の「各並行仕事の現在対象・status・次の処理が分かり進行中が目立つ」に反する。
 - **扱い**: 現在行・計画欄を「plan の操作待ち」ではなく「進行中の作業単位（requirement 確認待ち / draft plan-work / review / approved plan の実装 task）」から導出し、複数件を並べて出す（第5章 PR 3）。
 
@@ -89,7 +98,7 @@ flowchart TD
 - **docs の主張**: 対象 repository の `docs/workflows/<workflow-id>/` を作り、対象 repo の隣の専用 worktree で docs branch を切り PR にする。task 草案に `repo_dir` が無い・曖昧なら task を消さず `artifacts.state=needs_human` にする（`docs/workflow-artifacts-lifecycle.md:24,71-88`）。
 - **runtime**:
   - `workflow-artifacts` の target は `--target-workspace` → task の `repo_dir` の一意なもの → **なければ workspace 自身**（`status.py:2467-2473`）。`agent-workflow-docs-pr` は target == workspace を拒否する（`bin/agent-workflow-docs-pr:58`）ので、target が workspace に落ちた時点で docs PR は作れない。
-  - 本 plan の task は `repo=null, repo_dir=null, branch=null` のまま割り当てられ、成果物は `/home/aidabo/work/legacy/docs/workflows/plan-tmux-workflow-stage1-ea4b6fd4/`（git 管理外の workspace root）に生成された。`agent-context.json` の project 情報は read-only context で、task へ自動では入らない。
+  - 本 plan の task は `repo=null, repo_dir=null, branch=null` のまま割り当てられ、成果物は `<workspace>/docs/workflows/plan-tmux-workflow-stage1-ea4b6fd4/`（git 管理外の workspace root）に生成された。`agent-context.json` の project 情報は read-only context で、task へ自動では入らない。
   - `plan-approve` は task の `repo_dir` から manifest を探し、見つからなければ docs PR gate をスキップする（F1 と同じ `status.py:1466-1473,1494-1497`）。repo 未定のまま承認できる。
 - **影響**: 「成果物ごとに既存 workflow と照合し、repository push を一律の前提にしない」は満たしつつ、「review 可能な docs PR」を作る経路が repo 未定だと成立しない。gate も repo 未定だと効かない。
 - **扱い**: plan に target repo（`repo` / `repo_dir`）を持たせ、未設定なら plan-approve を止める（needs_human 表示）。docs 成果物は repo 内にのみ materialize する（第5章 PR 1）。
@@ -134,7 +143,7 @@ flowchart TD
 | requirement artifact 保存・表示 | `status.py` `requirement-create` / `requirement-show` / `requirement-list`、`requirements/*.json` | そのまま使う。monitor/prompt にパスと閲覧 command を出す |
 | plan / task draft 作成 | `@orch plan` / `@orch task-draft`、`status.py:161-295` | そのまま使う。target repo の記録と active plan 一意化を足す |
 | plan-work 自動割当・stale 回復 | `status.py:481-617`、`agent-notify/status.py:780-797` | そのまま使う。draft 完了→review 遷移の分岐を足す |
-| plan review 記録・fanout・import | `plan-review` / `plan-review-import` / `plan-review-import` / `agent-orchestrator-fanout`、`provider_fanout.py` | 再利用する。docs PR cross-review 結果の取り込み口だけ接続する |
+| plan review 記録・fanout・import | `plan-review` / `plan-review-import` / `agent-orchestrator-fanout`、`provider_fanout.py` | 再利用する。docs PR cross-review 結果の取り込み口だけ接続する |
 | docs 成果物生成 | `status.py:2457-2537`（`workflow-artifacts`）、`workflow_summary.py` | 再利用する。target repo 未定時の fail-closed と、repo 内 materialize の強制を足す |
 | docs PR 作成 | `bin/agent-workflow-docs-pr` | 再利用する。自動経路（controller/monitor か orchestrator command）から呼ぶ |
 | 承認 gate | `status.py:1395-1535`（`plan-approve`） | 再利用・強化する（新 pipeline plan は ai_review と docs PR merge 必須） |
@@ -191,7 +200,7 @@ stateDiagram-v2
 
 - 変更:
   - `plan-create` / `@orch plan` に `repo` / `repo_dir`（または `--target-repo`）と新規契約の印を追加。未指定の新規 plan は docs 成果物の target を確定できないため、draft は作れるが approve で止まる。
-  - `plan-approve`（`status.py:1395-1535`）で、新契約 plan は `ai_review` 必須（status=approved、findings 空）かつ manifest に `docs_pr` があり GitHub で MERGED であることを必須にする。manifest 不在・repo 未定・複数 repo で target 未指定は `needs_human` 系のエラー（fail-closed）。legacy 互換は `workflow_contract` 不在の plan に限定する。
+  - `plan-approve`（`status.py:1395-1535`、`command_plan_approve`・`_verify_workflow_docs_pr`）で、新契約 plan は `ai_review` 必須（status=approved、findings 空）かつ manifest に `docs_pr` があり GitHub で MERGED であることを必須にする。manifest 不在・repo 未定・複数 repo で target 未指定は `needs_human` 系のエラー（fail-closed）。legacy 互換は `workflow_contract` 不在の plan に限定する。
   - `workflow-artifacts` の target 既定を workspace に落とさない（repo_dir 未指定なら明示エラー）。manifest 再生成時の `docs_pr.state` の扱いを決めて実装（最新化または固定値と明記）。
   - `plan_user_action` / `_workflow_stage` が `ai_review` 未設定や docs PR merge 前の approve を提示しないよう調整（docs の表と一致）。
 - テスト: 未 review・未 merge・repo 未定・manifest 不在の各ケースで approve が拒否されること。legacy plan の既存テストが通ること。manifest が repo worktree にある既存テストの維持。
@@ -235,27 +244,30 @@ stateDiagram-v2
 
 ## 6. 未決（人に確認したいこと）
 
-- **D1 新契約の適用範囲**: `workflow_contract` の印を新規 plan にだけ付けて legacy を通すか、全 plan に review を必須にするか。本書は「新規のみ必須、legacy は既存テスト維持」を推奨。
-- **D2 confirm 後の自動 plan 作成**: 本当に自動で plan draft を作ってよいか（人の最後の入力が summary 確認になる）。docs は自動前提だが、現行 provider prompt は明示 command 前提。
-- **D3 重複 plan**: 同じ requirement に 2 つ目の plan draft を禁止するか、`supersede` command を作るか。
-- **D4 docs PR の対象 repo を誰が決めるか**: plan 作成時に人が指定するか、plan-work draft task が `agent-context.json` から一意に決めて記録するか（複数 repo にまたがる場合は人へ）。
-- **D5 docs PR の review 結果の取り込み方**: cross-review の全員 APPROVE をそのまま `ai_review=approved` とするか、既存の critic/verifier fanout を必ず通すか。既存 `plan-review-import` の形式に寄せる案を推奨。
-- **D6 pane に出す JSON 概要の量**: 現在行に何項目まで（例: desired_outcome 1 行＋acceptance_criteria 件数）を出すか。全文は command で見る前提。
+| ID | 決めること | 推奨案 | 決まらないと止まる PR |
+|---|---|---|---|
+| D1 | 新契約（ai_review 必須・docs PR merge 必須）の適用範囲 | 新規 plan にだけ `workflow_contract` の印を付けて必須にし、legacy plan は既存テスト維持 | PR 1 |
+| D2 | summary 確認後に plan draft を自動で作ってよいか（人の最後の入力が summary 確認になる） | docs に合わせて自動（controller）。人が `@orch plan` を打たなくてよい | PR 2 |
+| D3 | 同じ requirement に 2 つ目の plan draft を許すか | 禁止（active plan は 1 つ）。必要なら明示的な `supersede` command | PR 2 |
+| D4 | docs PR の対象 repo を誰が決めるか（複数 repo にまたがる場合を含む） | plan 作成時に記録。未指定なら plan-work draft が `agent-context.json` から一意に決めて記録し、一意でなければ人へ | PR 1・PR 2 |
+| D5 | docs PR の cross-review 結果の取り込み方（全員 APPROVE をそのまま approved とするか） | cross-review の全員 APPROVE を既存 `plan-review-import` の findings 形式に寄せて取り込む（自動 approve はしない） | PR 2 |
+| D6 | pane に出す JSON 概要の量 | 現在行は desired_outcome 1 行＋acceptance_criteria 件数など最小限。全文は command で見る | PR 3 |
 
 ## 7. 根拠の再確認コマンド（参考）
 
 ```bash
-# 本書が参照した state の確認例（workspace=~/work/legacy）
-bin/agent-status requirement-show --workspace ~/work/legacy --requirement-id interview-ea4b6fd4-1208-439f-b851-56476c6ce44f
-bin/agent-status workflow-artifacts --workspace ~/work/legacy --plan-id plan-tmux-workflow-stage1-ea4b6fd4
-cat ~/work/legacy/.agent-workflow/state/plans/plan-tmux-workflow-stage1-ea4b6fd4.json
-cat ~/work/legacy/docs/workflows/plan-tmux-workflow-stage1-ea4b6fd4/workflow.json
-# monitor_data の現在行（code 確認）
-python3 - <<'PY'
-import sys; sys.path.insert(0, "src")
+# 本書が参照した state の確認例（<workspace> は調査対象 workspace のパス）
+WS=<workspace>
+bin/agent-status requirement-show --workspace "$WS" --requirement-id interview-ea4b6fd4-1208-439f-b851-56476c6ce44f
+bin/agent-status workflow-artifacts --workspace "$WS" --plan-id plan-tmux-workflow-stage1-ea4b6fd4
+cat "$WS/.agent-workflow/state/plans/plan-tmux-workflow-stage1-ea4b6fd4.json"
+cat "$WS/docs/workflows/plan-tmux-workflow-stage1-ea4b6fd4/workflow.json"
+# monitor_data の現在行（code 確認。agent-workflow の repository root で実行）
+WS="$WS" python3 - <<'PY'
+import os, sys; sys.path.insert(0, "src")
 from pathlib import Path
-from agent_workflow.monitor_data import state_records, task_records, format_orchestrator_lines
-root = Path.home() / "work/legacy/.agent-workflow/state"
+from agent_workflow.monitor_data import task_records, format_orchestrator_lines
+root = Path(os.environ["WS"]) / ".agent-workflow/state"
 print("\n".join(format_orchestrator_lines(root, task_records(root), show_headers=True)))
 PY
 ```
