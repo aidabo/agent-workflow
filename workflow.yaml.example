@@ -12,6 +12,13 @@ auto_resume: true
 auto_notify_assignments: true
 assignment_send_delay: 0.3
 
+# Opt-in settings for the autonomous interview-to-assignment pipeline.
+# Keep disabled until the workspace is ready for automatic plan approval.
+auto_plan_to_assign: false
+max_plan_review_rounds: 3
+# null inherits auto_advance for backward compatibility; set true/false explicitly to override.
+auto_continue_after_merge: null
+
 # none: do not create follow-up work
 # blocking: continue only unresolved blocking findings
 # all: include non-blocking review suggestions as follow-up work

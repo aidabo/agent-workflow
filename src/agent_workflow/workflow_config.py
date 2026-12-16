@@ -17,6 +17,10 @@ DEFAULTS: dict[str, Any] = {
     "auto_assign": True,
     "auto_resume": True,
     "auto_notify_assignments": True,
+    "auto_plan_to_assign": False,
+    "max_plan_review_rounds": 3,
+    # None preserves the existing auto_advance behavior until explicitly configured.
+    "auto_continue_after_merge": None,
     "assignment_send_delay": 0.3,
     "review_followup_mode": "none",
     "continue_after_review": False,
@@ -74,6 +78,14 @@ def load_workflow_config(path: Path) -> dict[str, Any]:
         raise ValueError("review_followup_mode must be none, blocking, or all")
     if values["continue_base"] != "reviewed_head":
         raise ValueError("continue_base must be reviewed_head")
+    for key in ("auto_advance", "auto_assign", "auto_resume", "auto_notify_assignments", "auto_plan_to_assign"):
+        if not isinstance(values[key], bool):
+            raise ValueError(f"{key} must be true or false")
+    if values["auto_continue_after_merge"] is not None and not isinstance(values["auto_continue_after_merge"], bool):
+        raise ValueError("auto_continue_after_merge must be true, false, or null")
+    rounds = values["max_plan_review_rounds"]
+    if isinstance(rounds, bool) or not isinstance(rounds, int) or not 1 <= rounds <= 10:
+        raise ValueError("max_plan_review_rounds must be an integer from 1 to 10")
     if not isinstance(values["assignment_send_delay"], (int, float)) or values["assignment_send_delay"] < 0:
         raise ValueError("assignment_send_delay must be zero or greater")
     return values

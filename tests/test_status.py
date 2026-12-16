@@ -20,6 +20,28 @@ from agent_workflow.status import atomic_write, latest_review, main, reject_secr
 
 
 class StatusTests(unittest.TestCase):
+    def test_task_transition_events_are_private_and_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = workspace / ".agent-workflow/state"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "begin", "--workspace", str(workspace), "--state-root", str(root),
+                    "--agent", "codex", "--task-id", "task-1", "--phase", "coding",
+                    "--goal", "Build the feature",
+                ]), 0)
+                self.assertEqual(main([
+                    "pipeline-events", "--workspace", str(workspace), "--state-root", str(root), "--limit", "10",
+                ]), 0)
+            path = root / "pipeline/events.jsonl"
+            self.assertTrue(path.is_file())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+            event = json.loads(path.read_text().splitlines()[0])
+            self.assertEqual(event["action"], "task_started")
+            self.assertEqual(event["task_id"], "task-1")
+            self.assertNotIn("goal", event)
+
     def test_workflow_needs_human_stays_blocked_for_same_review_head(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

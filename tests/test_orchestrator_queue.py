@@ -575,6 +575,9 @@ agents:
             self.assertIn("requires cross-review", approved["error"])
             self.assertEqual(json.loads((root / "plans" / f"{plan_id}.json").read_text())["status"], "draft")
             self.assertIsNone(json.loads((root / "tasks/task-flow-1.json").read_text())["agent"])
+            events = [json.loads(line) for line in (root / "pipeline/events.jsonl").read_text().splitlines()]
+            self.assertIn("summary_ready", [item["action"] for item in events])
+            self.assertIn("summary_confirmed", [item["action"] for item in events])
 
     def test_assign_mutation_uses_existing_status_gate_and_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
