@@ -902,6 +902,14 @@ def command_worker_delivered(args: argparse.Namespace) -> int:
         event["delivered_at"] = now()
         event["delivered_pane"] = args.pane_id
         atomic_write(path, event)
+    pipeline_event = {
+        "actor": agent, "stage": "implementation", "action": "task_delivered",
+        "status": "delivered", "plan_id": event.get("plan_id"),
+        "task_id": event.get("task_id"), "source": "worker-delivered",
+    }
+    if re.fullmatch(r"%[0-9]+", args.pane_id):
+        pipeline_event["pane_id"] = args.pane_id
+    append_pipeline_event(root, pipeline_event)
     print(json.dumps(event, ensure_ascii=False, indent=2))
     return 0
 

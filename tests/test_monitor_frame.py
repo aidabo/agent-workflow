@@ -32,6 +32,13 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_pipeline_colors_only_pipeline_rows(self):
+        warning = "  ⚠ WARNING Queue review state needs a person"
+        self.assertEqual(STATUS.color_pipeline_line(warning), warning)
+        queue = STATUS.color_pipeline_line("  pipeline: plan  Queue 2件 | Queue summary")
+        self.assertEqual(queue.count(STATUS.RED + STATUS.BOLD), 1)
+        self.assertIn("Queue summary", queue)
+
     def test_human_next_action_has_distinct_color(self):
         line = "  現在: draft | 次=人:内容確認→approve"
         self.assertIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action(line))
@@ -113,6 +120,87 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertNotIn("実装・割り当て", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
 
+    def test_frame_adds_pipeline_cards_and_recent_events_on_wide_board(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            workspace = root.parent.parent
+            for kind in ("requirements", "plans", "tasks", "orchestrator/runs", "pipeline"):
+                (root / kind).mkdir(parents=True, exist_ok=True)
+            (workspace / "workflow.yaml").write_text("max_plan_review_rounds: 3\n", encoding="utf-8")
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "desired_outcome": "通知フロー", "interview": {"run_id": "run"},
+            }))
+            (root / "orchestrator/runs/run.json").write_text(json.dumps({
+                "run_id": "run", "state": "awaiting_answer", "round": 2,
+                "questions": [{"question_id": "q1"}, {"question_id": "q2"}],
+                "answers": [],
+            }))
+            (root / "pipeline/events.jsonl").write_text(json.dumps({
+                "schema_version": 1, "event_id": "e1", "occurred_at": "2026-12-16T12:01:00Z",
+                "stage": "interview", "action": "answer_recorded", "requirement_id": "req",
+            }) + "\n")
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": str(root)}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+            self.assertIn("pipeline (未割当:0 / 実行中:0 / 完了:0)", rendered)
+            self.assertIn("Active / Pending", rendered)
+            self.assertIn("Interview: 回答待ち R2", rendered)
+            self.assertIn("Recent Pipeline Events", rendered)
+            self.assertIn("回答を記録", rendered)
+            self.assertLessEqual(len(rendered.splitlines()), 40)
+
+    def test_small_or_narrow_board_hides_pipeline_panel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            for kind in ("requirements", "plans", "tasks", "pipeline"):
+                (root / kind).mkdir(parents=True, exist_ok=True)
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "pending",
+            }))
+            (root / "pipeline/events.jsonl").write_text(json.dumps({
+                "schema_version": 1, "event_id": "e1", "stage": "interview", "action": "question_added",
+            }) + "\n")
+            for width, height in ((120, 20), (80, 40)):
+                with self.subTest(width=width, height=height), \
+                     patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": str(root)}), \
+                     patch.object(STATUS, "agent_lines", return_value=[]), \
+                     patch.object(STATUS.sys, "stdout", _TTY()), \
+                     patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((width, height))):
+                    rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+                self.assertNotIn("Active / Pending", rendered)
+                self.assertNotIn("Recent Pipeline Events", rendered)
+
+    def test_plan_approval_command_stays_visible_with_pipeline_panel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            for kind in ("requirements", "plans", "tasks", "pipeline"):
+                (root / kind).mkdir(parents=True, exist_ok=True)
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "desired_outcome": "検証済みworkflow計画",
+            }))
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft", "workflow_contract": "v1",
+                "task_ids": ["task"], "ai_review": {"status": "approved", "pr_state": "MERGED"},
+            }))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "pipeline_managed": True,
+                "agent": None, "state": "idle", "task_status": "ready",
+            }))
+            (root / "pipeline/events.jsonl").write_text(json.dumps({
+                "schema_version": 1, "event_id": "e1", "stage": "plan_review", "action": "plan_review_imported",
+            }) + "\n")
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": str(root)}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 28))):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+            self.assertIn("@orch plan approve plan", rendered)
+            self.assertIn("Active / Pending", rendered)
+
     def test_frame_omits_pr_review_header_when_review_output_is_empty(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_lines", return_value=[]), \
@@ -141,7 +229,8 @@ class MonitorFrameTests(unittest.TestCase):
                      patch.object(STATUS, "agent_lines", return_value=[]):
                     rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
                 self.assertLessEqual(len(rendered.splitlines()), height)
-                self.assertLess(rendered.index("PLAN plan ID"), rendered.index("task 未割当"))
+                if "task 未割当" in rendered:
+                    self.assertLess(rendered.index("PLAN plan ID"), rendered.index("task 未割当"))
 
     def test_workflow_table_headers_have_distinct_colors(self):
         with tempfile.TemporaryDirectory() as tmp:

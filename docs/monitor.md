@@ -143,6 +143,20 @@ monitorはlocal workflow stateから次を計画セクション内に表示す�
 - 未割当taskのsummaryと待機理由
 - draft planのplan_id、ai_review状態、task数
 
+高さ24行以上・幅100列以上のpaneでは、計画・設計欄に`Active / Pending`と`Recent Pipeline Events`を追加する。案件行はrequirement/plan/taskの同じ系列をまとめ、Interviewの回答待ち・残質問数、PlanReviewのround・上限、Assignedのtask/provider、Queueの未割当件数・待機理由を表示する。plan/taskが完了した系列はActive一覧から外し、完了件数に含める。
+
+pipelineイベント欄は`<state-root>/pipeline/events.jsonl`の直近2件から、時刻、既知のstage/actionラベル、安全なtask/plan/requirement IDだけを表示する。配送完了eventでは検証済みのproviderとtmux pane IDも表示する。イベント欄では自由記述のreason、会話本文、provider promptを表示しない。Activeカードの案件名とQueue待機理由はrequirement/task stateから短く表示する。不正なJSONやsymbolic linkは無視する。terminalの空き行が少ない場合はActive行とイベント行を減らし、current actionやcross-reviewを優先する。高さ24行未満または幅100列未満では新しい欄を隠し、従来の短いmonitor表示を維持する。
+
+```text
+計画・設計 | plan / review / 次 | pipeline (未割当:2 / 実行中:1 / 完了:4)
+  Active / Pending
+  pipeline: req-004 Interview: 回答待ち R2 残質問2件 | 課金フロー
+  pipeline: req-002 PlanReview 2/3 (critic/verifier確認中) | 通知機能
+  pipeline: req-001 Assigned plan-001 → task-a (codex 実行中) | 自律workflow設定
+  Recent Pipeline Events
+  event: 23:35:02 Interview req-004 — 回答を記録
+```
+
 artifact表の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードと
 plan IDを持たないpipeline管理外のlegacy taskは、広いpaneのartifact表または狭いpaneのTASK fallback行に表示する。別planのtaskは現在のFLOW表から除外し、`a`の全task表示で確認する。未割当理由と次の操作は狭いpaneのTASK行またはplan guidanceで表示する。
 

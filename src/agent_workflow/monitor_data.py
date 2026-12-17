@@ -7,6 +7,7 @@ import shutil
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+from .workflow_config import load_workflow_config
 
 
 WORKFLOW_SEPARATOR = " ━━━▶ "
@@ -485,6 +486,234 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     return lines
 
 
+def pipeline_event_lines(root: Path, limit: int = 3, events: list[dict] | None = None) -> list[str]:
+    """Render a small allowlisted summary of recent persisted pipeline events."""
+    stage_labels = {
+        "interview": "Interview", "plan": "Plan", "plan_review": "PlanReview",
+        "implementation": "実装", "done": "Done", "task": "Task",
+        "coding": "Coding", "test": "Test", "code_review": "CodeReview",
+    }
+    action_labels = {
+        "question_added": "質問を追加", "answer_recorded": "回答を記録",
+        "context_noted": "補足を記録", "summary_ready": "要件要約を作成",
+        "summary_confirmed": "要件を確認", "interview_answered": "回答を記録",
+        "review_acknowledged": "reviewを確認", "plan_created": "planを作成",
+        "task_drafted": "taskを作成", "plan_review_updated": "reviewを更新",
+        "plan_review_imported": "review結果を反映", "plan_approved": "planを承認",
+        "task_assigned": "taskを割当", "task_delivered": "paneへ配送完了", "task_started": "taskを開始",
+        "task_tested": "test結果を記録", "task_completed": "taskを完了",
+        "task_state_updated": "task状態を更新", "task_pr_merged": "PR mergeを検出",
+    }
+    rendered: list[str] = []
+    history = events if events is not None else read_pipeline_events(root, limit)
+    for event in reversed(history[-max(1, limit):]):
+        stage = stage_labels.get(event.get("stage"), "Workflow")
+        action = action_labels.get(event.get("action"), "状態を更新")
+        target = next((event.get(key) for key in ("task_id", "plan_id", "requirement_id")
+                       if isinstance(event.get(key), str) and SAFE_ID.fullmatch(event[key])), None)
+        occurred_at = event.get("occurred_at")
+        try:
+            stamp = datetime.fromisoformat(str(occurred_at).replace("Z", "+00:00")).astimezone().strftime("%H:%M:%S")
+        except (TypeError, ValueError, OverflowError):
+            stamp = "--:--:--"
+        suffix = f" {target}" if target else ""
+        delivery = ""
+        if event.get("action") == "task_delivered":
+            actor = event.get("actor")
+            pane = event.get("pane_id")
+            if isinstance(actor, str) and SAFE_ID.fullmatch(actor) and isinstance(pane, str) and re.fullmatch(r"%[0-9]+", pane):
+                delivery = f" ({actor} pane {pane})"
+        rendered.append(f"  event: {stamp} {stage}{suffix} — {action}{delivery}")
+    return rendered
+
+
+def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: list[dict], records: list[dict],
+                           max_review_rounds: int, event_history: list[dict]) -> list[tuple[str, str]]:
+    by_requirement = {
+        item.get("requirement_id"): item for item in requirements
+        if isinstance(item.get("requirement_id"), str) and SAFE_ID.fullmatch(item["requirement_id"])
+    }
+    task_by_plan: dict[str, list[dict]] = {}
+    for task in records:
+        if isinstance(task.get("plan_id"), str) and SAFE_ID.fullmatch(task["plan_id"]) and task.get("plan_work") is not True:
+            task_by_plan.setdefault(task["plan_id"], []).append(task)
+    run_records: dict[str, dict] = {}
+    run_dir = root / "orchestrator" / "runs"
+    if run_dir.is_dir() and not run_dir.is_symlink():
+        for path in sorted(run_dir.glob("*.json"))[-200:]:
+            if path.is_symlink():
+                continue
+            try:
+                run = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(run, dict) and isinstance(run.get("run_id"), str) and SAFE_ID.fullmatch(run["run_id"]):
+                run_records[run["run_id"]] = run
+
+    items: list[tuple[str, str]] = []
+    seen_requirements: set[str] = set()
+    seen_runs: set[str] = set()
+    for plan in plan_records:
+        plan_id = plan.get("plan_id")
+        if not isinstance(plan_id, str) or not SAFE_ID.fullmatch(plan_id) or plan.get("status") not in {"draft", "approved"}:
+            continue
+        plan_display_id = short_text(plan_id, 30)
+        requirement_id = plan.get("requirement_id")
+        requirement = by_requirement.get(requirement_id) if isinstance(requirement_id, str) else None
+        if requirement:
+            seen_requirements.add(requirement_id)
+            interview = requirement.get("interview") if isinstance(requirement.get("interview"), dict) else {}
+            if isinstance(interview.get("run_id"), str):
+                seen_runs.add(interview["run_id"])
+        tasks = task_by_plan.get(plan_id, [])
+        unfinished = [task for task in tasks if task.get("state") != "done" and task.get("task_status") != "done"]
+        if tasks and not unfinished:
+            continue
+        title = short_text((requirement or {}).get("desired_outcome") or plan.get("title") or requirement_id or plan_id, 36)
+        ai_review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        unassigned = [task for task in unfinished if is_pipeline_unassigned(task)]
+        running = [task for task in unfinished if task.get("agent") and not is_assignment_pending(task)]
+        active_plan_work = [task for task in records if task.get("plan_id") == plan_id
+                            and task.get("plan_work") is True
+                            and task.get("state") != "done" and task.get("task_status") != "done"]
+        if active_plan_work:
+            task = active_plan_work[0]
+            work_stage = "PlanReview" if "review" in str(task.get("task_id") or "") else "Plan"
+            owner = short_text(task.get("agent") or "未割当", 12)
+            progress = "作業中" if task.get("state") == "busy" else "割当待ち"
+            label = f"{work_stage} {owner} {progress}"
+        elif running:
+            task = running[0]
+            progress = "実行中" if task.get("state") == "busy" or task.get("task_status") == "in_progress" else "開始待ち"
+            label = f"Assigned {plan_display_id} → {short_text(task.get('task_id'), 30)} ({short_text(task.get('agent'), 12)} {progress})"
+        elif unassigned:
+            by_id = {item.get("task_id"): item for item in records if isinstance(item.get("task_id"), str)}
+            plans = {item.get("plan_id"): item for item in plan_records if isinstance(item.get("plan_id"), str)}
+            reason = unassigned_reason(unassigned[0], by_id, plans, records)
+            label = f"Queue {len(unassigned)}件 (理由: {short_text(reason, 38)})"
+        elif ai_review.get("status") in {"pending", "changes_requested", "needs_human"}:
+            review_events = [event for event in event_history
+                             if event.get("plan_id") == plan_id and event.get("stage") == "plan_review"
+                             and event.get("action") == "plan_review_imported"]
+            round_count = ai_review.get("round") if isinstance(ai_review.get("round"), int) else max(1, len(review_events))
+            label = f"PlanReview {min(round_count, max_review_rounds)}/{max_review_rounds} (critic/verifier確認中)"
+        elif plan.get("status") == "draft":
+            label = f"Plan {plan_display_id} (人のapprove待ち)" if ai_review.get("status") == "approved" else f"Plan {plan_display_id} (草案・review待ち)"
+        elif unfinished:
+            label = f"Queue {plan_display_id} (task割当待ち)"
+        else:
+            label = f"Plan {plan_display_id} (task未作成)"
+        items.append((str(plan.get("updated_at") or ""), f"  pipeline: {short_text(requirement_id or plan_id, 24)}  {label} | {title}"))
+
+    for requirement in requirements:
+        requirement_id = requirement.get("requirement_id")
+        if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id) or requirement_id in seen_requirements:
+            continue
+        if requirement.get("status") not in {"needs_clarification", "clarified"}:
+            continue
+        interview = requirement.get("interview") if isinstance(requirement.get("interview"), dict) else {}
+        run = run_records.get(interview.get("run_id")) if isinstance(interview.get("run_id"), str) else None
+        if run and isinstance(run.get("run_id"), str):
+            seen_runs.add(run["run_id"])
+        title = short_text(requirement.get("desired_outcome") or requirement.get("problem") or requirement_id, 36)
+        stage = "Interview"
+        if requirement.get("confirmation_status") != "confirmed":
+            label = "summary確認待ち"
+        elif run:
+            questions = run.get("questions") if isinstance(run.get("questions"), list) else []
+            answers = run.get("answers") if isinstance(run.get("answers"), list) else []
+            remaining = max(0, len(questions) - len(answers))
+            round_no = run.get("round") if isinstance(run.get("round"), int) else interview.get("round", 1)
+            if run.get("state") == "awaiting_answer":
+                label = f"回答待ち R{round_no} 残質問{remaining}件"
+            elif run.get("state") == "awaiting_confirmation":
+                label = "summary確認待ち"
+            elif run.get("state") in {"confirmed", "completed", "clarified"}:
+                stage = "Plan"
+                label = "plan作成待ち"
+            else:
+                label = "対話中・次の質問待ち"
+        else:
+            stage = "Plan"
+            label = "plan作成待ち"
+        items.append((str(requirement.get("updated_at") or ""), f"  pipeline: {short_text(requirement_id, 24)}  {stage}: {label} | {title}"))
+    for run_id, run in run_records.items():
+        if run_id in seen_runs or run.get("state") not in {"interactive", "awaiting_answer", "answered", "awaiting_confirmation"}:
+            continue
+        questions = run.get("questions") if isinstance(run.get("questions"), list) else []
+        answers = run.get("answers") if isinstance(run.get("answers"), list) else []
+        remaining = max(0, len(questions) - len(answers))
+        round_no = run.get("round") if isinstance(run.get("round"), int) else 1
+        if run.get("state") == "awaiting_confirmation":
+            label = "summary確認待ち"
+        elif run.get("state") == "awaiting_answer":
+            label = f"回答待ち R{round_no} 残質問{remaining}件"
+        else:
+            label = "対話中・次の質問待ち"
+        items.append((str(run.get("updated_at") or ""), f"  pipeline: {short_text(run_id, 24)}  Interview: {label}"))
+    items.sort(key=lambda item: item[0], reverse=True)
+    return [(stamp, line) for stamp, line in items]
+
+
+def read_pipeline_events(root: Path, limit: int = 20) -> list[dict]:
+    """Read bounded event history without following state-root symlinks."""
+    path = root / "pipeline" / "events.jsonl"
+    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+        return []
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            stream.seek(max(0, size - 131_072))
+            data = stream.read()
+    except OSError:
+        return []
+    if size > len(data):
+        data = data.split(b"\n", 1)[-1]
+    events = []
+    for raw in data.splitlines():
+        try:
+            event = json.loads(raw)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(event, dict) and event.get("schema_version") == 1:
+            events.append(event)
+    return events[-max(1, limit):]
+
+
+def workflow_pipeline_lines(root: Path, requirements: list[dict], plan_records: list[dict], records: list[dict], max_rows: int = 0) -> list[str]:
+    """Show active upstream work and a bounded, safe event timeline."""
+    if max_rows <= 0:
+        return []
+    workspace = Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", str(root.parent.parent))).expanduser()
+    try:
+        max_review_rounds = load_workflow_config(workspace / "workflow.yaml")["max_plan_review_rounds"]
+    except (OSError, ValueError, TypeError):
+        max_review_rounds = 3
+    event_history = read_pipeline_events(root, 200)
+    active = _pipeline_active_items(root, requirements, plan_records, records, max_review_rounds, event_history)
+    events = pipeline_event_lines(root, 2, event_history)
+    if not active and not events:
+        return []
+    lines: list[str] = []
+    if not active:
+        if max_rows == 1:
+            return events[:1]
+        return ["  Recent Pipeline Events", *events[:max_rows - 1]]
+    event_count = min(len(events), 2)
+    while event_count and max_rows - 1 - (event_count + 1) < 1:
+        event_count -= 1
+    lines.append("  Active / Pending")
+    activity_slots = max(0, max_rows - 1 - (event_count + 1 if event_count else 0))
+    visible = min(3, len(active), activity_slots)
+    lines.extend(line for _, line in active[:visible])
+    if len(active) > visible and len(lines) < max_rows - (event_count + 1 if event_count else 0):
+        lines.append(f"  pipeline: … 他 {len(active) - visible}件")
+    if event_count:
+        lines.append("  Recent Pipeline Events")
+        lines.extend(events[:event_count])
+    return lines[:max_rows]
+
+
 def current_workflow_line(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None,
                           root: Path | None = None) -> str:
     """Return the current action; the workflow pipeline is rendered on its own row."""
@@ -547,7 +776,8 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
                               include_guidance: bool = True, show_headers: bool = False,
                               include_flow: bool = True, task_offset: int = 0,
                               max_artifact_tasks: int = 4, requirements: list[dict] | None = None,
-                              plan_records: list[dict] | None = None) -> list[str]:
+                              plan_records: list[dict] | None = None,
+                              pipeline_lines: list[str] | None = None) -> list[str]:
     base = root or state_root()
     records = records if records is not None else task_records(base)
     requirements = requirements if requirements is not None else state_records("requirements", base)
@@ -564,6 +794,8 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
         current_workflow_line(plan_records, records, requirements, base),
     ]
+    if pipeline_lines:
+        lines.extend(pipeline_lines)
     warning = workflow_warning_line(plan_records)
     if warning:
         lines.append(warning)

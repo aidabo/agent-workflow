@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -218,6 +218,125 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn("計画 approved=1", lines[0])
             self.assertIn("未割当=1", lines[1])
             self.assertTrue(any("task-b" in line and "依存待ち=task-a" in line for line in lines))
+
+    def test_workflow_pipeline_lines_show_active_stages_blockers_and_recent_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "workspace"
+            root = workspace / ".agent-workflow/state"
+            for kind in ("requirements", "plans", "tasks", "orchestrator/runs", "pipeline"):
+                (root / kind).mkdir(parents=True, exist_ok=True)
+            (workspace / "workflow.yaml").write_text("max_plan_review_rounds: 3\n", encoding="utf-8")
+            requirements = [
+                {"requirement_id": "req-interview", "status": "clarified", "confirmation_status": "confirmed",
+                 "desired_outcome": "課金フロー", "interview": {"run_id": "run-4"}, "updated_at": "2026-12-16T12:00:00Z"},
+                {"requirement_id": "req-review", "status": "clarified", "confirmation_status": "confirmed",
+                 "desired_outcome": "イベント通知", "updated_at": "2026-12-16T11:00:00Z"},
+                {"requirement_id": "req-queue", "status": "clarified", "confirmation_status": "confirmed",
+                 "desired_outcome": "自律設定", "updated_at": "2026-12-16T10:00:00Z"},
+            ]
+            (root / "orchestrator/runs/run-4.json").write_text(json.dumps({
+                "run_id": "run-4", "state": "awaiting_answer", "round": 2,
+                "questions": [{"question_id": "q-1"}, {"question_id": "q-2"}, {"question_id": "q-3"}],
+                "answers": [{"question_id": "q-1"}], "updated_at": "2026-12-16T12:00:00Z",
+            }))
+            plans = [
+                {"plan_id": "plan-review", "requirement_id": "req-review", "status": "draft",
+                 "ai_review": {"status": "pending", "round": 2}, "updated_at": "2026-12-16T11:00:00Z"},
+                {"plan_id": "plan-queue", "requirement_id": "req-queue", "status": "approved",
+                 "updated_at": "2026-12-16T10:00:00Z"},
+            ]
+            records = [{"task_id": "task-queue", "plan_id": "plan-queue", "pipeline_managed": True,
+                        "agent": None, "state": "idle", "task_status": "ready", "repo_dir": "/workspace/product",
+                        "branch": "task/queue", "updated_at": "2026-12-16T10:00:00Z"}]
+            events = [
+                {"schema_version": 1, "event_id": "e1", "occurred_at": "2026-12-16T12:01:00Z",
+                 "stage": "interview", "action": "answer_recorded", "status": "succeeded", "requirement_id": "req-interview"},
+                {"schema_version": 1, "event_id": "e2", "occurred_at": "2026-12-16T12:02:00Z",
+                 "stage": "plan_review", "action": "plan_review_imported", "status": "pending", "plan_id": "plan-review"},
+            ]
+            (root / "pipeline/events.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+            lines = workflow_pipeline_lines(root, requirements, plans, records, max_rows=8)
+            rendered = "\n".join(lines)
+            self.assertIn("Active / Pending", rendered)
+            self.assertIn("req-interview", rendered)
+            self.assertIn("Interview: 回答待ち R2 残質問2件", rendered)
+            interview_line = next(line for line in lines if "req-interview" in line)
+            self.assertEqual(interview_line.count("Interview:"), 1)
+            self.assertIn("| 課金フロー", interview_line)
+            self.assertIn("PlanReview 2/3", rendered)
+            self.assertIn("Queue 1件", rendered)
+            self.assertIn("空きagent待ち", rendered)
+            self.assertIn("Recent Pipeline Events", rendered)
+            self.assertIn("回答を記録", rendered)
+            self.assertLessEqual(len(lines), 8)
+
+    def test_pipeline_event_budgets_keep_latest_event_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "workspace"
+            root = workspace / ".agent-workflow/state"
+            (root / "pipeline").mkdir(parents=True)
+            (workspace / "workflow.yaml").write_text("max_plan_review_rounds: 3\n", encoding="utf-8")
+            actions = ("question_added", "answer_recorded", "summary_ready")
+            events = [
+                {"schema_version": 1, "event_id": f"e{index}",
+                 "occurred_at": f"2026-12-16T12:0{index}:00Z", "stage": "interview",
+                 "action": action, "requirement_id": "req"}
+                for index, action in enumerate(actions, 1)
+            ]
+            (root / "pipeline/events.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+            latest = workflow_pipeline_lines(root, [], [], [], max_rows=1)
+            compact = workflow_pipeline_lines(root, [], [], [], max_rows=2)
+            self.assertIn("要件要約を作成", latest[0])
+            self.assertIn("要件要約を作成", compact[-1])
+            self.assertNotIn("質問を追加", compact[-1])
+
+            active = [{"requirement_id": "req", "status": "clarified", "confirmation_status": "pending",
+                       "desired_outcome": "通知設定"}]
+            limited = workflow_pipeline_lines(root, active, [], [], max_rows=4)
+            self.assertEqual(len(limited), 4)
+            self.assertIn("要件要約を作成", limited[-1])
+            self.assertNotIn("回答を記録", limited[-1])
+
+    def test_completed_plan_is_hidden_and_plan_work_does_not_count_as_implementation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "workspace"
+            workspace.mkdir()
+            root = workspace / ".agent-workflow/state"
+            (workspace / "workflow.yaml").write_text("max_plan_review_rounds: 3\n", encoding="utf-8")
+            requirements = [{"requirement_id": "req-done", "status": "clarified", "confirmation_status": "confirmed",
+                             "desired_outcome": "完了案件", "interview": {"run_id": "run-done"}}]
+            plans = [{"plan_id": "plan-done", "requirement_id": "req-done", "status": "approved", "task_ids": ["done"]}]
+            records = [{"task_id": "done", "plan_id": "plan-done", "state": "done", "task_status": "done"}]
+            (root / "orchestrator/runs").mkdir(parents=True)
+            (root / "orchestrator/runs/run-done.json").write_text(json.dumps({"run_id": "run-done", "state": "confirmed"}))
+            self.assertEqual(workflow_pipeline_lines(root, requirements, plans, records, max_rows=8), [])
+
+            plan_draft = {"plan_id": "plan-draft", "requirement_id": "req-draft", "status": "draft"}
+            req_draft = {"requirement_id": "req-draft", "status": "clarified", "confirmation_status": "confirmed",
+                         "desired_outcome": "計画作成中"}
+            completed_plan_work = {"task_id": "plan-work-draft-plan-draft", "plan_id": "plan-draft", "plan_work": True,
+                                   "agent": "codex", "state": "done", "task_status": "done"}
+            lines = workflow_pipeline_lines(root, [req_draft], [plan_draft], [completed_plan_work], max_rows=8)
+            rendered = "\n".join(lines)
+            self.assertIn("Plan plan-draft (草案・review待ち)", rendered)
+            self.assertNotIn("Assigned", rendered)
+
+    def test_pipeline_event_reader_ignores_bad_lines_and_symlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            pipeline = root / "pipeline"
+            pipeline.mkdir(parents=True)
+            event = {"schema_version": 1, "event_id": "e1", "occurred_at": "2026-12-16T12:00:00Z",
+                     "stage": "interview", "action": "summary_ready"}
+            path = pipeline / "events.jsonl"
+            path.write_text("not-json\n" + json.dumps(event) + "\n")
+            from agent_workflow.monitor_data import read_pipeline_events
+            self.assertEqual(read_pipeline_events(root, 10), [event])
+            outside = Path(tmp) / "outside.jsonl"
+            outside.write_text(json.dumps(event) + "\n")
+            path.unlink()
+            path.symlink_to(outside)
+            self.assertEqual(read_pipeline_events(root, 10), [])
 
     def test_orchestrator_lines_show_plan_and_revision_wait_reasons(self):
         with tempfile.TemporaryDirectory() as tmp:
