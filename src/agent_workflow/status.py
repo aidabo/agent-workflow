@@ -20,7 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from .context import check_path, expand_path
-from agent_workflow.monitor_data import blocks_plan_work_assignment
+from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
+from .workflow_config import load_workspace_workflow_config
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -521,6 +522,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
     """Assign one draft-plan preparation/review task without approving implementation."""
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
+    max_review_rounds = load_workspace_workflow_config(workspace)["max_plan_review_rounds"]
     agents = [safe_id(agent, "agent") for agent in args.agent]
     waiting: list[dict[str, str]] = []
     selected: str | None = None
@@ -550,6 +552,28 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
             review = plan.get("ai_review")
             review_status = review.get("status") if isinstance(review, dict) else None
             if review_status == "changes_requested":
+                review_history = review.get("history", []) if isinstance(review, dict) else []
+                if not isinstance(review_history, list):
+                    waiting.append({"plan_id": plan_file.stem, "reason": "malformed_review_history"})
+                    continue
+                review_round = len(review_history) + 1
+                if review_round >= max_review_rounds:
+                    reason = f"max_plan_review_rounds reached ({max_review_rounds})"
+                    findings = review.get("critic_findings", [])
+                    findings = [value for value in findings if isinstance(value, str)] if isinstance(findings, list) else []
+                    if reason not in findings:
+                        findings.append(reason)
+                    plan["ai_review"] = {**review, "status": "needs_human", "critic_findings": findings, "updated_at": now()}
+                    automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
+                    automation["blocked"] = {
+                        "reason": reason, "head_sha": review.get("reviewed_head") or review.get("head_sha"),
+                        "no_docs_pr": False, "retryable": True, "blocked_at": now(),
+                    }
+                    plan["workflow_automation"] = automation
+                    plan["updated_at"] = now()
+                    write_assignment_record(plan_file, plan)
+                    waiting.append({"plan_id": plan_file.stem, "reason": reason})
+                    continue
                 kind = "review"
                 next_action = "既存plan・task草案・AI review findingsを確認し、指摘を解消してplanとtask草案をまとめて再レビューする。plan承認・実装task割当は行わない"
             elif not plan.get("task_ids") and review_status in {None, "not_started"}:
@@ -1523,10 +1547,28 @@ def validate_plan_dependencies(root: Path, plan_id: str, task_ids: list[Any]) ->
         visit(task_id)
 
 
+def workflow_plan_auto_risk(root: Path, plan: dict[str, Any]) -> str:
+    """Return the higher declared plan/requirement risk; missing data is unknown."""
+    requirement_id = plan.get("requirement_id")
+    if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
+        return "unknown"
+    try:
+        requirement = read_object(requirement_path(root, requirement_id), "requirement")
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return "unknown"
+    levels = {"low": 0, "medium": 1, "high": 2}
+    plan_risk = plan.get("risk_level")
+    requirement_risk = requirement.get("risk_level")
+    if plan_risk not in levels or requirement_risk not in levels:
+        return "unknown"
+    return max((plan_risk, requirement_risk), key=levels.__getitem__)
+
+
 def command_plan_approve(args: argparse.Namespace) -> int:
     plan_id = safe_id(args.plan_id, "plan_id")
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
+    automatic = getattr(args, "automatic", False) is True
     path = plan_path(root, plan_id)
     with assignment_lock(root):
         plan = read_object(path, "plan")
@@ -1546,7 +1588,25 @@ def command_plan_approve(args: argparse.Namespace) -> int:
                     raise ValueError(f"plan {plan_id} has malformed ai_review.{finding_key}")
                 if findings:
                     raise ValueError(f"plan {plan_id} has unresolved {finding_key}")
-        _verify_workflow_docs_pr(workspace, root, plan, args.target_workspace)
+        if automatic:
+            config = load_workspace_workflow_config(workspace)
+            if plan.get("workflow_contract") != "v1":
+                raise ValueError("automatic plan approval requires workflow_contract=v1")
+            if not config.get("auto_plan_to_assign"):
+                raise ValueError("automatic plan approval is disabled")
+            if workflow_plan_auto_risk(root, plan) not in {"low", "medium"}:
+                raise ValueError("automatic plan approval requires low or medium risk")
+            reviewed_head = ai_review.get("reviewed_head") if isinstance(ai_review, dict) else None
+            review_head = ai_review.get("head_sha") if isinstance(ai_review, dict) else None
+            expected_reviewers = ai_review.get("expected_reviewers") if isinstance(ai_review, dict) else None
+            missing_reviewers = ai_review.get("missing_reviewers") if isinstance(ai_review, dict) else None
+            if (not isinstance(reviewed_head, str) or not re.fullmatch(r"[0-9a-f]{40}", reviewed_head)
+                    or review_head != reviewed_head
+                    or not isinstance(expected_reviewers, list) or not expected_reviewers
+                    or not isinstance(missing_reviewers, list) or missing_reviewers
+                    or ai_review.get("pr_state") not in {"OPEN", "MERGED"}):
+                raise ValueError("automatic plan approval requires complete current-head cross-review")
+        _verify_workflow_docs_pr(workspace, root, plan, args.target_workspace, allow_unmerged=automatic)
         requirement_id = plan.get("requirement_id")
         if requirement_id is not None:
             if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
@@ -1577,15 +1637,17 @@ def command_plan_approve(args: argparse.Namespace) -> int:
         plan["updated_at"] = now()
         write_assignment_record(path, plan)
     append_pipeline_event(root, {
-        "actor": os.environ.get("CROSS_REVIEW_AGENT") or "operator",
+        "actor": "orchestrator" if automatic else os.environ.get("CROSS_REVIEW_AGENT") or "operator",
         "stage": "assign", "action": "plan_approved", "status": "approved",
-        "plan_id": plan_id, "requirement_id": plan.get("requirement_id"), "source": "status",
+        "plan_id": plan_id, "requirement_id": plan.get("requirement_id"),
+        "source": "auto_plan_to_assign" if automatic else "status",
     })
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
 
 
-def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], explicit_target: str | None) -> None:
+def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], explicit_target: str | None,
+                             allow_unmerged: bool = False) -> None:
     """Require the generated docs PR to be merged before approving a workflow plan."""
     plan_id = safe_id(str(plan.get("plan_id") or ""), "plan_id")
     contract_required = plan.get("workflow_contract") == "v1"
@@ -1671,8 +1733,12 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
             status = json.loads(completed.stdout)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ValueError("workflow docs PR returned invalid metadata") from exc
-        if not isinstance(status, dict) or status.get("url") != pr_url or status.get("state") != "MERGED":
-            raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} must be merged before approval")
+        valid_state = isinstance(status, dict) and (
+            status.get("state") == "MERGED" or allow_unmerged and status.get("state") == "OPEN"
+        )
+        if not valid_state or status.get("url") != pr_url:
+            requirement = "open with a reviewed head or merged" if allow_unmerged else "merged"
+            raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} must be {requirement} before approval")
         if contract_required:
             review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
             reviewed_head = review.get("reviewed_head")
@@ -2811,6 +2877,7 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
             "missing_reviewers": review.get("missing_reviewers", []),
             "pr_state": review.get("pr_state"),
             "history": history,
+            "round": len(history) + 1,
             "updated_at": now(),
         }
         if status == "needs_human":
@@ -2819,7 +2886,7 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
                 "head_sha": head, "no_docs_pr": False, "retryable": False, "blocked_at": now(),
             }
         review_keys = (
-            "status", "critic_findings", "verifier_findings", "head_sha", "reviewed_head",
+            "status", "critic_findings", "verifier_findings", "head_sha", "reviewed_head", "round",
             "expected_reviewers", "missing_reviewers", "pr_state", "history",
         )
         review_unchanged = all(previous.get(key) == next_review.get(key) for key in review_keys)
@@ -2835,15 +2902,20 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
 
 
 def mark_workflow_plan_needs_human(root: Path, path: Path, reason: str,
-                                   head_sha: str | None = None, no_docs_pr: bool = False) -> None:
+                                   head_sha: str | None = None, no_docs_pr: bool = False,
+                                   retryable: bool = True) -> None:
     with assignment_lock(root):
         current = read_object(path, "plan")
         prior = current.get("ai_review") if isinstance(current.get("ai_review"), dict) else {}
-        current["ai_review"] = {**prior, "status": "needs_human", "critic_findings": [reason], "updated_at": now()}
+        findings = prior.get("critic_findings", [])
+        findings = [value for value in findings if isinstance(value, str)] if isinstance(findings, list) else []
+        if reason not in findings:
+            findings.append(reason)
+        current["ai_review"] = {**prior, "status": "needs_human", "critic_findings": findings, "updated_at": now()}
         automation = current.get("workflow_automation") if isinstance(current.get("workflow_automation"), dict) else {}
         automation["blocked"] = {
             "reason": reason, "head_sha": head_sha, "no_docs_pr": no_docs_pr,
-            "retryable": True,
+            "retryable": retryable,
             "blocked_at": (automation.get("blocked", {}).get("blocked_at")
                            if isinstance(automation.get("blocked"), dict)
                            and automation["blocked"].get("reason") == reason
@@ -2937,6 +3009,8 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
     """Create/update workflow docs PRs and import their cross-review state."""
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
+    config = load_workspace_workflow_config(workspace)
+    max_review_rounds = config["max_plan_review_rounds"]
     if args.retry and not args.plan_id:
         raise ValueError("--retry requires --plan-id")
     if args.retry:
@@ -2996,6 +3070,20 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
         automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
+        review_history = review.get("history", [])
+        if not isinstance(review_history, list):
+            reason = "plan review history is malformed"
+            mark_workflow_plan_needs_human(root, path, reason, head_sha=review.get("head_sha"), retryable=False)
+            results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+            continue
+        review_round = len(review_history) + 1 if review.get("status") in {"pending", "approved", "changes_requested", "needs_human"} else 0
+        if review.get("status") == "changes_requested" and review_round >= max_review_rounds:
+            reason = f"max_plan_review_rounds reached ({max_review_rounds})"
+            mark_workflow_plan_needs_human(root, path, reason,
+                                           head_sha=review.get("reviewed_head") or review.get("head_sha"),
+                                           retryable=True)
+            results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+            continue
         if blocked and args.retry:
             clear_workflow_plan_block(root, path)
             automation.pop("blocked", None)
@@ -3083,10 +3171,117 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                 mark_workflow_plan_needs_human(root, path, reason, head_sha=review.get("reviewed_head") or synced_review.get("head_sha"))
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
                 continue
-            results.append({"plan_id": plan_id, "state": synced_review.get("status", "pending")})
+            synced_status = synced_review.get("status", "pending")
+            synced_history = synced_review.get("history", [])
+            if not isinstance(synced_history, list):
+                reason = "plan review history is malformed"
+                mark_workflow_plan_needs_human(root, path, reason, head_sha=synced_review.get("head_sha"), retryable=False)
+                results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+                continue
+            synced_round = len(synced_history) + 1
+            if synced_status == "changes_requested" and synced_round >= max_review_rounds:
+                reason = f"max_plan_review_rounds reached ({max_review_rounds})"
+                mark_workflow_plan_needs_human(root, path, reason,
+                                               head_sha=synced_review.get("reviewed_head") or synced_review.get("head_sha"),
+                                               retryable=True)
+                results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
+                continue
+            if config["auto_plan_to_assign"] and synced_status == "approved":
+                results.append(auto_approve_and_assign_plan(workspace, root, path, plan_id))
+            else:
+                results.append({"plan_id": plan_id, "state": synced_status})
     task_reviews = sync_workflow_task_reviews(workspace, root, task_records)
     print(json.dumps({"task_reviews": task_reviews, "workflows": results}, ensure_ascii=False, indent=2))
     return 0
+
+
+def auto_approve_and_assign_plan(workspace: Path, root: Path, plan_path_value: Path,
+                                 plan_id: str) -> dict[str, Any]:
+    """Advance only fully reviewed, low/medium-risk plans under explicit opt-in."""
+    plan = read_object(plan_path_value, "plan")
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    risk = workflow_plan_auto_risk(root, plan)
+    if risk not in {"low", "medium"}:
+        reason = f"automatic plan approval requires low or medium risk (found {risk if risk in {'high', 'low', 'medium'} else 'unknown'})"
+        reviewed_head = review.get("reviewed_head")
+        head_sha = reviewed_head if isinstance(reviewed_head, str) and re.fullmatch(r"[0-9a-f]{40}", reviewed_head) else None
+        mark_workflow_plan_needs_human(root, plan_path_value, reason, head_sha=head_sha, retryable=False)
+        return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
+    if review.get("status") != "approved":
+        return {"plan_id": plan_id, "state": review.get("status") or "pending"}
+    expected = review.get("expected_reviewers")
+    missing = review.get("missing_reviewers")
+    if (not isinstance(expected, list) or not expected or not isinstance(missing, list) or missing
+            or review.get("head_sha") != review.get("reviewed_head")
+            or not isinstance(review.get("reviewed_head"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", review["reviewed_head"])):
+        reason = "automatic plan approval requires complete current-head cross-review"
+        review_head = review.get("head_sha")
+        head_sha = review_head if isinstance(review_head, str) and re.fullmatch(r"[0-9a-f]{40}", review_head) else None
+        mark_workflow_plan_needs_human(root, plan_path_value, reason, head_sha=head_sha, retryable=True)
+        return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
+    plan_work = [task for task in state_records("tasks", root)
+                 if task.get("plan_id") == plan_id and task.get("plan_work") is True
+                 and task.get("state") != "done" and task.get("task_status") != "done"]
+    stopped_plan_work = [task for task in plan_work
+                         if task.get("state") in {"stale", "blocked", "waiting_user", "needs_human"}
+                         or task.get("task_status") == "needs_human"]
+    if stopped_plan_work:
+        reason = "plan-work task is stopped and needs human review"
+        reviewed_head = review.get("reviewed_head")
+        head_sha = reviewed_head if isinstance(reviewed_head, str) and re.fullmatch(r"[0-9a-f]{40}", reviewed_head) else None
+        mark_workflow_plan_needs_human(root, plan_path_value, reason, head_sha=head_sha, retryable=True)
+        return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
+    if plan_work:
+        return {"plan_id": plan_id, "state": "pending", "reason": "plan-work task is still active"}
+    agents: list[str] = []
+    try:
+        config = load_workspace_workflow_config(workspace)
+        if not config.get("auto_plan_to_assign"):
+            return {"plan_id": plan_id, "state": "pending", "reason": "auto_plan_to_assign is disabled"}
+        if not config.get("auto_assign") or (root / "auto-assign.disabled").exists():
+            raise ValueError("automatic assignment is disabled")
+        from .orchestrator_queue import resolve_auto_assign_agents
+        agents = resolve_auto_assign_agents(root, str(workspace))
+        if not agents:
+            raise ValueError("no automatic assignment providers are configured")
+        with contextlib.redirect_stdout(io.StringIO()):
+            command_plan_approve(argparse.Namespace(
+                workspace=str(workspace), state_root=str(root), plan_id=plan_id,
+                target_workspace=None, automatic=True,
+            ))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        latest = read_json(plan_path_value)
+        if isinstance(latest, dict) and latest.get("status") == "approved":
+            # A concurrent monitor pass may have won approval; never bypass failed dispatch guards.
+            return {"plan_id": plan_id, "state": "approved_waiting",
+                    "reason": "plan was approved concurrently; retry assignment only after verifying its configuration"}
+        else:
+            reason = str(exc).splitlines()[0][:300] or type(exc).__name__
+            if SECRET_VALUE.search(reason):
+                reason = "automatic plan approval failed safely"
+            reviewed_head = review.get("reviewed_head")
+            head_sha = reviewed_head if isinstance(reviewed_head, str) and re.fullmatch(r"[0-9a-f]{40}", reviewed_head) else None
+            mark_workflow_plan_needs_human(root, plan_path_value, reason, head_sha=head_sha, retryable=True)
+            return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
+    try:
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            command_assign_ready(argparse.Namespace(
+                workspace=str(workspace), state_root=str(root), plan_id=plan_id, agent=agents,
+            ))
+        assignment = json.loads(captured.getvalue())
+        if not isinstance(assignment, dict):
+            raise ValueError("assign-ready returned invalid data")
+        return {
+            "plan_id": plan_id, "state": "approved", "assigned": assignment.get("assigned", []),
+            "waiting": assignment.get("waiting", []),
+        }
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        reason = str(exc).splitlines()[0][:300] or type(exc).__name__
+        if SECRET_VALUE.search(reason):
+            reason = "automatic assignment failed safely"
+        return {"plan_id": plan_id, "state": "approved_waiting", "reason": reason}
 
 
 def main(argv: list[str] | None = None) -> int:

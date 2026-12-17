@@ -269,6 +269,12 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn("Recent Pipeline Events", rendered)
             self.assertIn("回答を記録", rendered)
             self.assertLessEqual(len(lines), 8)
+            override = workspace / "workflow-override.yaml"
+            override.write_text("max_plan_review_rounds: 5\n", encoding="utf-8")
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(override)}):
+                rendered = "\n".join(workflow_pipeline_lines(root, requirements, plans, records, max_rows=8))
+            self.assertIn("PlanReview 2/5", rendered)
+            self.assertNotIn("PlanReview 2/3", rendered)
 
     def test_pipeline_event_budgets_keep_latest_event_first(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -370,6 +376,28 @@ class MonitorDataTests(unittest.TestCase):
         action = plan_user_action(plan, [work])
         self.assertIn("plan/taskレビュー中", action)
         self.assertIn("完了待ち", action)
+
+    def test_monitor_guidance_respects_opt_in_auto_plan_mode(self):
+        from agent_workflow.monitor_data import plan_user_action
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / "workflow.yaml").write_text("auto_plan_to_assign: true\n", encoding="utf-8")
+            plan = {
+                "plan_id": "plan-auto", "workflow_contract": "v1", "status": "draft",
+                "ai_review": {"status": "approved", "pr_state": "OPEN"},
+                "task_ids": ["task-auto"],
+            }
+            assigned_plan = {**plan, "status": "approved"}
+            task = {"task_id": "task-auto", "plan_id": "plan-auto", "pipeline_managed": True,
+                    "agent": None, "state": "idle", "task_status": "ready",
+                    "repo_dir": str(workspace / "product"), "branch": "feature/task-auto"}
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_WORKSPACE": str(workspace)}):
+                draft_action = plan_user_action(plan, [])
+                assign_action = plan_user_action(assigned_plan, [task])
+            self.assertIn("自動approve/assign待ち", draft_action)
+            self.assertIn("assign-ready待ち", assign_action)
+            self.assertNotIn("@orch plan approve", draft_action)
+            self.assertNotIn("@orch assign", assign_action)
 
     def test_current_line_shows_pending_interview_summary_before_plan_exists(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -7,7 +7,7 @@ import shutil
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from .workflow_config import load_workflow_config
+from .workflow_config import load_workspace_workflow_config
 
 
 WORKFLOW_SEPARATOR = " ━━━▶ "
@@ -22,6 +22,14 @@ def short_text(value: object, limit: int = 64) -> str:
     text = CONTROL_CHARS.sub("", str(value or ""))
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def auto_plan_to_assign_enabled(workspace: Path | None = None) -> bool:
+    root = workspace or Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())).expanduser()
+    try:
+        return load_workspace_workflow_config(root).get("auto_plan_to_assign") is True
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 def copyable_id(value: object) -> str:
@@ -238,6 +246,8 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
             return f"plan review待ち（plan={plan_id}）"
         if plan.get("workflow_contract") == "v1" and review_status != "approved":
             return f"plan review準備中（plan={plan_id}）"
+        if plan.get("workflow_contract") == "v1" and auto_plan_to_assign_enabled():
+            return f"agent:review済みplanの自動approve/assign待ち（plan={plan_id}）"
         if plan.get("workflow_contract") == "v1" and review.get("pr_state") != "MERGED":
             return f"人:docs PR merge待ち（plan={plan_id}）"
         if not plan_tasks and not plan.get("task_ids"):
@@ -245,6 +255,8 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
         return f"@orch plan approve {plan_id}（内容確認後）"
     if status == "approved" and ready_tasks:
         task_id = copyable_id(ready_tasks[0].get("task_id", "?"))
+        if plan.get("workflow_contract") == "v1" and auto_plan_to_assign_enabled():
+            return f"agent:assign-ready待ち（task={task_id}）"
         return f"@orch assign {task_id} <agent>"
     return None
 
@@ -686,7 +698,7 @@ def workflow_pipeline_lines(root: Path, requirements: list[dict], plan_records: 
         return []
     workspace = Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", str(root.parent.parent))).expanduser()
     try:
-        max_review_rounds = load_workflow_config(workspace / "workflow.yaml")["max_plan_review_rounds"]
+        max_review_rounds = load_workspace_workflow_config(workspace)["max_plan_review_rounds"]
     except (OSError, ValueError, TypeError):
         max_review_rounds = 3
     event_history = read_pipeline_events(root, 200)

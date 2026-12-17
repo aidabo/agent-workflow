@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.workflow_config import load_workflow_config
+from agent_workflow.workflow_config import load_workspace_workflow_config, workflow_config_path
 
 
 def main() -> int:
@@ -17,9 +17,8 @@ def main() -> int:
     parser.add_argument("--config")
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
-    configured = args.config or os.environ.get("AGENT_WORKFLOW_CONFIG")
-    path = Path(configured).expanduser().resolve() if configured else workspace / "workflow.yaml"
-    values = load_workflow_config(path)
+    path = workflow_config_path(workspace, args.config)
+    values = load_workspace_workflow_config(workspace, args.config)
     print(json.dumps({"path": str(path), "config": values}, ensure_ascii=False, indent=2))
     return 0
 

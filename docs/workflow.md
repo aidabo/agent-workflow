@@ -13,9 +13,12 @@ flowchart TD
   P --> DPR[workflow単位のdocs PR]
   DPR --> CR[agent cross-review]
   CR -->|指摘| P
-  CR -->|APPROVE| DH[人がdocs PRをmerge]
+  CR -->|APPROVE / auto_plan_to_assign=false| DH[人がdocs PRをmerge]
   DH --> PA[人がplan approve]
+  CR -->|APPROVE / low-medium / auto_plan_to_assign=true| AP[controller plan approve]
+  CR -->|high/unknown risk or review limit| H[人の判断]
   PA --> TL[task分割・自動割り当て]
+  AP --> TL
   TL --> C[coding]
   C --> T[test]
   T --> PR[code PR]
@@ -34,7 +37,7 @@ flowchart TD
 
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
 同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればorchestratorへ返してplan-workを再開する。
-人間が行うのはdocs PRのmergeと、cross-review後のplan approveである。
+既定では人がdocs PRをmergeし、cross-review後にplanをapproveする。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADのreview条件を満たすplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限では人が判断する。
 
 仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
 図の動画線は、実線を「承認済みplanから生成開始」、点線を「spec／plan／taskを説明材料として参照」とする。
@@ -68,7 +71,9 @@ max_plan_review_rounds: 3
 auto_continue_after_merge: true
 ```
 
-`auto_plan_to_assign`は既定でfalse、`max_plan_review_rounds`は3。`auto_continue_after_merge`はnullを既存の`auto_advance`設定の継承値として予約し、明示時はtrue/falseで上書きする予定である。これらはパイプライン自動化の段階導入用設定であり、各設定の動作は対応する自動化機能が導入された段階から有効になる。Task 1の設定・イベント基盤だけではplanの自動承認やmerge後dispatchは起動しない。
+`auto_plan_to_assign`は既定でfalse、`max_plan_review_rounds`は3。`auto_plan_to_assign: true`の場合、controllerはworkflow docs PRの現HEADが全reviewerに承認され、findingsがなく、PRがOPENまたはMERGEDであることを確認した後にplanを承認して`assign-ready`へ進める。OPENのdocs PRはcross-review済みならmerge待ちにせずplan workの根拠として使うため、docs PR自体は未mergeで残る場合がある。承認時点のdocs PR headをplanの根拠として固定する。後からdocs PRをpush/closeしても既に割り当てたtaskは書き換えず、仕様変更はrevisionとして扱う。自動承認はlow/medium riskだけを対象にし、high/unknown riskや不完全なreviewは`needs_human`で止める。high riskを人が引き受ける場合は、riskを確認して`agent-status plan-review --plan-id <id> --review-status approved --clear-findings`を実行し、docs PRをmergeしてから`agent-status plan-approve --plan-id <id>`で承認する。設定・worker stateの問題は`needs_human`へ記録し、修正後に`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開できる。`auto_plan_to_assign: false`では従来どおり人がplanを承認し、workflow docs PRのmergeも必要である。実装taskのPR mergeは引き続き人が行う。
+
+`max_plan_review_rounds`はplan docs PRのcross-review/revision往復の上限である。上限で指摘が残ると`needs_human`になり、自動再割当を止める。人が追加roundを許可する場合はworkflow.yamlの上限を増やし、対象planだけを`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開する。`auto_continue_after_merge`はnullを既存の`auto_advance`設定の継承値として予約し、明示時はtrue/falseで上書きする予定であり、merge後dispatchを導入するTask 3までは実行時効果がない。
 
 `blocking`はCHANGES_REQUESTED、[高]／[中]指摘、テスト失敗、秘密値検出をfollow-up対象にする。`all`はこれに加えてreviewerの提案も対象にする。既存taskがある場合はtaskを上書きせず、欠けたfollow-up eventだけを補修する。
 

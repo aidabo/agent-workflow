@@ -16,10 +16,48 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from agent_workflow.context import resolve_context
 from agent_workflow.monitor_data import format_task_lines
-from agent_workflow.status import append_pipeline_event, atomic_write, latest_review, main, reject_secret, sweep_stale
+from agent_workflow.status import append_pipeline_event, atomic_write, auto_approve_and_assign_plan, latest_review, main, reject_secret, sweep_stale
 
 
 class StatusTests(unittest.TestCase):
+    def _auto_plan_fixture(self, workspace: Path, risk: str = "low"):
+        root = workspace / ".agent-workflow/state"
+        for directory in ("plans", "requirements", "tasks", "agents"):
+            (root / directory).mkdir(parents=True, exist_ok=True)
+        product = workspace / "product"
+        product.mkdir(exist_ok=True)
+        docs_worktree = workspace / "product-workflow-plan-1"
+        manifest = docs_worktree / "docs/workflows/plan-1/workflow.json"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps({
+            "docs_pr": {"number": 17, "url": "https://github.com/owner/repo/pull/17"},
+        }))
+        head = "a" * 40
+        (root / "requirements/req-1.json").write_text(json.dumps({
+            "requirement_id": "req-1", "status": "clarified", "confirmation_status": "confirmed",
+            "risk_level": risk, "open_questions": [],
+        }))
+        plan_path = root / "plans/plan-1.json"
+        plan_path.write_text(json.dumps({
+            "plan_id": "plan-1", "requirement_id": "req-1", "status": "draft",
+            "workflow_contract": "v1", "repo": "owner/repo", "repo_dir": str(product),
+            "risk_level": risk, "task_ids": ["task-1"],
+            "ai_review": {
+                "status": "approved", "head_sha": head, "reviewed_head": head,
+                "expected_reviewers": ["claude", "deepseek"], "missing_reviewers": [],
+                "pr_state": "OPEN", "critic_findings": [], "verifier_findings": [],
+            },
+        }))
+        (root / "tasks/task-1.json").write_text(json.dumps({
+            "task_id": "task-1", "plan_id": "plan-1", "pipeline_managed": True,
+            "agent": None, "state": "idle", "task_status": "ready", "depends_on": [],
+            "repo": "owner/repo", "repo_dir": str(product), "branch": "feature/task-1",
+        }))
+        (workspace / "workflow.yaml").write_text(
+            "auto_plan_to_assign: true\nmax_plan_review_rounds: 2\n", encoding="utf-8",
+        )
+        return root, plan_path, head
+
     def test_task_transition_events_are_private_and_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
@@ -63,6 +101,277 @@ class StatusTests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(main(["pipeline-events", "--workspace", str(workspace), "--state-root", str(root)]), 0)
             self.assertEqual(json.loads(output.getvalue())["events"], [])
+
+    def test_auto_plan_gate_approves_open_reviewed_docs_pr_and_assigns_ready_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, head = self._auto_plan_fixture(workspace)
+            (workspace / "workflow.yaml").write_text("auto_plan_to_assign: false\nmax_plan_review_rounds: 2\n")
+            override = workspace / "workflow-override.yaml"
+            override.write_text("auto_plan_to_assign: true\nmax_plan_review_rounds: 2\n")
+            pr_url = "https://github.com/owner/repo/pull/17"
+
+            def run(command, **_kwargs):
+                if any("workflow-review-sync" in str(part) for part in command):
+                    plan = json.loads(plan_path.read_text())
+                    return SimpleNamespace(returncode=0, stdout=json.dumps({
+                        "plan_id": "plan-1", "review": plan["ai_review"],
+                    }), stderr="")
+                if command[0] == "git":
+                    return SimpleNamespace(returncode=0, stdout="https://github.com/owner/repo.git\n", stderr="")
+                if command[0] == "gh" or command[0].endswith("/gh"):
+                    return SimpleNamespace(returncode=0, stdout=json.dumps({
+                        "url": pr_url, "state": "OPEN", "headRefOid": head,
+                    }), stderr="")
+                self.fail(f"unexpected subprocess: {command}")
+
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "codex", "AGENT_WORKFLOW_CONFIG": str(override)}), \
+                 patch("agent_workflow.status.subprocess.run", side_effect=run), \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main([
+                    "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                ]), 0)
+            result = json.loads(output.getvalue())["workflows"][0]
+            self.assertEqual(result["state"], "approved")
+            self.assertEqual(result["assigned"], [{"task_id": "task-1", "agent": "codex"}])
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "approved")
+            task = json.loads((root / "tasks/task-1.json").read_text())
+            self.assertEqual(task["agent"], "codex")
+            events = [json.loads(line) for line in (root / "pipeline/events.jsonl").read_text().splitlines()]
+            self.assertEqual([event["action"] for event in events], ["plan_approved", "task_assigned"])
+
+    def test_auto_plan_gate_stops_high_risk_for_human_without_approving(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace, risk="high")
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                result = auto_approve_and_assign_plan(workspace, root, plan_path, "plan-1")
+            self.assertEqual(result["state"], "needs_human")
+            plan = json.loads(plan_path.read_text())
+            self.assertEqual(plan["status"], "draft")
+            self.assertEqual(plan["ai_review"]["status"], "needs_human")
+            self.assertFalse(plan["workflow_automation"]["blocked"]["retryable"])
+
+    def test_auto_plan_gate_uses_highest_plan_or_requirement_risk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace, risk="low")
+            requirement_path = root / "requirements/req-1.json"
+            requirement = json.loads(requirement_path.read_text())
+            requirement["risk_level"] = "high"
+            requirement_path.write_text(json.dumps(requirement))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                result = auto_approve_and_assign_plan(workspace, root, plan_path, "plan-1")
+            self.assertEqual(result["state"], "needs_human")
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
+    def test_auto_plan_gate_treats_missing_requirement_risk_as_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace, risk="medium")
+            requirement_path = root / "requirements/req-1.json"
+            requirement = json.loads(requirement_path.read_text())
+            requirement.pop("risk_level")
+            requirement_path.write_text(json.dumps(requirement))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                result = auto_approve_and_assign_plan(workspace, root, plan_path, "plan-1")
+            self.assertEqual(result["state"], "needs_human")
+            self.assertIn("unknown", json.loads(plan_path.read_text())["ai_review"]["critic_findings"][-1])
+
+    def test_auto_plan_gate_stops_for_stale_plan_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+            (root / "tasks/plan-work-review-plan-1.json").write_text(json.dumps({
+                "task_id": "plan-work-review-plan-1", "plan_id": "plan-1", "plan_work": True,
+                "state": "stale", "task_status": "in_progress", "agent": "codex",
+            }))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                result = auto_approve_and_assign_plan(workspace, root, plan_path, "plan-1")
+            self.assertEqual(result["state"], "needs_human")
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
+    def test_auto_plan_gate_stops_when_auto_assignment_is_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+            (workspace / "workflow.yaml").write_text(
+                "auto_plan_to_assign: true\nauto_assign: false\nmax_plan_review_rounds: 2\n", encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}):
+                result = auto_approve_and_assign_plan(workspace, root, plan_path, "plan-1")
+            self.assertEqual(result["state"], "needs_human")
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
+    def test_auto_plan_gate_rejects_docs_pr_head_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+
+            def run(command, **_kwargs):
+                if command[0] == "git":
+                    return SimpleNamespace(returncode=0, stdout="https://github.com/owner/repo.git\n", stderr="")
+                if command[0] == "gh" or command[0].endswith("/gh"):
+                    return SimpleNamespace(returncode=0, stdout=json.dumps({
+                        "url": "https://github.com/owner/repo/pull/17", "state": "OPEN", "headRefOid": "b" * 40,
+                    }), stderr="")
+                self.fail(f"unexpected subprocess: {command}")
+
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml"),
+                                         "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "codex"}), \
+                 patch("agent_workflow.status.subprocess.run", side_effect=run), contextlib.redirect_stdout(io.StringIO()):
+                result = auto_approve_and_assign_plan(workspace, root, plan_path, "plan-1")
+            self.assertEqual(result["state"], "needs_human")
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
+    def test_auto_plan_gate_rejects_missing_cross_reviewers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+            plan = json.loads(plan_path.read_text())
+            plan["ai_review"]["missing_reviewers"] = ["deepseek"]
+            plan_path.write_text(json.dumps(plan))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}):
+                result = auto_approve_and_assign_plan(workspace, root, plan_path, "plan-1")
+            self.assertEqual(result["state"], "needs_human")
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
+    def test_concurrent_plan_approval_does_not_bypass_assignment_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+
+            def approve_then_race(*_args, **_kwargs):
+                plan = json.loads(plan_path.read_text())
+                plan["status"] = "approved"
+                plan_path.write_text(json.dumps(plan))
+                raise ValueError("plan plan-1 is not draft: approved")
+
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 patch("agent_workflow.orchestrator_queue.resolve_auto_assign_agents", return_value=["codex"]), \
+                 patch("agent_workflow.status.command_plan_approve", side_effect=approve_then_race):
+                result = auto_approve_and_assign_plan(workspace, root, plan_path, "plan-1")
+            self.assertEqual(result["state"], "approved_waiting")
+            self.assertIsNone(json.loads((root / "tasks/task-1.json").read_text())["agent"])
+
+    def test_auto_plan_approval_remains_opt_in(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+            (workspace / "workflow.yaml").write_text(
+                "auto_plan_to_assign: false\nmax_plan_review_rounds: 2\n", encoding="utf-8",
+            )
+            synced = {"plan_id": "plan-1", "review": json.loads(plan_path.read_text())["ai_review"]}
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(synced), stderr="")), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                ]), 0)
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
+    def test_plan_review_round_cap_stops_before_reassigning_review_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+            plan = json.loads(plan_path.read_text())
+            plan["ai_review"].update({
+                "status": "changes_requested", "history": [{"status": "changes_requested"}],
+                "critic_findings": ["still needs work"],
+            })
+            plan_path.write_text(json.dumps(plan))
+            (root / "requirements/req-1.json").write_text(json.dumps({
+                "requirement_id": "req-1", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [],
+            }))
+            (root / "agents/codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": []}))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["assign-plan-work", "--workspace", str(workspace), "--state-root", str(root), "--agent", "codex"]), 0)
+            updated = json.loads(plan_path.read_text())
+            self.assertEqual(updated["ai_review"]["status"], "needs_human")
+            self.assertTrue(updated["workflow_automation"]["blocked"]["retryable"])
+            self.assertEqual(list((root / "tasks").glob("plan-work-review-*.json")), [])
+
+    def test_pipeline_round_cap_blocks_review_head_until_human_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+            plan = json.loads(plan_path.read_text())
+            plan["ai_review"].update({
+                "status": "changes_requested", "history": [{"status": "changes_requested"}],
+                "critic_findings": ["still needs work"],
+            })
+            plan_path.write_text(json.dumps(plan))
+            sync_payload = {"plan_id": "plan-1", "review": plan["ai_review"]}
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(sync_payload), stderr="")), \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main([
+                    "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                ]), 0)
+            result = json.loads(output.getvalue())["workflows"][0]
+            self.assertEqual(result["state"], "needs_human")
+            updated = json.loads(plan_path.read_text())
+            self.assertFalse(updated["workflow_automation"]["blocked"]["no_docs_pr"])
+            self.assertTrue(updated["workflow_automation"]["blocked"]["retryable"])
+            self.assertEqual(updated["ai_review"]["status"], "needs_human")
+
+    def test_increased_review_limit_and_retry_reassigns_plan_review_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _head = self._auto_plan_fixture(workspace)
+            plan = json.loads(plan_path.read_text())
+            review = {**plan["ai_review"], "status": "changes_requested",
+                      "history": [{"status": "changes_requested"}],
+                      "critic_findings": ["still needs work"]}
+            plan["ai_review"] = review
+            plan_path.write_text(json.dumps(plan))
+            (root / "requirements/req-1.json").write_text(json.dumps({
+                "requirement_id": "req-1", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [], "risk_level": "low",
+            }))
+            (root / "agents/codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": []}))
+
+            def sync_review(*_args, **_kwargs):
+                updated = json.loads(plan_path.read_text())
+                updated["ai_review"] = review
+                automation = updated.get("workflow_automation", {})
+                automation.pop("blocked", None)
+                updated["workflow_automation"] = automation
+                plan_path.write_text(json.dumps(updated))
+                return SimpleNamespace(returncode=0, stdout=json.dumps({"plan_id": "plan-1", "review": review}), stderr="")
+
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 patch("agent_workflow.status.subprocess.run", side_effect=sync_review), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                ]), 0)
+            capped = json.loads(plan_path.read_text())
+            self.assertEqual(capped["ai_review"]["status"], "needs_human")
+            self.assertTrue(capped["workflow_automation"]["blocked"]["retryable"])
+
+            (workspace / "workflow.yaml").write_text(
+                "auto_plan_to_assign: true\nmax_plan_review_rounds: 3\n", encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), \
+                 patch("agent_workflow.status.subprocess.run", side_effect=sync_review), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                    "--retry", "--plan-id", "plan-1",
+                ]), 0)
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_CONFIG": str(workspace / "workflow.yaml")}), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "assign-plan-work", "--workspace", str(workspace), "--state-root", str(root), "--agent", "codex",
+                ]), 0)
+            review_tasks = list((root / "tasks").glob("plan-work-review-*.json"))
+            self.assertEqual(len(review_tasks), 1)
+            self.assertEqual(json.loads(review_tasks[0].read_text())["agent"], "codex")
 
     def test_worker_delivery_is_recorded_for_pipeline_timeline(self):
         with tempfile.TemporaryDirectory() as tmp:
