@@ -36,6 +36,7 @@ from pathlib import Path
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_pipeline_lines, workflow_selected_plan
+from agent_workflow.workflow_config import auto_advance_enabled, auto_continue_after_merge_enabled, load_workspace_workflow_config
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -292,6 +293,18 @@ def workflow_status_command(workspace: str, state_root: str, *args: str) -> list
     if state_root:
         command.extend(("--state-root", state_root))
     return command
+
+
+def monitor_advance_policy(auto_advance: bool, auto_continue_after_merge: bool,
+                           auto_notify_assignments: bool) -> dict[str, bool]:
+    """Keep merge dispatch separate from background workflow maintenance."""
+    return {
+        "run": auto_advance or auto_continue_after_merge or auto_notify_assignments,
+        "detect_merges": auto_advance or auto_continue_after_merge,
+        "dispatch_after_merge": auto_continue_after_merge,
+        "sync_workflow": auto_advance,
+        "deliver_assignments": auto_notify_assignments,
+    }
 
 
 def workflow_pipeline_notice(result: object) -> str:
@@ -824,6 +837,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
 
 
 def main() -> int:
+    global WORKFLOW_PIPELINE_NOTICE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--interval", type=float, default=3.0, help="agent refresh seconds (default 3)")
     ap.add_argument("--review-interval", type=float, default=20.0, help="cross-review refresh seconds (default 20)")
@@ -832,14 +846,28 @@ def main() -> int:
 
     workflow_workspace = os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())
     workflow_state_root = os.environ.get("AGENT_WORKFLOW_STATE_ROOT", "")
-    auto_advance = os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
+    workflow_config_error = False
+    try:
+        workflow_config = load_workspace_workflow_config(Path(workflow_workspace).expanduser())
+    except (OSError, ValueError, TypeError):
+        workflow_config = {"auto_advance": False, "auto_continue_after_merge": False}
+        workflow_config_error = True
+    auto_advance = auto_advance_enabled(workflow_config, os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE"))
+    auto_continue_after_merge = auto_continue_after_merge_enabled(
+        workflow_config,
+        os.environ.get("AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE"),
+        os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE"),
+    )
     auto_agents = [value.strip() for value in os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
     auto_notify_assignments = os.environ.get("AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS", "1") != "0"
+    advance_policy = monitor_advance_policy(auto_advance, auto_continue_after_merge, auto_notify_assignments)
+    if workflow_config_error:
+        WORKFLOW_PIPELINE_NOTICE = "workflow config error; automatic continuation disabled"
 
     advance_lock = threading.Lock()
 
     def advance_merged_tasks(wait: bool = False) -> None:
-        if not auto_advance and not auto_notify_assignments:
+        if not advance_policy["run"]:
             return
         if not advance_lock.acquire(blocking=False):
             return
@@ -847,7 +875,8 @@ def main() -> int:
             global PLAN_WORK_NOTICE, WORKFLOW_PIPELINE_NOTICE
             try:
                 PLAN_WORK_NOTICE = ""
-                WORKFLOW_PIPELINE_NOTICE = ""
+                if not workflow_config_error:
+                    WORKFLOW_PIPELINE_NOTICE = ""
                 panes = agent_pane_states() if auto_notify_assignments else {}
                 assignment_agents = auto_agents
                 if auto_advance:
@@ -859,11 +888,14 @@ def main() -> int:
                         )
                     except (OSError, subprocess.TimeoutExpired):
                         pass
-                    command = advance_status_command(workflow_workspace, workflow_state_root, assignment_agents)
+                if advance_policy["detect_merges"]:
+                    merge_agents = assignment_agents if advance_policy["dispatch_after_merge"] else []
+                    command = advance_status_command(workflow_workspace, workflow_state_root, merge_agents)
                     try:
                         subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
                     except (OSError, subprocess.TimeoutExpired):
                         pass
+                if auto_advance:
                     # Materialize plan/task results in the isolated docs worktree,
                     # then sync cross-review for the current PR head into plan state.
                     # This keeps the dedicated orchestrator and worker panes available.
@@ -899,7 +931,7 @@ def main() -> int:
                                 PLAN_WORK_NOTICE = ""
                         except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
                             PLAN_WORK_NOTICE = "割当確認に失敗"
-                if auto_notify_assignments:
+                if advance_policy["deliver_assignments"]:
                     try:
                         deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents, panes)
                     except (OSError, subprocess.TimeoutExpired):

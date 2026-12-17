@@ -1,4 +1,6 @@
 import importlib.util
+import contextlib
+import io
 import json
 import os
 import sys
@@ -32,6 +34,56 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_merge_continuation_gate_does_not_disable_plan_maintenance(self):
+        policy = STATUS.monitor_advance_policy(auto_advance=True, auto_continue_after_merge=False,
+                                              auto_notify_assignments=True)
+        self.assertTrue(policy["detect_merges"])
+        self.assertFalse(policy["dispatch_after_merge"])
+        self.assertTrue(policy["sync_workflow"])
+        self.assertTrue(policy["deliver_assignments"])
+
+        disabled = STATUS.monitor_advance_policy(auto_advance=False, auto_continue_after_merge=False,
+                                                 auto_notify_assignments=True)
+        self.assertFalse(disabled["detect_merges"])
+        self.assertFalse(disabled["sync_workflow"])
+        self.assertTrue(disabled["deliver_assignments"])
+
+        merge_only = STATUS.monitor_advance_policy(auto_advance=False, auto_continue_after_merge=True,
+                                                   auto_notify_assignments=True)
+        self.assertTrue(merge_only["detect_merges"])
+        self.assertTrue(merge_only["dispatch_after_merge"])
+        self.assertFalse(merge_only["sync_workflow"])
+
+        notification_only = STATUS.monitor_advance_policy(auto_advance=False, auto_continue_after_merge=False,
+                                                           auto_notify_assignments=True)
+        self.assertTrue(notification_only["run"])
+        self.assertFalse(notification_only["detect_merges"])
+        self.assertTrue(notification_only["deliver_assignments"])
+
+    def test_direct_monitor_run_surfaces_invalid_workflow_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = workspace / ".agent-workflow/state"
+            root.mkdir(parents=True)
+            config = workspace / "workflow.yaml"
+            config.write_text("unknown_setting: true\n", encoding="utf-8")
+            review = SimpleNamespace(lines=[], updated=1.0, render=lambda: [])
+            output = io.StringIO()
+            with patch.dict(os.environ, {
+                    "AGENT_WORKFLOW_WORKSPACE": str(workspace),
+                    "AGENT_WORKFLOW_STATE_ROOT": str(root),
+                    "AGENT_WORKFLOW_CONFIG": str(config),
+                    "AGENT_WORKFLOW_AUTO_ADVANCE": "0",
+                    "AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE": "0",
+                    "AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS": "0",
+                }), \
+                 patch.object(STATUS, "ReviewStatus", return_value=review), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "argv", ["status.py", "--once"]), \
+                 contextlib.redirect_stdout(output):
+                self.assertEqual(STATUS.main(), 0)
+            self.assertIn("workflow config error", STATUS.WORKFLOW_PIPELINE_NOTICE)
+
     def test_pipeline_colors_only_pipeline_rows(self):
         warning = "  ⚠ WARNING Queue review state needs a person"
         self.assertEqual(STATUS.color_pipeline_line(warning), warning)

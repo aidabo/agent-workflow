@@ -40,9 +40,7 @@ monitorのadvance周期ごとに、plan docs PRと更新の新しい実装review
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定する。手動で
 monitorだけ起動した場合もworkspaceの`agents.yaml`を自動検出して同じ一覧を使うため、MERGED検出後に
-人が「進んでください」と入力しなくても次taskへ継続する。`AGENT_WORKFLOW_AUTO_ADVANCE=0`または
-`start-agents.sh --no-assign`で明示的に無効化でき、この設定はstate rootのmarkerへ保存されるためmonitorを
-再起動しても維持される。merge操作自体は行わない。
+人が「進んでください」と入力しなくても次taskへ継続する。merge後の次task assignは`workflow.yaml`の`auto_continue_after_merge`で設定し、nullなら`auto_advance`を継承する。`AGENT_WORKFLOW_AUTO_ADVANCE`はplan pipeline/sweep、`AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE`はmerge後assignの個別overrideである。`auto_continue_after_merge: false`でも`auto_advance: true`ならmerge済みtaskをdoneとして記録し、plan reviewは続ける。`AGENT_WORKFLOW_AUTO_ADVANCE=0`はplan pipeline/sweepを止め、`AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE=0`を併用するとmerge後assignも止める。`start-agents.sh --no-assign`はworker assignを止めるmarkerをstate rootへ保存し、monitor再起動後も維持する。merge操作自体は行わない。
 割当通知はworker別のstate eventとして保存され、workerは`status worker-poll --agent <name>`で取得する。自動割当のpane配送条件と`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`の扱いは、このmonitor仕様を正本とする。
 
 monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`に明示されたagentだけを配送対象にする。対象agentのpaneが`idle`で、taskの`repo_dir`配下またはworkspace rootに一意に特定できる場合に限り、task promptをbracketed literal pasteしてEnterを送る。送信成功はeventへ`delivered_at`とpane IDを記録してから対象`assignment_id`だけをackする。ack失敗時も配送済みeventは再送しない。paneがbusy・確認待ち・別workspace・複数存在・不在の場合はeventを削除せず、次周期までqueueへ残す。`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`で自動配送を無効化できる。確認済み要件に紐づくdraft planの草案作成・指摘対応は、実装taskと別の計画taskとして空きagentへ自動割当する。割当結果・不正なstateの待機理由は計画欄に表示する。担当agentは`status begin/heartbeat/test/checkpoint/end`で計画taskを更新し、完了時に`end`を記録する。
@@ -52,11 +50,13 @@ monitorはassignment eventを定期確認し、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENT
 cross-reviewは進行中agent paneを使用せず、review専用worktree上のsubagent/background processで実行する。review結果はinboxへ保存し、作業paneがbusyの間は通知も保留する。reviewのためにagentの`current_task_id`を切り替えない。
 レビュー進捗の`remaining:`には、現行HEADですでに結果を記録したreviewerを再掲しない。DeepSeekはClaude CLIを内部で使用していても、reviewer identityは`deepseek`のまま扱う。
 
-`AGENT_WORKFLOW_AUTO_ADVANCE=0`はMERGED検出と次taskの自動assignだけを止め、既にqueueにあるassignment eventの配送は止めない。配送も止める場合は`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`を併用する。`AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY`はpaste後にEnterを送るまでの0以上の秒数で、既定は`0.3`である。
+`AGENT_WORKFLOW_AUTO_ADVANCE=0`はplan pipeline/sweepと、null継承のmerge検出を止める。明示的な`auto_continue_after_merge: true`または`AGENT_WORKFLOW_AUTO_CONTINUE_AFTER_MERGE=1`があればmerge後dispatchは別gateとして続く。`auto_continue_after_merge: false`でも`auto_advance: true`ならMERGED検出とtask完了は続き、次task assignだけを止める。既にqueueにあるassignment eventの配送は別設定で、配送も止める場合は`AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=0`を併用する。`AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY`はpaste後にEnterを送るまでの0以上の秒数で、既定は`0.3`である。
 
 paneのcurrent pathがtaskの`repo_dir`配下なら配送対象になる。汎用workerとしてworkspace rootにいるpaneも許可するが、workspace内の別repositoryにいるpaneへは配送しない。workspace rootとtask repositoryの両方に同じagentのidle paneがある場合は一意でないためqueueを保持する。
 
 `agent-status advance`はmonitorの各巡回で`assign-ready`を再試行する。依存taskがdoneでも空きworkerがいない間はready taskを保持し、次の巡回で再評価する。`assigned`は`--assign-agent`が指定され、同じ巡回でMERGED taskを検出したときだけtrueになる後方互換booleanである。後続巡回で新たに割り当てられたtaskは`assignments: [{task_id, agent}]`で確認する。割当不能の理由は`waiting`に含まれ、壊れたtask/worker stateは`warnings`へ記録する。assignment eventはworker通知queueへ置き、agentのpaneがidleかつworkspace/repositoryに一意に一致した巡回でdeliveryする。
+
+worker taskが`ready_for_review`になったときはagent indexから解放し、PRのcross-review/人のmergeを待つ間に別のready taskを受け取れる。元taskのPR・branch・agent記録は保持し、merge検出時にtaskだけを`done`へ進める。
 
 同じagentの複数taskはtaskごとに別行で表示する。cross-reviewのreview stateは対象PRのtaskだけに
 紐付け、別taskを`blocked`へ変更しない。task間の依存がある場合だけ`blocked_by`を表示する。

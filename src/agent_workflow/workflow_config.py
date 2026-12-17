@@ -102,3 +102,19 @@ def workflow_config_path(workspace: Path, configured: str | Path | None = None) 
 
 def load_workspace_workflow_config(workspace: Path, configured: str | Path | None = None) -> dict[str, Any]:
     return load_workflow_config(workflow_config_path(workspace, configured))
+
+
+def auto_advance_enabled(config: dict[str, Any], override: str | None = None) -> bool:
+    """Resolve the master monitor automation switch with its environment override."""
+    return override != "0" if override is not None else bool(config.get("auto_advance", True))
+
+
+def auto_continue_after_merge_enabled(config: dict[str, Any], override: str | None = None,
+                                      auto_advance_override: str | None = None) -> bool:
+    """Resolve merge dispatch separately, inheriting the master switch when null."""
+    if override is not None:
+        return override != "0"
+    configured = config.get("auto_continue_after_merge")
+    if configured is None:
+        return auto_advance_enabled(config, auto_advance_override)
+    return configured is True
