@@ -51,7 +51,7 @@ def classify_review_label(report_dir: Path, state_dir: Path, repo_name: str, pr:
     return "reviewed"
 
 
-def sync_labels(repo: str, pr: int, state: str) -> None:
+def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
     label, color = LABELS[state]
     subprocess.run(
         ["gh", "label", "create", label, "-R", repo, "--color", color, "--force"],
@@ -69,9 +69,10 @@ def sync_labels(repo: str, pr: int, state: str) -> None:
     )
     metadata_values = json.loads(metadata.stdout)
     base_branch = metadata_values.get("baseRefName") or "main"
-    provider = next((name.split(":", 1)[1] for name in existing if name.startswith("author:")), "")
+    provider = provider or next((name.split(":", 1)[1] for name in existing if name.startswith("author:")), "")
     metadata_labels = [f"base:{base_branch}"]
     if provider in {"claude", "codex", "deepseek"}:
+        metadata_labels.append(f"author:{provider}")
         metadata_labels.append(f"provider:{provider}")
     for metadata_label in metadata_labels:
         color = METADATA_LABEL_COLORS.get(metadata_label, "8E44AD")
@@ -101,6 +102,7 @@ def main() -> int:
     parser.add_argument("--pr", type=int, required=True)
     parser.add_argument("--repo-name", required=True)
     parser.add_argument("--head", required=True)
+    parser.add_argument("--provider", default="")
     parser.add_argument("--reviewer", action="append", default=[])
     parser.add_argument("--report-dir", required=True)
     parser.add_argument("--state-dir", required=True)
@@ -115,7 +117,7 @@ def main() -> int:
     # Do not short-circuit on the review cache: workflow labels can be removed
     # manually, and metadata labels may have been introduced after this head
     # was first reviewed. sync_labels() verifies and repairs them idempotently.
-    sync_labels(args.repo, args.pr, state)
+    sync_labels(args.repo, args.pr, state, args.provider)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(cache_value + "\n", encoding="utf-8")
     print(state)
