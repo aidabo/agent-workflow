@@ -136,7 +136,7 @@ sync_review_label() {
   [[ "${SYNC_GITHUB_LABELS:-1}" == 1 ]] || return 0
   local state="${1:-}"
   local -a command=(python3 "$here/sync_labels.py" --repo "$gh_repo" --pr "$pr" --repo-name "$repo_name" \
-    --head "$short" --report-dir "$REPORT_DIR" --state-dir "$STATE_DIR")
+    --head "$short" --provider "$author" --report-dir "$REPORT_DIR" --state-dir "$STATE_DIR")
   for reviewer in "${label_reviewers[@]}"; do command+=(--reviewer "$reviewer"); done
   [[ -z "$state" ]] || command+=(--state "$state")
   "${command[@]}" >/dev/null 2>&1 || log "warning: failed to sync workflow review label"

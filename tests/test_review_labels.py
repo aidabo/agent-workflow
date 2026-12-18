@@ -1,12 +1,14 @@
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cross-review"))
 
-from sync_labels import LABELS, REVIEW_STATES, classify_review_label
+from sync_labels import LABELS, REVIEW_STATES, classify_review_label, sync_labels
 
 
 def report(verdict: str, tests: str = "- exit=0: make test", secrets: str = "none") -> str:
@@ -14,6 +16,26 @@ def report(verdict: str, tests: str = "- exit=0: make test", secrets: str = "non
 
 
 class ReviewLabelTests(unittest.TestCase):
+    def test_sync_repairs_provider_and_author_labels_from_runtime_identity(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"] and "baseRefName,labels" in command:
+                return SimpleNamespace(stdout='{"baseRefName":"develop","labels":[]}', returncode=0)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout='{"labels":[]}', returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run):
+            sync_labels("owner/repo", 17, "approved", "deepseek")
+
+        edit_commands = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+        added = {command[index + 1] for command in edit_commands
+                 for index, value in enumerate(command[:-1])
+                 if value == "--add-label"}
+        self.assertTrue({"author:deepseek", "provider:deepseek", "base:develop"}.issubset(added))
+
     def test_each_review_state_has_a_distinct_color(self):
         colors = [color for _label, color in LABELS.values()]
         self.assertEqual(len(colors), len(set(colors)))
