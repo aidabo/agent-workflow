@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 from status import summarize_report
@@ -25,6 +26,18 @@ METADATA_LABEL_COLORS = {
     "provider:deepseek": "D4A72C",
 }
 REVIEW_STATES = {"review-pending", "changes-requested", "reviewed", "approved", "needs-you"}
+PROVIDERS = {"claude", "codex", "deepseek"}
+
+
+def resolve_author(labels: list[dict]) -> str:
+    authors = {item["name"].split(":", 1)[1] for item in labels
+               if isinstance(item, dict) and isinstance(item.get("name"), str)
+               and item["name"].startswith("author:")}
+    if len(authors) == 1 and authors <= PROVIDERS:
+        return next(iter(authors))
+    if authors:
+        print("[cross-review] warning: multiple or invalid author labels; pass --author to select the PR author", file=sys.stderr)
+    return "unknown"
 
 
 def report_verdict(path: Path) -> tuple[str, bool]:
@@ -64,7 +77,8 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
     metadata_values = json.loads(metadata.stdout)
     existing = {item.get("name") for item in metadata_values.get("labels", []) if isinstance(item, dict)}
     base_branch = metadata_values.get("baseRefName") or "main"
-    provider = provider or next((name.split(":", 1)[1] for name in existing if name.startswith("author:")), "")
+    if not provider:
+        provider = resolve_author([{"name": name} for name in existing])
     metadata_labels = [f"base:{base_branch}"]
     if provider in {"claude", "codex", "deepseek"}:
         metadata_labels.append(f"author:{provider}")
