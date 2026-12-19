@@ -121,7 +121,7 @@ plan操作待ちは`現在: <label> | plan=<id>`形式で、担当と次操作�
 
 大型端末のFLOW工程図と要件/plan/task表は同じ現在planを表示する。plan-work taskが動いている間は、そのtaskが属するdraft planを優先する。task一覧には選択中planのtaskだけを表示し、別planのtaskは混ぜない。
 
-レビュー指摘のfollow-up taskはreviewed HEADを`base_head`として作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。レビュー完了したtaskは元PRのmerge待ちとして記録しつつagentを解放するため、別taskの割当を妨げない。merge待ちPR数が上限に達した場合は通常のtask割当を保留するが、既存PRのblocking指摘を解消するreview follow-upは割り当てる。依存taskは依存元PRのmerge完了まで待機する。`merge_waiting: true`でmerge未確認ならmerge待ち、`merged_at`があればmerge済み、`pr_outcome: closed_unmerged`なら未mergeでclose済みである。close済みPRを依存に持つtaskは人の判断待ちになり、自動再開しない。代替実装を用意して依存関係を見直してから再開する。上限到達時はmergeするか、継続不要なPRをcloseすると枠が空く。`auto_continue_after_merge`はmerge後の自動dispatch互換設定であり、このレビュー後の継続とは別の設定である。
+レビュー指摘のfollow-up taskはreviewed HEADを`base_head`として作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。レビュー完了したtaskは元PRのmerge待ちとして記録しつつagentを解放するため、別taskの割当を妨げない。merge待ちPR数が上限に達した場合は通常のtask割当を保留するが、既存PRのblocking指摘を解消するreview follow-upは割り当てる。依存taskは依存元PRのmerge完了まで待機する。`merge_waiting: true`でmerge未確認ならmerge待ち、`merged_at`があればmerge済み、`pr_outcome: closed_unmerged`なら未mergeでclose済みである。close済みPRを依存に持つtaskは人の判断待ちになり、自動再開しない。代替実装が必要なら、`bin/agent-status revision-create --workspace . --source-task-id <closed-task> --task-id <replacement-task> --summary <summary> --goal <goal> --failure-reason <reason>`で置換taskを作り、通常のreview・割当を通す。依存元PRのあるtaskは、そのPRのmergeが確認されるまで依存完了にならない。上限到達時はmergeするか、継続不要なPRをcloseすると枠が空く。`auto_continue_after_merge`はmerge後の自動dispatch互換設定であり、このレビュー後の継続とは別の設定である。
 
 ## task_statusの遷移
 

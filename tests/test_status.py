@@ -1733,6 +1733,30 @@ class StatusTests(unittest.TestCase):
                 "--summary", "Fix2", "--goal", "Fixed2", "--failure-reason", "again",
             ]), 2)
 
+    def test_revision_create_can_replace_task_whose_pr_closed_without_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "p", "--title", "P", "--requirement", "R"]), 0)
+            self.assertEqual(main(["task-create", "--workspace", tmp, "--task-id", "closed", "--plan-id", "p", "--summary", "S", "--goal", "G"]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "p"]), 0)
+            source_path = Path(tmp) / ".agent-workflow/state/tasks/closed.json"
+            source = json.loads(source_path.read_text())
+            source.update({
+                "phase": "done", "state": "done", "task_status": "done",
+                "pr": 42, "pr_outcome": "closed_unmerged", "merge_waiting": False,
+            })
+            atomic_write(source_path, source)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "revision-create", "--workspace", tmp, "--source-task-id", "closed",
+                    "--task-id", "replacement", "--summary", "Replacement", "--goal", "Implement replacement",
+                    "--failure-reason", "source PR closed without merge",
+                ]), 0)
+            replacement = json.loads((source_path.parent / "replacement.json").read_text())
+            updated_source = json.loads(source_path.read_text())
+            self.assertEqual(updated_source["superseded_by"], "replacement")
+            self.assertEqual(replacement["previous_task_id"], "closed")
+
     def test_revision_review_rejects_conflicting_or_unresolved_approval(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "p", "--title", "P", "--requirement", "R"]), 0)

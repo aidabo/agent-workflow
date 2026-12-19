@@ -31,6 +31,8 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
         task = {"task_status": "done", "state": "done", "merge_waiting": True}
         records = {"source": task}
         self.assertFalse(dependency_is_done("source", records, set()))
+        task.update({"merge_waiting": False, "pr": 42})
+        self.assertFalse(dependency_is_done("source", records, set()))
         task["merge_waiting"] = False
         task["merged_at"] = "2026-12-19T00:00:00Z"
         self.assertTrue(dependency_is_done("source", records, set()))
