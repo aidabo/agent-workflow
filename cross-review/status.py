@@ -555,6 +555,14 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
         review_status = "pending"
     elif all_approved({name: reviews[name] for name in expected}):
         review_status = "approved"
+    elif not any(
+        review.get("verdict") == "CHANGES_REQUESTED"
+        or review.get("tests_failed") or review.get("secrets")
+        for review in reviews.values()
+    ):
+        # A complete set of COMMENT/APPROVE reports without blocking findings
+        # is terminal review feedback, but not a unanimous approval.
+        review_status = "reviewed"
     elif pr_state == "MERGED":
         review_status = "needs_human"
     else:
