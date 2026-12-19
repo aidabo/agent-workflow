@@ -336,6 +336,7 @@ def assignment_prompt(event: dict, workspace: str | None = None, state_root_dir:
     cross_review_protocol = HERE.parent / "cross-review" / "PROTOCOL.md"
     lines.extend([
         f"PR/reviewを扱う前にこのルールを読み、従ってください: {cross_review_protocol}",
+        "cross-review通知は副作業です。現在のtask_id/branch/phase/state/checkpoint/next_action/担当paneを維持し、reviewは専用backend subprocess/subagentとreview worktreeで行ってください。メインpaneをreviewerに切り替えたり、他paneへreview指示を送ったりしないでください。",
         '`CROSS_REVIEW_ROLE=reviewer` の場合は inbox を見ず、PROTOCOL.md の reviewer 規則に従って依頼されたレビューだけを返してください。',
         '通常taskでは作業開始時と区切りに `ls "$CROSS_REVIEW_HOME/inbox/$CROSS_REVIEW_AGENT"` で通知を確認してください。',
         "agent-context.json は workspace の read-only context 設定です。product data や task の正本ではありません。",

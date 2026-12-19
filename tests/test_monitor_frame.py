@@ -482,7 +482,13 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("Screenshot_5.png", prompt)
         self.assertIn(str(ROOT / "cross-review/PROTOCOL.md"), prompt)
         self.assertIn('ls "$CROSS_REVIEW_HOME/inbox/$CROSS_REVIEW_AGENT"', prompt)
+        self.assertIn("cross-review通知は副作業です", prompt)
+        self.assertIn("専用backend subprocess/subagent", prompt)
+        self.assertIn("担当paneを維持", prompt)
         self.assertIn("絶対パス", prompt)
+        agent_rules = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Cross-review runs beside the primary task", agent_rules)
+        self.assertIn("Never turn the primary pane into a reviewer", agent_rules)
 
     def test_plan_work_prompt_keeps_implementation_branch_out_of_scope(self):
         prompt = STATUS.assignment_prompt({"task_id": "plan-work-review-p", "plan_id": "p", "plan_work": True})
