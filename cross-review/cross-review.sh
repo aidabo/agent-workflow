@@ -386,6 +386,7 @@ cat > "$prompt_file" <<EOF
 
 - リポジトリ: $gh_repo  PR #$pr「$title」（$head_ref → $base_ref、head $short）
 - カレントディレクトリは PR head を展開したレビュー専用 worktree です。**ファイルを変更しないでください**（読み取りのみ）。
+- このreviewerは専用backend subprocessとして起動されています。進行中の作者task、task状態、担当paneを変更せず、tmux paneへ入力・通知を送らないでください。
 - 差分: \`.cross-review/diff.patch\`（merge-base..head）。変更ファイル ${#changed[@]} 件。必要に応じて周辺コードも読んでください。
 - リポジトリの規約は CLAUDE.md / AGENTS.md / docs/architecture/decisions.md を優先してください（あれば）。
 - テスト結果（スクリプトが実行済み。ログ: \`.cross-review/tests.log\`）:
@@ -464,7 +465,7 @@ run_reviewer() {
       fi
       # 起動スクリプト（ユーザー自身のファイル）の export/unset 行だけを eval する。
       # 鍵を別ファイルに複製しないため。外部入力は通らない。
-      (cd "$review_wt" && unset ANTHROPIC_API_KEY CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID && set -a && eval "$(grep -E '^(export|unset) ' "$DEEPSEEK_LAUNCHER")" && set +a && export ANTHROPIC_MODEL="$DEEPSEEK_MODEL" CLAUDE_CODE_EFFORT_LEVEL="$DEEPSEEK_REVIEW_EFFORT" && \
+      (cd "$review_wt" && unset ANTHROPIC_API_KEY CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID && set -a && eval "$(grep -E '^(export|unset) ' "$DEEPSEEK_LAUNCHER")" && set +a && apply_deepseek_model_override && export CLAUDE_CODE_EFFORT_LEVEL="$DEEPSEEK_REVIEW_EFFORT" && \
         nice -n "$REVIEW_NICE" timeout "$REVIEW_TIMEOUT" claude -p "$prompt" \
         --restricted --strict-mcp-config --permission-mode dontAsk --tools "Read,Grep,Glob,Bash" \
         --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*)" \

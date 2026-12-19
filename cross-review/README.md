@@ -140,7 +140,7 @@ JWT、`password=` / `api_key=` などへの実値の代入、認証情報入り�
 - 作者への通知は、その pane が手すき（作業中の表示が無く、入力欄が空）のときだけ 1 行送る。
 - テストとレビュアーは `nice`（`REVIEW_NICE`、既定 10）で動かし、pane で動いているエージェントの CPU を先にする。
 - deepseek でレビューするときは思考量を `DEEPSEEK_REVIEW_EFFORT`（既定 high）にする。pane の deepseek（max）は変えない。
-- DeepSeek API model は `DEEPSEEK_MODEL`（既定 `deepseek-flash`）で指定する。各マシンで環境変数または `config.local.sh` から上書きできる。API key は login shell の環境変数として渡し、crontabやrepositoryへ値を書かない。
+- DeepSeek review model は `DEEPSEEK_MODEL` で任意に指定できる。未指定なら起動スクリプトが選んだ `ANTHROPIC_MODEL` を維持する。`config.local.sh` の値は環境変数より優先され、cross-reviewだけに適用される。環境変数は `bin/agent-orchestrator-deepseek` も読むためpane側のモデルにも影響する。reviewだけ変更する例は `config.local.sh` に `DEEPSEEK_MODEL=deepseek-chat`、paneも含める例はlogin shell環境に `export DEEPSEEK_MODEL=deepseek-chat` を設定する。API key は login shell の環境変数として渡し、crontabやrepositoryへ値を書かない。
 - テストで動かすときは `NOTIFY=0` にする（本物の pane に通知を送らないように）。
 
 ## 信頼できる PR だけ

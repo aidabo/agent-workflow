@@ -37,8 +37,10 @@ test_cmds_for() {
 # deepseek の起動スクリプトが PATH に無いときだけ、絶対パスで指定する（通常は不要）
 # DEEPSEEK_LAUNCHER="$HOME/claw/deepseek"
 
-# DeepSeek API model alias (also configurable as an environment variable).
-# DEEPSEEK_MODEL=deepseek-flash
+# レビューだけDeepSeek modelを変える場合はここ（paneのDeepSeekには影響しない）。
+# paneも含めて環境全体の既定を変える場合は環境変数 DEEPSEEK_MODEL を設定する。
+# config.local.sh の値は環境変数より優先される。
+# DEEPSEEK_MODEL=deepseek-chat
 
 # GitHub PRへ色付きworkflow review状態labelを同期しない場合だけ0にする。
 # workflow:review-pending / changes-requested / reviewed / approved / needs-you
