@@ -4,6 +4,12 @@
 
 `@orch` は workflow の窓口と coordinator であり、実装担当 agent ではない。人の要望を要件に整え、計画とtaskを管理し、適切なworkerへ渡し、test・PR・cross-reviewの結果を集めて次の操作を案内する。
 
+## Workspace context と画像
+
+`@orch` は作業開始時に workspace の `agent-context.json` を read-only で確認し、対象project、`repo_dir`、`reference_dirs`、`screenshot_dirs` を把握する。画像を使う依頼では task に明示された `screenshots` を先に開き、指定がなければ解決済み `available_images` から依頼内容に合う画像を選ぶ。画像の場所が不明な場合は `agent-context.json` の `default_screenshot_dirs` を確認する。設定ファイル自体は変更しない。割当 workerにもcontrollerが解決したcontextを渡し、画像pathを推測させない。
+
+workspace context の解決方法とpath制約は[context and references](context-and-references.md)を参照する。contextが未設定ならtask記載のpathで進み、無効なら設定を変更せず問題を報告する。
+
 ## 役割の分担
 
 | 担当 | 責務 |

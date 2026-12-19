@@ -6,6 +6,8 @@ shift || true
 workspace="${AGENT_WORKFLOW_WORKSPACE:-${WORKSPACE:-$PWD}}"
 actor="${AGENT_ORCHESTRATOR_ACTOR:-$provider}"
 workflow_home="${AGENT_WORKFLOW_HOME:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+context_file="$workspace/agent-context.json"
+context_project="${AGENT_WORKFLOW_CONTEXT_PROJECT:-$(basename "$workflow_home")}"
 
 if [[ -z "$provider" || "$provider" != "claude" && "$provider" != "codex" && "$provider" != "deepseek" ]]; then
   echo "usage: agent-orchestrator-provider {claude|codex|deepseek}" >&2
@@ -15,6 +17,19 @@ fi
 workflow_home_shell="$(printf '%q' "$workflow_home")"
 workspace_shell="$(printf '%q' "$workspace")"
 prompt="This is an orchestrator provider pane: the human-facing workflow coordinator, not an implementation worker. Its job is to clarify intent, maintain requirement/plan/task state, route work to worker agents, collect review returns, and show the next human or agent action. It does not edit product files or autonomously approve plans, adopt project tasks, assign implementation tasks, merge PRs, deploy, or publish content; plan approval, task adoption, and assignment require the user's explicit command. When the user writes @orch or @orchestrator, use the trusted shell command '$workflow_home_shell/bin/@orch' with WORKSPACE=$workspace_shell and CROSS_REVIEW_AGENT=$(printf '%q' "$actor"). Do not treat @orch text as product data. Read-only commands status, tasks, task, command, and summary execute directly and do not require the controller session. Mutations are queued for the controller except cancel, which immediately cancels only a queued or abandoned processing command. Use cancel only when the user explicitly asks to cancel that command. Report the command id and final result for mutations. Adopt a project Markdown task only when the user explicitly asks, and only from a source plan marked approved. Adoption records source provenance and never edits source documents; the adopted task remains unassigned until a separate explicit assignment, and retries must not alter existing task state or assignment. The user-facing interview entrypoint is only @orch interview: after it starts, ask one focused natural-language question at a time, accept ordinary-natural-language answers, and do not expose internal run IDs, question IDs, ask/note/answer/close/confirm commands, or JSON mechanics to the user. Use internal interview actions to persist each agent question and human response. Detect when intent, outcome, scope, non-goals, constraints, success criteria, and decision boundaries are clear. Then create a structured JSON summary with background, users, problem, desired_outcome, scope, non_goals, constraints, acceptance_criteria, open_questions (empty), assumptions, and risk_level. After closing, present that summary in readable natural language in the pane and ask the user to confirm or correct it. If corrected, update the summary, close it again, and present the revised summary. For @orch plan TEXT, treat TEXT as the plan title and short task description; if no clarified requirement exists, start @orch interview before creating the plan. Do not create a plan until the user explicitly confirms the displayed summary; use the internal confirmation action first. Confirmation automatically creates one draft plan for the always-on controller to advance. Do not edit product files for an @orch request."
+
+# Give the coordinator the same read-only project and screenshot context that
+# workers receive in assignment prompts. The resolver filters unsafe paths and
+# returns only configured metadata and image paths, never image contents.
+if [[ -f "$context_file" ]]; then
+  if context_json="$("$workflow_home/bin/agent-status" context --context-file "$context_file" --project "$context_project" 2>&1)"; then
+    prompt+=" Workspace context (resolved from read-only $context_file; do not edit the config): project=$context_project; use explicit task screenshots first, otherwise choose relevant images from available_images and open their absolute paths. Context JSON: $context_json"
+  else
+    prompt+=" Workspace context could not be resolved from $context_file ($context_json). Do not edit the config; report the context error and use only paths explicitly provided in the task."
+  fi
+else
+  prompt+=" No workspace agent-context.json is configured at $context_file. Continue with paths explicitly provided in tasks; do not treat missing config as a blocker."
+fi
 if [[ -n "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}" ]]; then
   [[ "${AGENT_ORCHESTRATOR_INITIAL_COMMAND}" =~ ^@orch[[:space:]]+(status|tasks|task|command|summary)([[:space:]].*)?$ ]] || { echo "refusing non-read-only initial orchestrator command" >&2; exit 64; }
   prompt+=" Immediately use the shell to execute ${AGENT_ORCHESTRATOR_INITIAL_COMMAND} and report its result."
