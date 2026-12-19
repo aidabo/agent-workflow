@@ -30,6 +30,7 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
 
         self.assertEqual(result["plans"][0]["plan_id"], "relay-plan-1")
         self.assertEqual(result["plans"][0]["status"], "approved")
+        self.assertEqual(result["plans"][0]["title"], "Plan")
         self.assertEqual(len(result["tasks"]), 1)
         task = result["tasks"][0]
         self.assertEqual(task["task_id"], "sns-relay-phase0")

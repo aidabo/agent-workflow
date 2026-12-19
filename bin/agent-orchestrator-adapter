@@ -39,6 +39,8 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
         return "review-ack", {"event_id": safe_id(tokens[1], "event_id")}
     if verb == "task" and len(tokens) == 1:
         return verb, {"task_id": safe_id(tokens[0], "task_id")}
+    if verb == "adopt" and len(tokens) == 4 and tokens[0] == "--project" and tokens[2] == "--task-id":
+        return verb, {"project": safe_id(tokens[1], "project"), "task_id": safe_id(tokens[3], "task_id")}
     if verb == "assign" and len(tokens) == 2:
         return verb, {"task_id": safe_id(tokens[0], "task_id"), "agent": safe_id(tokens[1], "agent")}
     if verb == "answer" and len(tokens) >= 3:
@@ -129,7 +131,7 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
                 raise ValueError(f"interview requires a provider or a recognized current pane provider: {', '.join(PROVIDERS)}")
             providers.append(default_provider)
         return verb, {"providers": providers, "questions": questions, "interactive": not bool(questions)}
-    raise ValueError("supported @orch commands: status, tasks, task ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, plan, plan approve PLAN_ID, review ack EVENT_ID, task-draft, summary, explain-video; see @orch help")
+    raise ValueError("supported @orch commands: status, tasks, task ID, adopt --project PROJECT --task-id TASK_ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, plan, plan approve PLAN_ID, review ack EVENT_ID, task-draft, summary, explain-video; see @orch help")
 
 
 def main() -> int:

@@ -30,6 +30,7 @@ interview（引数なしでinteractive開始。省略時は現在のpaneのprovi
 
 controller経由の変更（実行中sessionへqueue）:
   @orch assign TASK_ID AGENT
+  @orch adopt --project PROJECT --task-id TASK_ID  approved sourceを明示採用（再実行は冪等）
   @orch plan [--requirement-id ID] [--plan-id ID] [--title TEXT]
   @orch plan approve PLAN_ID  人が確認したplanを承認
   @orch explain-video [--plan-id ID] [--lang LANG] [--voice VOICE] [--bgm PATH]
@@ -39,7 +40,7 @@ orchestrator session:
   @orch down|stop     停止
   @orch help          この一覧
 
-注意: interview、answer、assign、plan、explain-videoはworkflow stateを変更します。
+注意: interview、answer、assign、adopt、plan、explain-videoはworkflow stateを変更します。
 interviewの会話操作（質問・回答・履歴保存）はagentが内部処理します。利用者は自然文で回答してください。
 controller停止中に変更commandを実行するとqueueに残り、起動後に処理されます。出力されたcommand_idを記録してください。
 EOF

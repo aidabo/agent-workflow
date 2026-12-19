@@ -271,9 +271,84 @@ agents:
 
     def test_adapter_normalizes_common_provider_commands(self):
         self.assertEqual(ADAPTER.normalize("@orch status"), ("status", {}))
+        self.assertEqual(ADAPTER.normalize("@orch adopt --project social --task-id task-1"), ("adopt", {"project": "social", "task_id": "task-1"}))
         self.assertEqual(ADAPTER.normalize('@orchestrator answer run-1 q-1 "家族"'), ("answer", {"run_id": "run-1", "question_id": "q-1", "value": "家族"}))
         self.assertEqual(ADAPTER.normalize("@orch assign task-1 codex"), ("assign", {"task_id": "task-1", "agent": "codex"}))
         self.assertEqual(ADAPTER.normalize('@orch interview claude --question "利用者は誰ですか"'), ("interview", {"providers": ["claude"], "questions": ["利用者は誰ですか"], "interactive": False}))
+
+    def test_adopt_project_task_is_explicit_provenanced_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            repo = workspace / "social"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            (workspace / "agent-context.json").write_text(json.dumps({
+                "workspace_root": str(workspace),
+                "projects": {"social": {"repo": "owner/social", "repo_dir": str(repo)}},
+            }))
+            (docs / "plan.md").write_text("# Social Relay approved plan\n- plan: relay-plan (approved)\n")
+            (docs / "phase0.md").write_text("- Plan: relay-plan\n- Task: relay-phase0\n- Status: ready\n")
+            params = {"project": "social", "task_id": "relay-phase0"}
+            enqueue(workspace, root, "codex", "adopt", params, "adopt-first")
+            first = process_once(root, expected_workspace=workspace)[0]
+            self.assertEqual(first["state"], "succeeded")
+            created = first["result"]["task"]
+            self.assertEqual(created["adopted_from"]["plan_id"], "relay-plan")
+            self.assertEqual(created["adopted_from"]["project"], "social")
+            self.assertEqual(created["repo"], "owner/social")
+            self.assertIsNone(created["agent"])
+            self.assertEqual(created["task_status"], "ready")
+            self.assertFalse(created["pipeline_managed"])
+
+            created["agent"] = "claude"
+            created["state"] = "busy"
+            (root / "tasks/relay-phase0.json").write_text(json.dumps(created))
+            enqueue(workspace, root, "codex", "adopt", params, "adopt-retry")
+            retry = process_once(root, expected_workspace=workspace)[0]
+
+            self.assertEqual(retry["state"], "succeeded")
+            self.assertTrue(retry["result"]["reused"])
+            stored = json.loads((root / "tasks/relay-phase0.json").read_text())
+            self.assertEqual(stored["agent"], "claude")
+            self.assertEqual(stored["state"], "busy")
+            plan = json.loads((root / "plans/relay-plan.json").read_text())
+            self.assertEqual(plan["task_ids"], ["relay-phase0"])
+            self.assertEqual(plan["title"], "Social Relay approved plan")
+            listed = execute(root, {"workspace": str(workspace), "verb": "tasks", "params": {}})
+            self.assertEqual([task["task_id"] for task in listed["tasks"]], ["relay-phase0"])
+            self.assertEqual(listed["project_tasks"], [])
+            status = execute(root, {"workspace": str(workspace), "verb": "status", "params": {}})
+            source_task = status["project_artifacts"]["tasks"][0]
+            self.assertTrue(source_task["adopted"])
+            self.assertEqual(source_task["workflow_state"], "busy")
+
+    def test_adopt_rejects_unapproved_source_and_existing_task_without_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            repo = workspace / "social"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            (workspace / "agent-context.json").write_text(json.dumps({
+                "workspace_root": str(workspace),
+                "projects": {"social": {"repo_dir": str(repo)}},
+            }))
+            (docs / "plan.md").write_text("- plan: relay-plan (draft)\n")
+            (docs / "phase0.md").write_text("- Plan: relay-plan\n- Task: relay-phase0\n")
+            enqueue(workspace, root, "codex", "adopt", {"project": "social", "task_id": "relay-phase0"}, "adopt-draft")
+            rejected = process_once(root, expected_workspace=workspace)[0]
+            self.assertEqual(rejected["state"], "failed")
+            self.assertIn("approved", rejected["error"])
+            self.assertFalse((root / "tasks/relay-phase0.json").exists())
+
+            (docs / "plan.md").write_text("- plan: relay-plan (approved)\n")
+            (root / "tasks").mkdir(parents=True, exist_ok=True)
+            (root / "tasks/relay-phase0.json").write_text(json.dumps({"task_id": "relay-phase0", "state": "done"}))
+            enqueue(workspace, root, "codex", "adopt", {"project": "social", "task_id": "relay-phase0"}, "adopt-collision")
+            collision = process_once(root, expected_workspace=workspace)[0]
+            self.assertEqual(collision["state"], "failed")
+            self.assertIn("different or no project provenance", collision["error"])
 
     def test_adapter_read_only_commands_return_without_controller_queue(self):
         with tempfile.TemporaryDirectory() as tmp:

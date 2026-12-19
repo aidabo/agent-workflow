@@ -16,7 +16,7 @@ from typing import Any
 from .status import assignment_lock, append_pipeline_event, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
-COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "summary", "explain-video", "review-ack"}
+COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "adopt", "summary", "explain-video", "review-ack"}
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -183,6 +183,112 @@ def _materialize_workflow_artifacts(command: dict[str, Any], root: Path, plan_id
     }
 
 
+def adopt_project_task(root: Path, workspace: Path, project: str, task_id: str, actor: str) -> dict[str, Any]:
+    """Explicitly mirror one approved Markdown task into workflow state once."""
+    from .project_artifacts import discover_project_artifacts
+
+    project = safe_id(project, "project")
+    task_id = safe_id(task_id, "task_id")
+    artifacts = discover_project_artifacts(workspace)
+    matches = [task for task in artifacts["tasks"] if task.get("project") == project and task.get("task_id") == task_id]
+    if len(matches) != 1:
+        raise ValueError(f"project task does not exist or is ambiguous: {project}/{task_id}")
+    source_task = matches[0]
+    plan_id = safe_id(str(source_task.get("plan_id") or ""), "plan_id")
+    plans = [plan for plan in artifacts["plans"] if plan.get("project") == project and plan.get("plan_id") == plan_id]
+    if len(plans) != 1 or str(plans[0].get("status", "")).lower() != "approved":
+        raise ValueError(f"source plan must be explicitly marked approved: {project}/{plan_id}")
+    source_plan = plans[0]
+    provenance = {
+        "project": project,
+        "plan_id": plan_id,
+        "plan_source_path": source_plan["source_path"],
+        "plan_modified_at": source_plan["modified_at"],
+        "task_source_paths": source_task["source_paths"],
+        "task_modified_at": source_task["modified_at"],
+        "source_kind": "markdown",
+    }
+    plan_path = root / "plans" / f"{plan_id}.json"
+    task_path = root / "tasks" / f"{task_id}.json"
+    with assignment_lock(root):
+        existing_task = read_json(task_path)
+        if existing_task:
+            if existing_task.get("adopted_from") != provenance:
+                raise ValueError(f"task ID already exists with different or no project provenance: {task_id}")
+            return {"task": existing_task, "plan_id": plan_id, "adopted": True, "reused": True}
+
+        plan = read_json(plan_path)
+        expected_source = {"project": project, "source_path": source_plan["source_path"], "source_kind": "markdown"}
+        if plan:
+            if plan.get("external_source") != expected_source or plan.get("status") != "approved":
+                raise ValueError(f"plan ID already exists with different or no project provenance: {plan_id}")
+        else:
+            plan = {
+                "plan_id": plan_id,
+                "title": source_plan.get("title") or plan_id,
+                "requirement": source_plan.get("title") or f"Approved project plan {plan_id}",
+                "status": "approved",
+                "risk_level": "unknown",
+                "task_ids": [],
+                "external_source": expected_source,
+                "source_modified_at": source_plan["modified_at"],
+                "adopted_by": actor,
+                "created_at": now(),
+                "updated_at": now(),
+            }
+        task = {
+            "task_id": task_id,
+            "plan_id": plan_id,
+            "summary": task_id,
+            "goal": f"Complete the approved project task documented by {provenance['task_source_paths']}",
+            "next_action": "Read the linked source documents and confirm the task scope and acceptance criteria.",
+            "acceptance_criteria": [],
+            "phase": "docs",
+            "state": "idle",
+            "task_status": "ready",
+            "pipeline_managed": False,
+            "agent": None,
+            "repo": source_task.get("repo"),
+            "source_kind": "markdown",
+            "source_path": source_task.get("source_path"),
+            "source_paths": provenance["task_source_paths"],
+            "source_modified_at": source_task["modified_at"],
+            "adopted_from": provenance,
+            "adopted_by": actor,
+            "adopted_at": now(),
+            "created_at": now(),
+            "updated_at": now(),
+        }
+        task_ids = plan.get("task_ids")
+        if not isinstance(task_ids, list):
+            raise ValueError(f"source plan mirror has invalid task_ids: {plan_id}")
+        if task_id not in task_ids:
+            plan["task_ids"] = [*task_ids, task_id]
+            plan["updated_at"] = now()
+        reject_secret_values(plan, "adopted plan")
+        reject_secret_values(task, "adopted task")
+        atomic_write(plan_path, plan)
+        atomic_write(task_path, task)
+    append_pipeline_event(root, {
+        "actor": actor, "stage": "task", "action": "project_task_adopted", "status": "ready",
+        "project": project, "plan_id": plan_id, "task_id": task_id, "source": "markdown",
+    })
+    return {"task": task, "plan_id": plan_id, "adopted": True, "reused": False}
+
+
+def annotate_project_adoptions(artifacts: dict[str, Any], task_records: list[dict[str, Any]]) -> None:
+    adopted = {}
+    for task in task_records:
+        source = task.get("adopted_from") if isinstance(task, dict) else None
+        if isinstance(source, dict):
+            adopted[(source.get("project"), task.get("task_id"))] = task
+    for task in artifacts.get("tasks", []):
+        workflow_task = adopted.get((task.get("project"), task.get("task_id")))
+        if workflow_task:
+            task["adopted"] = True
+            task["workflow_state"] = workflow_task.get("state") or "unknown"
+
+
 def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
     verb = command.get("verb")
     params = command.get("params") if isinstance(command.get("params"), dict) else {}
@@ -208,6 +314,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         returns = returns[:20]
         workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
         project_artifacts = discover_project_artifacts(workspace)
+        annotate_project_adoptions(project_artifacts, records)
         return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts,
                 "workflow_warning": workflow_warning_line(plans), "review_returns": returns,
                 "project_artifacts": project_artifacts}
@@ -228,10 +335,17 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         state = params.get("state")
         workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
         project_artifacts = discover_project_artifacts(workspace)
+        workflow_tasks = [task for task in records if isinstance(task.get("adopted_from"), dict)]
+        annotate_project_adoptions(project_artifacts, workflow_tasks)
+        unadopted_project_tasks = [task for task in project_artifacts["tasks"] if not task.get("adopted")]
         return {"tasks": [task for task in records if not state or task.get("state") == state],
-                "project_tasks": project_artifacts["tasks"],
+                "project_tasks": unadopted_project_tasks,
                 "project_artifacts_warnings": project_artifacts["warnings"],
                 "project_tasks_filter": "not_applied" if state else None}
+    if verb == "adopt":
+        workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
+        return adopt_project_task(root, workspace, str(params.get("project") or ""),
+                                  str(params.get("task_id") or ""), str(command.get("actor") or "unknown"))
     if verb == "task":
         records = _task_records(root)
         task_id = safe_id(str(params.get("task_id") or ""), "task_id")
