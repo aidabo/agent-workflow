@@ -455,14 +455,14 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
 
 
 def workflow_artifact_tasks(plan_id: str, records: list[dict]) -> list[dict]:
-    """Return the selected plan's tasks plus legacy tasks without a plan ID."""
+    """Return active selected-plan and legacy tasks for the default artifact view."""
     current_tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
     legacy_tasks = [item for item in records if not item.get("plan_id") and item.get("plan_work") is not True]
     active_tasks = [item for item in current_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
     active_legacy = [item for item in legacy_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
-    (active_tasks or current_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    (active_legacy or legacy_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    return (active_tasks or current_tasks) + (active_legacy or legacy_tasks)
+    active_tasks.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    active_legacy.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    return active_tasks + active_legacy
 
 
 def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4, task_offset: int = 0) -> list[str]:

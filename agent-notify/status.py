@@ -680,7 +680,7 @@ def review_lines_free() -> int:
 def recent_done_review_count(lines: list[str]) -> int:
     """Read the count from cross-review's Done heading without changing its output contract."""
     for line in lines:
-        match = re.search(r"\bDone\b.*·\s*(\d+)\)", ANSI.sub("", line))
+        match = re.fullmatch(r"\s*Done\s+\(last\s+\d+\s+days\s+·\s*(\d+)\)\s*", ANSI.sub("", line))
         if match:
             return int(match.group(1))
     return 0
@@ -919,7 +919,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *(task_summary_lines if show_workflow_flow else (
             [f"{BOLD}{CYAN}TASK | task / agent / state / 次{RESET}",
              *task_summary_lines, *implementation_details, *tasks]
-            if terminal_rows >= 20 and task_capacity > 0 and task_rows >= 2
+            if terminal_rows >= 20 and (task_capacity > 0 or any(line.startswith("  割当・進行中taskなし") for line in tasks)) and task_rows >= 2
             else [*task_summary_lines, *implementation_details]
         )),
     ]

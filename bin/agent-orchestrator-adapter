@@ -141,6 +141,7 @@ def main() -> int:
     parser.add_argument("text", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
+    exit_code = 0
     try:
         verb, params = normalize(args.text, args.actor)
         root = state_root(workspace, args.state_root)
@@ -152,8 +153,11 @@ def main() -> int:
             result = enqueue(workspace, root, args.actor, verb, params, args.idempotency_key)
     except ValueError as exc:
         parser.error(str(exc))
+    except OSError as exc:
+        result = {"state": "failed", "error": str(exc)}
+        exit_code = 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

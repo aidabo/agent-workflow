@@ -35,7 +35,7 @@ monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`c
 
 monitorのadvance周期ごとに、plan docs PRと更新の新しい実装review taskを確認する。実装review PRの同期は1周期あたり最大6件とし、GitHub APIが遅い場合は自動処理threadだけが待機してmonitor描画を止めない。
 
-大型端末のFLOW欄は、未完了のplan-work task（実行中または割当待ち）が属するdraft planを優先し、現在行・工程図・artifact表で同じplanを表示する。artifact表にはそのplanのtaskとplan IDを持たないlegacy/error taskを表示する。別planのtaskは混ぜない。
+大型端末のFLOW欄は、未完了のplan-work task（実行中または割当待ち）が属するdraft planを優先し、現在行・工程図・artifact表で同じplanを表示する。artifact表にはそのplanの未完了taskとplan IDを持たない未完了legacy/error taskを表示し、完了taskは既定表示から省く。完了taskは`a`の全task表示で確認する。別planのtaskは混ぜない。
 
 `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=codex,claude,deepseek`を設定した場合は、空きworkerへ依存関係を
 満たした次taskも割り当てる。`agent`起動時はagents.yamlのCLI一覧をこの値へ自動設定する。手動で
@@ -163,7 +163,7 @@ pipelineイベント欄は`<state-root>/pipeline/events.jsonl`の直近2件か�
 artifact表の「未割当」は`pipeline_managed=true`かつagent未割当のtaskを指す。ERRORレコードと
 plan IDを持たないpipeline管理外のlegacy taskは、広いpaneのartifact表または狭いpaneのTASK fallback行に表示する。別planのtaskは現在のFLOW表から除外し、`a`の全task表示で確認する。未割当理由と次の操作は狭いpaneのTASK行またはplan guidanceで表示する。
 
-未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。内容と待機理由は端末幅に合わせて短縮する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中・完了taskはartifact表に表示し、同じpipeline taskを重複表示しない。
+未割当理由はassign-readyの判定順に合わせ、状態不一致、`plan=<status|missing>`、`revision-review=<status|unresolved>`、`依存待ち=<task-id>`、`execution-context=ambiguous`、`空きagent待ち`を表示する。内容と待機理由は端末幅に合わせて短縮する。判定は同じlocal state snapshotに基づく。未割当・割当済み・実行中taskをartifact表に表示し、同じpipeline taskを重複表示しない。
 
 | 表示 | 対応 |
 |---|---|

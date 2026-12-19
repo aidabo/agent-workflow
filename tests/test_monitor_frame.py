@@ -811,6 +811,51 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertIn("MERGED PR #7", "\n".join(lines))
             self.assertNotIn("done-0", "\n".join(lines))
 
+    def test_frame_keeps_empty_active_task_guidance_when_only_completed_tasks_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "tasks/done.json").write_text(json.dumps({
+                "task_id": "done-task", "summary": "Completed only task", "agent": "codex",
+                "state": "done", "task_status": "done",
+            }))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": str(root)}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+                 patch.object(STATUS, "PLAN_WORK_NOTICE", ""):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews()))
+        self.assertIn("TASK | task / agent / state / 次", rendered)
+        self.assertIn("割当・進行中taskなし（aで全task表示）", rendered)
+        self.assertNotIn("Completed only task", rendered)
+
+    def test_wide_workflow_artifacts_hide_done_tasks_in_default_view(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "status": "approved", "task_ids": ["done-task"],
+            }))
+            (root / "tasks/done.json").write_text(json.dumps({
+                "task_id": "done-task", "plan_id": "plan", "summary": "Completed workflow task",
+                "state": "done", "task_status": "done",
+            }))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": str(root)}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+                 patch.object(STATUS, "PLAN_WORK_NOTICE", ""):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews()))
+        self.assertIn("FLOW interview(要件)", rendered)
+        self.assertIn("対象要件", rendered)
+        self.assertNotIn("Completed workflow task", rendered)
+
+    def test_done_review_count_requires_the_cross_review_heading_line(self):
+        self.assertEqual(STATUS.recent_done_review_count(["PR #2 Done (last 3 days · 99)", "Done (last 3 days · 2)"]), 2)
+        self.assertEqual(STATUS.recent_done_review_count(["Done (last 3 days · 0)"]), 0)
+
     def test_medium_pane_keeps_plan_command_and_returns_unused_review_space(self):
         review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(10))])
         with tempfile.TemporaryDirectory() as tmp:

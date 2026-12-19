@@ -157,6 +157,17 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("legacy", "\n".join(lines))
         self.assertEqual(display_width(lines[0].split("│")[0]), display_width(lines[1].split("│")[0]))
 
+    def test_workflow_artifact_rows_hide_completed_tasks(self):
+        from agent_workflow.monitor_data import workflow_artifact_lines
+        lines = workflow_artifact_lines(
+            [{"requirement_id": "req", "desired_outcome": "Current requirement"}],
+            [{"plan_id": "current", "requirement_id": "req", "title": "Current plan", "status": "approved"}],
+            [{"plan_id": "current", "task_id": "done-task", "summary": "Completed work",
+              "state": "done", "task_status": "done"}],
+        )
+        self.assertNotIn("Completed work", "\n".join(lines))
+        self.assertNotIn("done-task", "\n".join(lines))
+
     def test_workflow_artifact_lines_repeat_requirement_and_plan_for_each_task(self):
         lines = workflow_artifact_lines(
             [{"requirement_id": "req", "desired_outcome": "SNS relay"}],
