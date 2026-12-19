@@ -54,8 +54,11 @@ try:
     def common_git_dir(path):
         if not path.is_dir():
             return None
-        result = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"],
-                                capture_output=True, text=True, timeout=2, check=False)
+        try:
+            result = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"],
+                                    capture_output=True, text=True, timeout=2, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
         if result.returncode or not result.stdout.strip():
             return None
         common = Path(result.stdout.strip())
@@ -89,9 +92,11 @@ PY
   if context_output="$("$workflow_home/bin/agent-status" context "${context_args[@]}" 2>&1)"; then
     context_json="$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.stdin.read()), ensure_ascii=False, separators=(",", ":")))' <<<"$context_output")"
     context_warnings="$(python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); print("; ".join(d.get("warnings", [])))' <<<"$context_output")"
-    refresh_command="$workflow_home_shell/bin/agent-status context --context-file $context_file"
+    context_file_shell="$(printf '%q' "$context_file")"
+    refresh_command="$workflow_home_shell/bin/agent-status context --context-file $context_file_shell"
     if [[ -n "$context_project" ]]; then
-      refresh_command+=" --project $context_project"
+      context_project_shell="$(printf '%q' "$context_project")"
+      refresh_command+=" --project $context_project_shell"
     fi
     prompt+=" Workspace context resolved from read-only $context_file; $context_description. Do not edit the config. Use explicit task screenshots first; otherwise choose relevant images from available_images and open their absolute paths. To refresh the image list during a long session, rerun '$refresh_command'. Context JSON: $context_json"
     if [[ -n "$context_warnings" ]]; then
