@@ -18,11 +18,14 @@ def _read_record(path: Path, label: str) -> dict[str, Any]:
 def _choose_plan(root: Path, plan_id: str | None) -> dict[str, Any]:
     if plan_id:
         safe_id(plan_id, "plan_id")
-        return _read_record(root / "plans" / f"{plan_id}.json", "plan")
+        plan = _read_record(root / "plans" / f"{plan_id}.json", "plan")
+        if plan.get("external_source"):
+            raise ValueError(f"external adopted plan has no workflow summary: {plan_id}")
+        return plan
     plans = []
     for path in sorted((root / "plans").glob("*.json")) if (root / "plans").is_dir() else []:
         plan = read_json(path)
-        if isinstance(plan, dict) and plan:
+        if isinstance(plan, dict) and plan and not plan.get("external_source"):
             plans.append(plan)
     if not plans:
         raise ValueError("workflow summary requires a plan")

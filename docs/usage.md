@@ -77,9 +77,11 @@ REPOS=(
 
 `status pipeline-events`は`<state-root>/pipeline/events.jsonl`から直近の状態遷移だけを返す。directory/fileは0700/0600で作成し、会話本文やprovider promptは記録しない。unsafe IDまたは秘密値を含むイベントは安全のため記録を省略する。例: `{"stage":"interview","action":"summary_confirmed","status":"succeeded","task_id":"task-001"}`。`--limit`は1〜500件を指定する。
 
-worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
+worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch adopt`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
 
 `@orch status` と `@orch tasks` はworkspaceの `agent-context.json` に登録された各repositoryの `docs/` も読み取り、Markdownからplan/task参照を `project_artifacts` / `project_tasks` として返します。各記録にはsource pathと最終更新時刻が付きます。同じrepository内の複数文書にあるtask IDは1件にまとめ、workflow state JSONへは取り込みません。未mergeのPR branchは登録repositoryのcheckoutへ反映されるまで表示されません。割当やstate更新は引き続きworkflow state上のtaskだけが対象です。`tasks --state`はworkflow JSONのtaskだけを絞り、読み取り専用の`project_tasks`は絞りません。登録パスの読み取り警告は`project_artifacts_warnings`で確認できます。
+
+承認済みsource planのtaskをworkflowへ反映する場合は、`@orch adopt --project PROJECT --task-id TASK_ID`を明示実行します。新規採用はsource planが`docs/plan.md`でapprovedと確認できる場合だけ行います。採用したworkflow taskにはsource path・更新時刻・実行者を記録し、同じproject・plan・taskの再実行は既存taskを変更せず、source metadataが変わった場合は`source_changed`と旧task/current sourceの両方を返します。source文書は変更しません。MarkdownのH1をsummaryに使い、acceptance criteriaは自動補完しないため、割当て前にsource文書で受入条件を確認します。採用taskは未割当のまま登録し、実装開始には別途`@orch assign TASK_ID AGENT`が必要です。採用後は`@orch tasks`にMarkdown側の同じtaskを重複して出さず、workflow taskのsource provenanceから確認できます。
 
 Markdownはファイル先頭40行以内に次のmetadataを置きます。planは`docs/plan.md`だけを対象にし、task宣言は同じrepository内でtask IDごとに重複排除します。
 

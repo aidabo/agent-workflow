@@ -14,6 +14,7 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 PLAN_RE = re.compile(r"^\s*-\s*plan\s*:\s*`?([A-Za-z0-9._-]+)`?(?:\s*\(([^)]*)\))?\s*$", re.I)
 TASK_RE = re.compile(r"^\s*-\s*task\s*:\s*`?([A-Za-z0-9._-]+)`?(?:\s*\(([^)]*)\))?\s*$", re.I)
 STATUS_RE = re.compile(r"^\s*-\s*status\s*:\s*(.*?)\s*$", re.I)
+TITLE_RE = re.compile(r"^\s*#\s+(.+?)\s*$")
 MAX_MARKDOWN_BYTES = 1_000_000
 
 
@@ -32,7 +33,19 @@ def _read_metadata(path: Path) -> tuple[dict[str, str], str | None]:
     except (OSError, UnicodeError):
         return {}, "could not read Markdown file"
     result: dict[str, str] = {}
+    fence_marker: str | None = None
     for line in lines[:40]:
+        fence = re.match(r"^\s*(```+|~~~+)", line)
+        if fence:
+            marker = fence.group(1)[0]
+            fence_marker = None if fence_marker == marker else marker if fence_marker is None else fence_marker
+            continue
+        if fence_marker:
+            continue
+        if "title" not in result:
+            title_match = TITLE_RE.match(line)
+            if title_match:
+                result["title"] = title_match.group(1).strip()
         for key, pattern in (("plan_id", PLAN_RE), ("task_id", TASK_RE)):
             match = pattern.match(line)
             if match:
@@ -115,7 +128,8 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
                 continue
             if metadata.get("plan_id") and source.name == "plan.md":
                 plans.append({
-                    "project": name, "repo": config.get("repo"), "plan_id": metadata["plan_id"],
+                    "project": name, "repo": config.get("repo"), "repo_dir": str(repo), "plan_id": metadata["plan_id"],
+                    "title": metadata.get("title") or metadata["plan_id"],
                     "status": metadata.get("plan_id_status") or metadata.get("status") or "unknown",
                     "source_kind": "markdown", "source_path": _source_path(source, workspace),
                     "modified_at": modified_at,
@@ -127,7 +141,8 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
                 source_path = _source_path(source, workspace)
                 if record is None:
                     record = {
-                        "project": name, "repo": config.get("repo"), "task_id": task_id,
+                        "project": name, "repo": config.get("repo"), "repo_dir": str(repo), "task_id": task_id,
+                        "title": metadata.get("title") or task_id,
                         "plan_id": metadata.get("plan_id"), "status": metadata.get("status") or metadata.get("task_id_status") or "unknown",
                         "source_kind": "markdown", "source_path": source_path,
                         "source_paths": [], "modified_at": modified_at,

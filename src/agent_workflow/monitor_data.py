@@ -364,7 +364,7 @@ def workflow_table_widths(columns: int | None = None) -> tuple[int, int, int]:
 def workflow_selected_plan(plan_records: list[dict], records: list[dict]) -> dict:
     """Select one plan consistently for the current line, flow, and artifact table."""
     plan_by_id = {p.get("plan_id"): p for p in plan_records
-                  if p.get("status") in {"draft", "approved"}}
+                  if p.get("status") in {"draft", "approved"} and not p.get("external_source")}
     work = [t for t in records if t.get("plan_work") is True and t.get("plan_id") in plan_by_id
             and plan_by_id[t.get("plan_id")].get("status") == "draft"
             and t.get("state") not in {"done", "stale"} and t.get("task_status") != "done"]
@@ -381,7 +381,7 @@ def _current_workflow_text(plan_records: list[dict], records: list[dict], requir
     """Summarize concurrent workflow work and the next human decision."""
     requirements = requirements or []
     active_lines: list[str] = []
-    plan_by_id = {plan.get("plan_id"): plan for plan in plan_records}
+    plan_by_id = {plan.get("plan_id"): plan for plan in plan_records if not plan.get("external_source")}
     active_tasks = [task for task in records if task.get("plan_id") in plan_by_id
                     and task.get("plan_work") is not True
                     and (task.get("agent") or task.get("state") == "busy" or task.get("task_status") == "in_progress")
@@ -421,7 +421,7 @@ def _current_workflow_text(plan_records: list[dict], records: list[dict], requir
             return f"  現在: 計画task着手待ち | plan={plan_id} | 担当={agent} | 次=agentの作業開始"
         return f"  現在: 計画task割当待ち | plan={plan_id} | 次=空きagentへ自動送信"
     for plan in sorted(plan_records, key=lambda p: str(p.get("updated_at") or ""), reverse=True):
-        if plan.get("status") not in {"draft", "approved"}:
+        if plan.get("status") not in {"draft", "approved"} or plan.get("external_source"):
             continue
         action = plan_user_action(plan, records)
         if action:
@@ -567,7 +567,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
     seen_runs: set[str] = set()
     for plan in plan_records:
         plan_id = plan.get("plan_id")
-        if not isinstance(plan_id, str) or not SAFE_ID.fullmatch(plan_id) or plan.get("status") not in {"draft", "approved"}:
+        if not isinstance(plan_id, str) or not SAFE_ID.fullmatch(plan_id) or plan.get("status") not in {"draft", "approved"} or plan.get("external_source"):
             continue
         plan_display_id = short_text(plan_id, 30)
         requirement_id = plan.get("requirement_id")
@@ -832,7 +832,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         )
     visible_plans = [
         plan for plan in sorted(plan_records, key=lambda item: str(item.get("plan_id", "")))
-        if plan.get("status") in {"draft", "approved"}
+        if plan.get("status") in {"draft", "approved"} and not plan.get("external_source")
         and plan_user_action(plan, records)
     ]
     if show_headers and visible_plans and max_plan_details:

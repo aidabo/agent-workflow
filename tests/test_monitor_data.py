@@ -12,10 +12,16 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_selected_plan, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
+    def test_external_adopted_plan_does_not_replace_active_workflow_plan(self):
+        selected = workflow_selected_plan([
+            {"plan_id": "workflow-plan", "status": "draft", "updated_at": "2026-12-01"},
+            {"plan_id": "adopted-plan", "status": "approved", "updated_at": "2026-12-19", "external_source": {"project": "social"}},
+        ], [])
+        self.assertEqual(selected["plan_id"], "workflow-plan")
     def test_workflow_warning_names_human_stop_and_missing_evidence(self):
         line = workflow_warning_line([
             {

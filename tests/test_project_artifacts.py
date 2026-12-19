@@ -18,7 +18,7 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
             (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": "${WORKSPACE}", "projects": {
                 "30-social-push-relay": {"repo": "aidabo/social-push-relay", "repo_dir": "${WORKSPACE}/social"},
             }}))
-            (docs / "plan.md").write_text("# Plan\n- plan: relay-plan-1 (approved)\n")
+            (docs / "plan.md").write_text("```md\n# Example only\n```\n# Plan\n- plan: relay-plan-1 (approved)\n")
             (docs / "security.md").write_text(
                 "# Security\n- Plan: `relay-plan-1`\n- Task: `sns-relay-phase0` (G0)\n")
             (docs / "provider.md").write_text(
@@ -30,7 +30,9 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
 
         self.assertEqual(result["plans"][0]["plan_id"], "relay-plan-1")
         self.assertEqual(result["plans"][0]["status"], "approved")
+        self.assertEqual(result["plans"][0]["title"], "Plan")
         self.assertEqual(len(result["tasks"]), 1)
+        self.assertEqual(result["tasks"][0]["title"], "Providers")
         task = result["tasks"][0]
         self.assertEqual(task["task_id"], "sns-relay-phase0")
         self.assertEqual(task["plan_id"], "relay-plan-1")
