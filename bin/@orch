@@ -16,7 +16,10 @@ show_help() {
   cat <<'EOF'
 @orch command
 
-読み取り:
+@orch coordinates requirements, plans, task assignment, review returns, and workflow status.
+Worker agents implement tasks. Humans approve plans, merge PRs, deploy, and publish content.
+
+読み取り（controller sessionが停止中でも即時実行）:
   @orch status
   @orch tasks [--state STATE]
   @orch task TASK_ID
@@ -25,7 +28,7 @@ show_help() {
 interview（引数なしでinteractive開始。省略時は現在のpaneのprovider）:
   @orch interview
 
-その他の変更:
+controller経由の変更（実行中sessionへqueue）:
   @orch assign TASK_ID AGENT
   @orch plan [--requirement-id ID] [--plan-id ID] [--title TEXT]
   @orch plan approve PLAN_ID  人が確認したplanを承認
@@ -38,6 +41,7 @@ orchestrator session:
 
 注意: interview、answer、assign、plan、explain-videoはworkflow stateを変更します。
 interviewの会話操作（質問・回答・履歴保存）はagentが内部処理します。利用者は自然文で回答してください。
+controller停止中に変更commandを実行するとqueueに残り、起動後に処理されます。出力されたcommand_idを記録してください。
 EOF
 }
 case "${1:-}" in

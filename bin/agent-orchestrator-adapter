@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.orchestrator_queue import enqueue  # noqa: E402
+from agent_workflow.orchestrator_queue import enqueue, execute  # noqa: E402
 from agent_workflow.status import safe_id, state_root  # noqa: E402
 
 PROVIDERS = ("claude", "codex", "deepseek")
@@ -143,7 +143,13 @@ def main() -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     try:
         verb, params = normalize(args.text, args.actor)
-        result = enqueue(workspace, state_root(workspace, args.state_root), args.actor, verb, params, args.idempotency_key)
+        root = state_root(workspace, args.state_root)
+        if verb in {"status", "tasks", "task", "summary"}:
+            result = {"state": "succeeded", "result": execute(root, {
+                "workspace": str(workspace), "actor": args.actor, "verb": verb, "params": params,
+            })}
+        else:
+            result = enqueue(workspace, root, args.actor, verb, params, args.idempotency_key)
     except ValueError as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2))

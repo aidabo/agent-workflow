@@ -1,5 +1,7 @@
 # Orchestrator commandの入口
 
+人・orchestrator・workerの責務分担は[orchestrator role](orchestrator-role.md)を参照する。`@orch status`、`tasks`、`task`、`summary`はcontroller sessionなしで直接読み取り、その他の変更commandはcontrollerのqueueへ送る。
+
 最初の複数agent tmux構成では、既存のJSON workflow stateを正本として使う。
 各provider paneは、他のagent paneへ直接書き込まず、正規commandを送信できる。
 
@@ -48,7 +50,7 @@ plan draftへのtask追加はagent内部の`task-draft` handoffで行う。現�
 `@orch start`／`@orch up`と`@orch stop`／`@orch down`は専用tmux orchestrator sessionをローカル操作する。
 workflow mutationをqueueへ送るcommandではない。`bin/agent-workflow agent orch`はorchestratorをdetach起動してからworker sessionを起動し、orchestratorを起動できない場合もwarningを出してworkerの起動を続ける。
 
-commandは次の場所へ保存される。
+controller経由の変更commandは次の場所へ保存される（read-only commandは保存しない）。
 
 ```text
 <workspace>/.agent-workflow/state/orchestrator/
@@ -59,7 +61,7 @@ commandは次の場所へ保存される。
 
 `agent-orchestrator-controller`がqueue内のcommandを処理する。同じidempotency keyとpayloadで再実行すると元のcommand IDを返し、異なるpayloadで同じkeyを再利用すると拒否する。既存のassignment lockがJSON mutationを直列化するため、複数paneから同時にqueueへ送信できる。
 
-読み取りcommandは`status`、`tasks`、`task`である。`interview`と`answer`はfile-based interview run recordを変更し、`assign`は既存のstatus／plan／dependency／notification gateへ委譲する。SQLite化とprovider UI内のnative hookは後段のcontrol-plane課題であり、現在の正規fallbackは`@orch` shell adapterである。
+読み取りcommandは`status`、`tasks`、`task`、`summary`で、adapterがstate JSONを直接読み取るためcontroller sessionが止まっていても応答する。変更commandはcontroller停止中も受け付けるが、`queued`は実行完了を意味しない。出力されたcommand_idを保持し、controller起動後にresultを確認する。`interview`と`answer`はfile-based interview run recordを変更し、`assign`は既存のstatus／plan／dependency／notification gateへ委譲する。SQLite化とprovider UI内のnative hookは後段のcontrol-plane課題であり、現在の正規fallbackは`@orch` shell adapterである。
 
 `bin/agent-workflow orchestrator start`はcontroller pane、`agents.yaml`で設定したprovider pane、monitor paneを構成する。`start-orchestrator`は1 paneの互換commandとして残る。
 

@@ -1,0 +1,36 @@
+# Orchestrator の役割
+
+現在の改善順序と利用中に見つかった不足は[orchestrator improvement plan](orchestrator-improvement-plan.md)を参照。
+
+`@orch` は workflow の窓口と coordinator であり、実装担当 agent ではない。人の要望を要件に整え、計画とtaskを管理し、適切なworkerへ渡し、test・PR・cross-reviewの結果を集めて次の操作を案内する。
+
+## 役割の分担
+
+| 担当 | 責務 |
+|---|---|
+| 人 | 目的・仕様の決定、interview summary の確認、plan approve、PR merge、deploy、外部サービスへの公開操作 |
+| `@orch` / controller | 要件・plan・task stateの管理、曖昧さの確認、依存関係とgateの検証、task割当、review returnの取込、次の操作の表示 |
+| worker agent | 割り当てられたtaskの調査・設計・実装・test・PR作成とcheckpoint更新 |
+| cross-review backend | 専用worktreeでPRを読み取りレビューし、結果をinboxへ返す。workerのtask・paneを変更しない |
+
+## `@orch` の仕事
+
+1. `@orch status` / `tasks` / `task` で状態を即時に読み、workflowの現在地と停止理由を説明する。これらはcontroller sessionが停止中でも実行できる。
+2. 仕様が不明なときは `@orch interview` で一問ずつ確認し、要件summaryを人に見せる。summaryを人が確認するまではplanを作らない。
+3. 明確な要件からdraft planとtaskを整え、依存関係・対象repository・完了条件・verification evidenceを揃える。
+4. 人の明示的な承認後に限り、plan approveやtask assignのcommandをcontroller経由で実行する。
+5. workerのtest・PR・review return・merge状態を同じtask identityへ反映し、次に人またはworkerが行う操作をmonitorとstatusで示す。
+
+変更commandはcontroller sessionへqueueし、state JSONを正本として処理する。read commandはqueueやsessionに依存しない。commandを受け付けたこととcommandが完了したことは区別して表示する。
+
+## 境界
+
+- `@orch`は割り当てられたproduct taskのコードやdocsを直接編集しない。worker taskを作り、適切なagentへ引き渡す。
+- 人が確認していないsummary・planをapprovedにしない。plan approve・assignmentは人の明示commandが必要。
+- PRをmerge、releaseをdeploy、SNSへ投稿するなど、外部状態を変える操作を自動で実行しない。
+- review通知を主taskへ混ぜない。reviewは専用backend process/subagentと隔離worktreeで行い、task ID・branch・phase・checkpoint・paneを維持する。
+- 対象project・repository・branchが複数候補で一意に決まらないとき、推測せず人の判断を求める。
+
+## SNS Push Relay workflow の適用
+
+`30-social-push-relay` はworkspaceのproject設定およびcross-review対象に登録する。既承認planの次のtaskはprovider feasibilityとsecurity gate（`sns-relay-phase0`）。orchestratorはそのtaskを調査・設計workerへ渡し、公式providerのGo/No-Go、identity/tenant境界、secret custody、運用SLOと証跡を確認する。実際のSNS投稿、credential操作、plan内容の再承認はこのtaskの範囲に含めない。
