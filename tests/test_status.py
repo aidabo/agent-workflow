@@ -61,6 +61,29 @@ class StatusTests(unittest.TestCase):
         )
         return root, plan_path, head
 
+    def test_workflow_review_sync_accepts_clean_reviewed_state_without_approving_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, head = self._auto_plan_fixture(workspace)
+            manifest = workspace / "product-workflow-plan-1/docs/workflows/plan-1/workflow.json"
+            manifest.write_text(json.dumps({"docs_pr": {"number": 17}}))
+            review = {
+                "github_repo": "owner/repo", "number": 17, "head_sha": head,
+                "status": "reviewed", "pr_state": "OPEN", "expected_reviewers": ["claude", "deepseek"],
+                "missing_reviewers": [], "reviews": {},
+            }
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(review), stderr="")), contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "workflow-review-sync", "--workspace", str(workspace), "--state-root", str(root),
+                    "--plan-id", "plan-1",
+                ]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["review"]["status"], "reviewed")
+            self.assertEqual(result["review"]["reviewed_head"], head)
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
     def test_task_transition_events_are_private_and_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

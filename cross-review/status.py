@@ -545,6 +545,7 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     missing = sorted(set(expected) - set(reviews))
     limit = Path(cfg["state_dir"]) / f"{repo}-{num}.limit"
     pr_state = pr.get("state")
+    unsupported_verdict = any(review.get("verdict") not in {"APPROVE", "COMMENT"} for review in reviews.values())
     if pr_state not in {"OPEN", "MERGED"}:
         review_status = "needs_human"
     elif limit.is_file() and missing:
@@ -553,7 +554,7 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
         review_status = "needs_human"
     elif missing:
         review_status = "pending"
-    elif any(review.get("verdict") not in {"APPROVE", "COMMENT"} for review in reviews.values()):
+    elif unsupported_verdict:
         review_status = "needs_human"
     elif any(
         review.get("verdict") == "CHANGES_REQUESTED"
@@ -580,7 +581,7 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     if review_status == "needs_human":
         if pr_state == "MERGED":
             payload["reason"] = "docs PR merged before cross-review was fully approved"
-        elif any(review.get("verdict") not in {"APPROVE", "COMMENT"} for review in reviews.values()):
+        elif unsupported_verdict:
             payload["reason"] = "cross-review report contains an unsupported verdict"
         elif limit.is_file():
             payload["reason"] = "cross-review reached its round limit"
