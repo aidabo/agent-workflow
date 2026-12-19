@@ -17,6 +17,7 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 @orch help
 @orch status
 @orch tasks --state busy
+@orch adopt --project 30-social-push-relay --task-id sns-relay-phase0
 @orch interview
 @orch assign task-001 codex
 @orch plan --requirement-id req-001 --title "仕様から実装計画を作成"
@@ -34,6 +35,8 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 型はbackground／problem／desired_outcomeが文字列、その他の項目（risk_levelを除く）が文字列配列、risk_levelが`low`／`medium`／`high`。summary内の余分なキーはrequirementへ保存しない（runの原文履歴には保持する）。同じrunが途中失敗後に再closeする場合だけ、自分のrequirementを更新できる。
 
 `tasks --state STATE`はtask一覧を絞り込む。`status`は全体集計専用で、引数なしで使う。引数なしの`@orch`はhelpをstderrへ表示して終了コード2で終了する。
+
+`adopt`は`docs/plan.md`がapprovedと示すproject taskだけをworkflow stateへ明示採用する。source文書は変更せず、採用後もtaskは未割当で残る。source metadataが変わっても再実行は既存taskを変更せず、`source_changed`と現行source情報を返す。adopted planはworkflow summary/videoのinterview plan候補には含めない。
 
 `explain-video`は、`requirements/<requirement_id>.json`が`status: clarified`で、`requirement_id`に紐づくapproved planが存在する場合だけ、spec／plan／plan所属taskをまとめたvideo request manifestを作成する。`--plan-id`でplanを指定でき、省略時は最新のapproved planを使う。`--lang`は`ja`／`en`／`zh`／`zh-TW`、`--voice`は`voicevox:84`のような形式、`--bgm`はworkspace相対の公開済みassetだけを指定する。出力は`.agent-workflow/state/orchestrator/video-requests/<command-id>.json`。動画runnerの実行は別境界で行い、未確定仕様から動画を生成しない。
 

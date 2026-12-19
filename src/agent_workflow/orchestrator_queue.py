@@ -196,14 +196,17 @@ def adopt_project_task(root: Path, workspace: Path, project: str, task_id: str, 
     source_task = matches[0]
     plan_id = safe_id(str(source_task.get("plan_id") or ""), "plan_id")
     plans = [plan for plan in artifacts["plans"] if plan.get("project") == project and plan.get("plan_id") == plan_id]
-    if len(plans) != 1 or str(plans[0].get("status", "")).lower() != "approved":
-        raise ValueError(f"source plan must be explicitly marked approved: {project}/{plan_id}")
+    if len(plans) != 1:
+        raise ValueError(f"source plan does not exist or is ambiguous: {project}/{plan_id}")
     source_plan = plans[0]
     provenance = {
         "project": project,
         "plan_id": plan_id,
         "plan_source_path": source_plan["source_path"],
         "plan_modified_at": source_plan["modified_at"],
+        "plan_status": source_plan.get("status"),
+        "task_title": source_task.get("title"),
+        "source_repo_dir": source_task.get("repo_dir"),
         "task_source_paths": source_task["source_paths"],
         "task_modified_at": source_task["modified_at"],
         "source_kind": "markdown",
@@ -213,9 +216,19 @@ def adopt_project_task(root: Path, workspace: Path, project: str, task_id: str, 
     with assignment_lock(root):
         existing_task = read_json(task_path)
         if existing_task:
-            if existing_task.get("adopted_from") != provenance:
+            existing_provenance = existing_task.get("adopted_from")
+            if not isinstance(existing_provenance, dict) or any(
+                existing_provenance.get(key) != provenance.get(key)
+                for key in ("project", "plan_id", "source_kind")
+            ):
                 raise ValueError(f"task ID already exists with different or no project provenance: {task_id}")
-            return {"task": existing_task, "plan_id": plan_id, "adopted": True, "reused": True}
+            changed_fields = [key for key, value in provenance.items() if existing_provenance.get(key) != value]
+            return {"task": existing_task, "plan_id": plan_id, "adopted": True, "reused": True,
+                    "source_changed": bool(changed_fields), "source_changed_fields": changed_fields,
+                    "current_source": provenance if changed_fields else None}
+
+        if str(source_plan.get("status", "")).lower() != "approved":
+            raise ValueError(f"source plan must be explicitly marked approved: {project}/{plan_id}")
 
         plan = read_json(plan_path)
         expected_source = {"project": project, "source_path": source_plan["source_path"], "source_kind": "markdown"}
@@ -239,16 +252,18 @@ def adopt_project_task(root: Path, workspace: Path, project: str, task_id: str, 
         task = {
             "task_id": task_id,
             "plan_id": plan_id,
-            "summary": task_id,
-            "goal": f"Complete the approved project task documented by {provenance['task_source_paths']}",
-            "next_action": "Read the linked source documents and confirm the task scope and acceptance criteria.",
+            "summary": source_task.get("title") or task_id,
+            "goal": f"Complete the approved task described in {', '.join(provenance['task_source_paths'])}.",
+            "next_action": f"Read source documents under {source_task.get('repo_dir')}; create a dedicated worktree from origin/main, and confirm acceptance criteria before editing.",
             "acceptance_criteria": [],
+            "acceptance_criteria_source": "not extracted from Markdown metadata; confirm from source documents before assignment",
             "phase": "docs",
             "state": "idle",
             "task_status": "ready",
             "pipeline_managed": False,
             "agent": None,
             "repo": source_task.get("repo"),
+            "source_repo_dir": source_task.get("repo_dir"),
             "source_kind": "markdown",
             "source_path": source_task.get("source_path"),
             "source_paths": provenance["task_source_paths"],
@@ -719,7 +734,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 item = read_json(path)
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 continue
-            if isinstance(item, dict) and item.get("status") == "approved" and (not plan_id or item.get("plan_id") == plan_id):
+            if isinstance(item, dict) and not item.get("external_source") and item.get("status") == "approved" and (not plan_id or item.get("plan_id") == plan_id):
                 plans.append(item)
         plan = max(plans, key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""), default=None)
         if not plan:

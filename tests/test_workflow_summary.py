@@ -47,6 +47,25 @@ class WorkflowSummaryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "requires --plan-id"):
                 render_workflow_summary(root)
 
+    def test_external_adopted_plan_does_not_change_summary_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            for kind in ("requirements", "plans", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified"}))
+            (root / "plans/workflow-plan.json").write_text(json.dumps({
+                "plan_id": "workflow-plan", "requirement_id": "req-1", "status": "approved", "task_ids": [],
+            }))
+            (root / "plans/external-plan.json").write_text(json.dumps({
+                "plan_id": "external-plan", "status": "approved", "external_source": {"project": "social"},
+                "task_ids": [],
+            }))
+
+            result = render_workflow_summary(root)
+            self.assertIn("workflow-plan", result["markdown"])
+            with self.assertRaisesRegex(ValueError, "external adopted plan"):
+                render_workflow_summary(root, "external-plan")
+
     def test_rejects_non_object_plan_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

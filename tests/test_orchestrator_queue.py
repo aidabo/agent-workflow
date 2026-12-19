@@ -288,7 +288,7 @@ agents:
                 "projects": {"social": {"repo": "owner/social", "repo_dir": str(repo)}},
             }))
             (docs / "plan.md").write_text("# Social Relay approved plan\n- plan: relay-plan (approved)\n")
-            (docs / "phase0.md").write_text("- Plan: relay-plan\n- Task: relay-phase0\n- Status: ready\n")
+            (docs / "phase0.md").write_text("# Phase zero scope\n- Plan: relay-plan\n- Task: relay-phase0\n- Status: ready\n")
             params = {"project": "social", "task_id": "relay-phase0"}
             enqueue(workspace, root, "codex", "adopt", params, "adopt-first")
             first = process_once(root, expected_workspace=workspace)[0]
@@ -297,26 +297,60 @@ agents:
             self.assertEqual(created["adopted_from"]["plan_id"], "relay-plan")
             self.assertEqual(created["adopted_from"]["project"], "social")
             self.assertEqual(created["repo"], "owner/social")
+            self.assertEqual(created["source_repo_dir"], str(repo))
+            self.assertEqual(created["summary"], "Phase zero scope")
+            self.assertTrue(created["acceptance_criteria_source"].startswith("not extracted"))
+
+            with self.assertRaisesRegex(ValueError, "approved plan"):
+                execute(root, {"workspace": str(workspace), "actor": "codex", "verb": "explain-video", "params": {}})
+            with self.assertRaisesRegex(ValueError, "requires a plan"):
+                execute(root, {"workspace": str(workspace), "actor": "codex", "verb": "summary", "params": {}})
             self.assertIsNone(created["agent"])
             self.assertEqual(created["task_status"], "ready")
             self.assertFalse(created["pipeline_managed"])
 
-            created["agent"] = "claude"
-            created["state"] = "busy"
-            (root / "tasks/relay-phase0.json").write_text(json.dumps(created))
+            with self.assertRaisesRegex(ValueError, "approved plan"):
+                execute(root, {"workspace": str(workspace), "actor": "codex", "verb": "explain-video", "params": {}})
+            with self.assertRaisesRegex(ValueError, "requires a plan"):
+                execute(root, {"workspace": str(workspace), "actor": "codex", "verb": "summary", "params": {}})
+
+            assign_ready = subprocess.run([
+                sys.executable, str(ROOT / "bin/agent-status"), "assign-ready", "--workspace", str(workspace),
+                "--state-root", str(root), "--agent", "claude",
+            ], capture_output=True, text=True, check=False)
+            self.assertEqual(assign_ready.returncode, 0, assign_ready.stderr)
+            self.assertEqual(json.loads(assign_ready.stdout)["assigned"], [])
+            enqueue(workspace, root, "codex", "assign", {"task_id": "relay-phase0", "agent": "claude"}, "manual-assign")
+            manual_assign = process_once(root, expected_workspace=workspace)[0]
+            self.assertEqual(manual_assign["state"], "succeeded")
+            self.assertEqual(manual_assign["result"]["assignment"]["task"]["agent"], "claude")
+
+            phase_doc = docs / "phase0.md"
+            stat = phase_doc.stat()
+            os.utime(phase_doc, (stat.st_atime + 5, stat.st_mtime + 5))
+            (docs / "phase0-copy.md").write_text("- Plan: relay-plan\n- Task: relay-phase0\n- Status: ready\n")
             enqueue(workspace, root, "codex", "adopt", params, "adopt-retry")
             retry = process_once(root, expected_workspace=workspace)[0]
 
             self.assertEqual(retry["state"], "succeeded")
             self.assertTrue(retry["result"]["reused"])
+            self.assertTrue(retry["result"]["source_changed"])
+            self.assertIn("task_source_paths", retry["result"]["source_changed_fields"])
+            self.assertIn("task_modified_at", retry["result"]["source_changed_fields"])
+            self.assertIn("phase0-copy.md", " ".join(retry["result"]["current_source"]["task_source_paths"]))
             stored = json.loads((root / "tasks/relay-phase0.json").read_text())
             self.assertEqual(stored["agent"], "claude")
             self.assertEqual(stored["state"], "busy")
+
+            (docs / "phase1.md").write_text("- Plan: relay-plan\n- Task: relay-phase1\n- Status: ready\n")
+            enqueue(workspace, root, "codex", "adopt", {"project": "social", "task_id": "relay-phase1"}, "adopt-second")
+            second = process_once(root, expected_workspace=workspace)[0]
+            self.assertEqual(second["state"], "succeeded")
             plan = json.loads((root / "plans/relay-plan.json").read_text())
-            self.assertEqual(plan["task_ids"], ["relay-phase0"])
+            self.assertEqual(plan["task_ids"], ["relay-phase0", "relay-phase1"])
             self.assertEqual(plan["title"], "Social Relay approved plan")
             listed = execute(root, {"workspace": str(workspace), "verb": "tasks", "params": {}})
-            self.assertEqual([task["task_id"] for task in listed["tasks"]], ["relay-phase0"])
+            self.assertEqual({task["task_id"] for task in listed["tasks"]}, {"relay-phase0", "relay-phase1"})
             self.assertEqual(listed["project_tasks"], [])
             status = execute(root, {"workspace": str(workspace), "verb": "status", "params": {}})
             source_task = status["project_artifacts"]["tasks"][0]
@@ -349,6 +383,14 @@ agents:
             collision = process_once(root, expected_workspace=workspace)[0]
             self.assertEqual(collision["state"], "failed")
             self.assertIn("different or no project provenance", collision["error"])
+
+            (docs / "phase2.md").write_text("- Plan: relay-plan\n- Task: relay-phase2\n")
+            (root / "plans").mkdir(parents=True, exist_ok=True)
+            (root / "plans/relay-plan.json").write_text(json.dumps({"plan_id": "relay-plan", "status": "approved", "task_ids": []}))
+            enqueue(workspace, root, "codex", "adopt", {"project": "social", "task_id": "relay-phase2"}, "adopt-plan-collision")
+            plan_collision = process_once(root, expected_workspace=workspace)[0]
+            self.assertEqual(plan_collision["state"], "failed")
+            self.assertIn("different or no project provenance", plan_collision["error"])
 
     def test_adapter_read_only_commands_return_without_controller_queue(self):
         with tempfile.TemporaryDirectory() as tmp:
