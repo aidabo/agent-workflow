@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from agent_workflow.project_artifacts import discover_project_artifacts
 from agent_workflow.orchestrator_queue import execute
@@ -14,16 +15,18 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
             repo = workspace / "social"
             docs = repo / "docs"
             docs.mkdir(parents=True)
-            (workspace / "agent-context.json").write_text(json.dumps({"projects": {
-                "30-social-push-relay": {"repo": "aidabo/social-push-relay", "repo_dir": str(repo)},
+            (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": "${WORKSPACE}", "projects": {
+                "30-social-push-relay": {"repo": "aidabo/social-push-relay", "repo_dir": "${WORKSPACE}/social"},
             }}))
             (docs / "plan.md").write_text("# Plan\n- plan: relay-plan-1 (approved)\n")
             (docs / "security.md").write_text(
-                "# Security\n- Plan: `relay-plan-1`\n- Task: `sns-relay-phase0` (G0)\n- Status: **proposed; pending sandbox**\n")
+                "# Security\n- Plan: `relay-plan-1`\n- Task: `sns-relay-phase0` (G0)\n")
             (docs / "provider.md").write_text(
-                "# Providers\n- Plan: `relay-plan-1`\n- Task: `sns-relay-phase0` (G0)\n- Status: **proposed; pending sandbox**\n")
+                "# Providers\n- Plan: `relay-plan-1`\n- Task: `sns-relay-phase0` (G0)\n- Status: **ready**\n")
+            (docs / "malformed.md").write_text("- Task: bad/id\n- Plan: bad#id\n")
 
-            result = discover_project_artifacts(workspace)
+            with patch.dict("os.environ", {"WORKSPACE": str(workspace)}):
+                result = discover_project_artifacts(workspace)
 
         self.assertEqual(result["plans"][0]["plan_id"], "relay-plan-1")
         self.assertEqual(result["plans"][0]["status"], "approved")
@@ -31,6 +34,7 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
         task = result["tasks"][0]
         self.assertEqual(task["task_id"], "sns-relay-phase0")
         self.assertEqual(task["plan_id"], "relay-plan-1")
+        self.assertEqual(task["status"], "ready")
         self.assertEqual(len(task["source_paths"]), 2)
         self.assertTrue(task["modified_at"])
         self.assertEqual(result["warnings"], [])
@@ -38,7 +42,7 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
     def test_skips_registered_project_outside_workspace(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as external:
             workspace = Path(tmp)
-            (workspace / "agent-context.json").write_text(json.dumps({"projects": {
+            (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": str(workspace), "projects": {
                 "external": {"repo_dir": external},
             }}))
             result = discover_project_artifacts(workspace)
@@ -55,7 +59,7 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
             docs.mkdir(parents=True)
             root = workspace / "state"
             root.mkdir()
-            (workspace / "agent-context.json").write_text(json.dumps({"projects": {
+            (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": str(workspace), "projects": {
                 "project": {"repo_dir": str(repo)},
             }}))
             (docs / "plan.md").write_text("- plan: plan-1 (approved)\n")
@@ -63,12 +67,60 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
             command = {"workspace": str(workspace), "verb": "tasks", "params": {}}
 
             result = execute(root, command)
+            filtered = execute(root, {**command, "params": {"state": "done"}})
 
             status = execute(root, {**command, "verb": "status"})
 
         self.assertEqual(result["project_tasks"][0]["task_id"], "task-1")
+        self.assertEqual(filtered["project_tasks"][0]["task_id"], "task-1")
+        self.assertEqual(filtered["project_tasks_filter"], "not_applied")
+        self.assertEqual(filtered["project_artifacts_warnings"], [])
         self.assertEqual(status["project_artifacts"]["plans"][0]["plan_id"], "plan-1")
         self.assertFalse((root / "tasks" / "task-1.json").exists())
+
+    def test_skips_symlink_and_oversized_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "project"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": str(workspace), "projects": {
+                "project": {"repo_dir": str(repo)},
+            }}))
+            target = repo / "target.md"
+            target.write_text("- Task: linked-task\n")
+            (docs / "linked.md").symlink_to(target)
+            (docs / "large.md").write_text("x" * 1_000_001)
+
+            result = discover_project_artifacts(workspace)
+
+        self.assertEqual(result["tasks"], [])
+
+    def test_missing_or_invalid_context_returns_empty_discovery_with_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            self.assertEqual(discover_project_artifacts(workspace)["warnings"], [])
+            (workspace / "agent-context.json").write_text("{")
+
+            result = discover_project_artifacts(workspace)
+
+        self.assertEqual(result["tasks"], [])
+        self.assertTrue(result["warnings"])
+
+    def test_missing_source_after_discovery_does_not_raise(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "project"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": str(workspace), "projects": {
+                "project": {"repo_dir": str(repo)},
+            }}))
+            (docs / "task.md").write_text("- Task: task-1\n")
+            with patch("agent_workflow.project_artifacts._modified", return_value=None):
+                result = discover_project_artifacts(workspace)
+
+        self.assertEqual(result["tasks"], [])
 
 
 if __name__ == "__main__":

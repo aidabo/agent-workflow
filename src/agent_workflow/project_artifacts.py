@@ -8,16 +8,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .context import check_path, context_projects, expand_path
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
-PLAN_RE = re.compile(r"^\s*-\s*plan\s*:\s*`?([A-Za-z0-9._-]+)`?(?:\s*\(([^)]*)\))?", re.I)
-TASK_RE = re.compile(r"^\s*-\s*task\s*:\s*`?([A-Za-z0-9._-]+)`?(?:\s*\(([^)]*)\))?", re.I)
+PLAN_RE = re.compile(r"^\s*-\s*plan\s*:\s*`?([A-Za-z0-9._-]+)`?(?:\s*\(([^)]*)\))?\s*$", re.I)
+TASK_RE = re.compile(r"^\s*-\s*task\s*:\s*`?([A-Za-z0-9._-]+)`?(?:\s*\(([^)]*)\))?\s*$", re.I)
 STATUS_RE = re.compile(r"^\s*-\s*status\s*:\s*(.*?)\s*$", re.I)
 MAX_MARKDOWN_BYTES = 1_000_000
 
 
-def _modified(path: Path) -> str:
-    return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).replace(microsecond=0).isoformat()
+def _modified(path: Path) -> str | None:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).replace(microsecond=0).isoformat()
+    except OSError:
+        return None
 
 
 def _read_metadata(path: Path) -> tuple[dict[str, str], str | None]:
@@ -41,28 +45,39 @@ def _read_metadata(path: Path) -> tuple[dict[str, str], str | None]:
     return result, None
 
 
-def _configured_projects(workspace: Path) -> tuple[dict[str, Any], list[str]]:
+def _source_path(path: Path, workspace: Path) -> str:
+    try:
+        return str(path.relative_to(workspace))
+    except ValueError:
+        return str(path)
+
+
+def _configured_projects(workspace: Path) -> tuple[dict[str, Any], list[str], Path, bool]:
     context_file = workspace / "agent-context.json"
     try:
         if context_file.is_symlink():
-            return {}, ["agent-context.json is a symlink; project discovery skipped"]
+            return {}, ["agent-context.json is a symlink; project discovery skipped"], workspace, False
         data = json.loads(context_file.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return {}, []
+        return {}, [], workspace, False
     except (OSError, ValueError, UnicodeError):
-        return {}, ["agent-context.json could not be read; project discovery skipped"]
-    projects = data.get("projects") if isinstance(data, dict) else None
-    if projects is None:
-        return {}, []
-    if not isinstance(projects, dict):
-        return {}, ["agent-context.json projects must be an object"]
-    return projects, []
+        return {}, ["agent-context.json could not be read; project discovery skipped"], workspace, False
+    try:
+        projects = context_projects(data)
+        workspace_value = data.get("workspace_root")
+        if not isinstance(workspace_value, str) or not workspace_value:
+            raise ValueError("context config requires workspace_root")
+        configured_root = expand_path(workspace_value, context_file.parent)
+        allow_external = data.get("allow_external_nonsecret") is True
+    except (AttributeError, ValueError, TypeError):
+        return {}, ["agent-context.json project configuration is invalid"], workspace, False
+    return projects, [], configured_root, allow_external
 
 
 def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
     """Return source-linked project artifacts; never creates workflow state."""
     workspace = workspace.resolve()
-    projects, warnings = _configured_projects(workspace)
+    projects, warnings, configured_root, allow_external = _configured_projects(workspace)
     plans: list[dict[str, Any]] = []
     tasks_by_project: dict[tuple[str, str], dict[str, Any]] = {}
     for name, config in sorted(projects.items()):
@@ -73,12 +88,9 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
         if not isinstance(repo_value, str) or not repo_value.strip():
             warnings.append(f"{name}: repo_dir is missing")
             continue
-        repo = Path(repo_value).expanduser()
-        if not repo.is_absolute():
-            repo = workspace / repo
         try:
-            repo = repo.resolve(strict=True)
-            repo.relative_to(workspace)
+            repo = expand_path(repo_value, configured_root).resolve(strict=True)
+            check_path(repo, configured_root, allow_external=allow_external)
         except (OSError, ValueError):
             warnings.append(f"{name}: repo_dir is unavailable or outside workspace")
             continue
@@ -96,32 +108,47 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
                 continue
             metadata, warning = _read_metadata(source)
             if warning:
+                warnings.append(f"{name}: {source.name}: {warning}")
+                continue
+            modified_at = _modified(source)
+            if modified_at is None:
                 continue
             if metadata.get("plan_id") and source.name == "plan.md":
                 plans.append({
                     "project": name, "repo": config.get("repo"), "plan_id": metadata["plan_id"],
                     "status": metadata.get("plan_id_status") or metadata.get("status") or "unknown",
-                    "source_kind": "markdown", "source_path": str(source.relative_to(workspace)),
-                    "modified_at": _modified(source),
+                    "source_kind": "markdown", "source_path": _source_path(source, workspace),
+                    "modified_at": modified_at,
                 })
             task_id = metadata.get("task_id")
             if task_id and SAFE_ID.fullmatch(task_id):
                 key = (name, task_id)
                 record = tasks_by_project.get(key)
-                source_path = str(source.relative_to(workspace))
+                source_path = _source_path(source, workspace)
                 if record is None:
                     record = {
                         "project": name, "repo": config.get("repo"), "task_id": task_id,
                         "plan_id": metadata.get("plan_id"), "status": metadata.get("status") or metadata.get("task_id_status") or "unknown",
                         "source_kind": "markdown", "source_path": source_path,
-                        "source_paths": [], "modified_at": _modified(source),
+                        "source_paths": [], "modified_at": modified_at,
+                        "_status_explicit": bool(metadata.get("status")),
+                        "_status_modified_at": modified_at if metadata.get("status") else "",
                     }
                     tasks_by_project[key] = record
+                elif metadata.get("status"):
+                    if record.get("_status_explicit") and record.get("status") != metadata["status"]:
+                        warnings.append(f"{name}: conflicting status metadata for task {task_id}")
+                    if not record.get("_status_explicit") or modified_at >= record.get("_status_modified_at", ""):
+                        record["status"] = metadata["status"]
+                        record["_status_explicit"] = True
+                        record["_status_modified_at"] = modified_at
                 record["source_paths"].append(source_path)
-                record["modified_at"] = max(record["modified_at"], _modified(source))
+                record["modified_at"] = max(record["modified_at"], modified_at)
                 if not record.get("plan_id") and metadata.get("plan_id"):
                     record["plan_id"] = metadata["plan_id"]
     for task in tasks_by_project.values():
+        task.pop("_status_explicit", None)
+        task.pop("_status_modified_at", None)
         task["source_paths"] = sorted(set(task["source_paths"]))
     return {"plans": plans, "tasks": sorted(tasks_by_project.values(), key=lambda item: (item["project"], item["task_id"])),
             "warnings": warnings}

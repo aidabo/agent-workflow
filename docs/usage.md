@@ -79,7 +79,15 @@ REPOS=(
 
 worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
 
-`@orch status` と `@orch tasks` はworkspaceの `agent-context.json` に登録された各repositoryの `docs/` も読み取り、Markdownからplan/task参照を `project_artifacts` / `project_tasks` として返します。各記録にはsource pathと最終更新時刻が付きます。同じrepository内の複数文書にあるtask IDは1件にまとめ、workflow state JSONへは取り込みません。未mergeのPR branchは登録repositoryのcheckoutへ反映されるまで表示されません。割当やstate更新は引き続きworkflow state上のtaskだけが対象です。
+`@orch status` と `@orch tasks` はworkspaceの `agent-context.json` に登録された各repositoryの `docs/` も読み取り、Markdownからplan/task参照を `project_artifacts` / `project_tasks` として返します。各記録にはsource pathと最終更新時刻が付きます。同じrepository内の複数文書にあるtask IDは1件にまとめ、workflow state JSONへは取り込みません。未mergeのPR branchは登録repositoryのcheckoutへ反映されるまで表示されません。割当やstate更新は引き続きworkflow state上のtaskだけが対象です。`tasks --state`はworkflow JSONのtaskだけを絞り、読み取り専用の`project_tasks`は絞りません。登録パスの読み取り警告は`project_artifacts_warnings`で確認できます。
+
+Markdownはファイル先頭40行以内に次のmetadataを置きます。planは`docs/plan.md`だけを対象にし、task宣言は同じrepository内でtask IDごとに重複排除します。
+
+```md
+- plan: plan-example (approved)
+- task: task-example (G0)
+- status: ready for implementation
+```
 
 `agent orch`と`monitor`は利用者向けの主要commandである。通常のinterview後フローでは利用者のmutation入力は`@orch interview`と、docs PR確認・merge後の`@orch plan approve`である。実装taskのassignは、明示した`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`、または`AGENTS_YAML`／workspaceの`agents.yaml`／同梱`agent-notify/agents.yaml`から解決したproviderを使ってcontrollerが行う。controllerの優先順は`auto-assign.disabled`（停止）→明示env→`AGENTS_YAML`→workspace→同梱設定である。`AGENTS_YAML`を明示した場合にファイルが無い・読めないときはfallbackせず自動assignを停止する。providerを1つも解決できない場合や例外時だけ`@orch assign`を人が使う。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、`exit 2`が通常のBLOCKED、`exit 78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
 

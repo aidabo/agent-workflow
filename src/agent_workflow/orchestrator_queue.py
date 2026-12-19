@@ -229,7 +229,9 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
         project_artifacts = discover_project_artifacts(workspace)
         return {"tasks": [task for task in records if not state or task.get("state") == state],
-                "project_tasks": project_artifacts["tasks"]}
+                "project_tasks": project_artifacts["tasks"],
+                "project_artifacts_warnings": project_artifacts["warnings"],
+                "project_tasks_filter": "not_applied" if state else None}
     if verb == "task":
         records = _task_records(root)
         task_id = safe_id(str(params.get("task_id") or ""), "task_id")
