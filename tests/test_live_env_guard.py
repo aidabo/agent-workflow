@@ -20,17 +20,22 @@ from agent_workflow.status import main  # noqa: E402
 CHILD_MARKER = "AGENT_WORKFLOW_LIVE_ENV_GUARD_CHILD"
 
 
+def _top_module(line: str) -> str:
+    return line.split()[1].split(".")[0].rstrip(",")
+
+
 class LiveEnvGuardProbe(unittest.TestCase):
     """Writes state with only --workspace, exactly like the fixtures that leaked into the live state."""
 
     def test_status_with_workspace_only_writes_inside_workspace(self):
+        # Checked before writing so a broken guard can never put this probe task into a live state.
+        self.assertEqual([name for name in LIVE_WORKFLOW_ENV if name in os.environ], [])
         with tempfile.TemporaryDirectory() as workspace, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main([
                 "begin", "--workspace", workspace, "--agent", "codex", "--task-id", "task-a",
                 "--phase", "coding", "--goal", "guard probe",
             ]), 0)
             self.assertTrue((Path(workspace) / ".agent-workflow/state/tasks/task-a.json").exists())
-        self.assertEqual([name for name in LIVE_WORKFLOW_ENV if name in os.environ], [])
 
 
 class LiveEnvGuardTests(unittest.TestCase):
@@ -41,6 +46,18 @@ class LiveEnvGuardTests(unittest.TestCase):
         removed = scrub_live_workflow_env(environ)
         self.assertEqual(sorted(removed), sorted(LIVE_WORKFLOW_ENV))
         self.assertEqual(environ, {"PATH": "/usr/bin", "CROSS_REVIEW_AGENT": "codex"})
+
+    def test_every_test_module_imports_the_guard_first(self):
+        modules = sorted((ROOT / "tests").glob("test_*.py")) + [ROOT / "cross-review/test_status.py"]
+        for module in modules:
+            with self.subTest(module=module.name):
+                lines = module.read_text(encoding="utf-8").splitlines()
+                guard = next((i for i, line in enumerate(lines) if line.startswith("import _live_env_guard")), None)
+                self.assertIsNotNone(guard, "import _live_env_guard before any project import")
+                project = next((i for i, line in enumerate(lines)
+                                if line.startswith(("import ", "from ")) and _top_module(line) != "_live_env_guard"
+                                and _top_module(line) not in sys.stdlib_module_names), len(lines))
+                self.assertLess(guard, project)
 
     @unittest.skipIf(os.environ.get(CHILD_MARKER), "spawned probe run")
     def test_agent_pane_environment_never_reaches_live_state(self):

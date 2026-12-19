@@ -9,8 +9,9 @@ and the orchestrator would deliver them to real agents.
 Every test module imports this module before anything else, so the variables are removed
 from ``os.environ`` (and from every subprocess the tests spawn) however the suite is run:
 ``make test``, ``python3 -m unittest tests.test_x``, ``python3 -m unittest tests/test_x.py``,
-``python3 -m unittest discover [-s tests]``, ``python3 tests/test_x.py`` or
-``cross-review/test_status.py``. Tests that need one of these variables set it themselves
+``python3 -m unittest discover -s tests -p <pattern>``, ``python3 tests/test_x.py`` or
+``cross-review/test_status.py``. New test modules must import it first as well;
+``tests/test_live_env_guard.py`` enforces that. Tests that need one of these variables set it themselves
 with ``patch.dict(os.environ, ...)``.
 """
 import os
@@ -21,9 +22,16 @@ LIVE_WORKFLOW_ENV = (
     "AGENT_WORKFLOW_HOME",
     "AGENT_WORKFLOW_CONFIG",
     "AGENT_WORKFLOW_MONITOR_PANE_ID",
+    "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS",
+    "AGENT_WORKFLOW_AUTO_ADVANCE",
+    "AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS",
+    "AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY",
     "AGENT_ORCHESTRATOR_SESSION",
     "AGENT_ORCHESTRATOR_INITIAL_COMMAND",
     "AGENTS_YAML",
+    "AGENTS_PROJECT_ROOT",
+    "AGENTS_SESSION",
+    "AGENTS_MONITOR_SESSION",
     "WORKSPACE",
     "CROSS_REVIEW_CONFIG",
     "CROSS_REVIEW_STATE_DIR",
