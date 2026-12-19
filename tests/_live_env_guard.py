@@ -22,6 +22,8 @@ LIVE_WORKFLOW_ENV = (
     "AGENT_WORKFLOW_HOME",
     "AGENT_WORKFLOW_CONFIG",
     "AGENT_WORKFLOW_MONITOR_PANE_ID",
+    # Not paths but runtime switches of the live session: tests run with the defaults and set them
+    # explicitly with patch.dict when they need them, so keep these scrubbed too.
     "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS",
     "AGENT_WORKFLOW_AUTO_ADVANCE",
     "AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS",
@@ -35,8 +37,21 @@ LIVE_WORKFLOW_ENV = (
     "WORKSPACE",
     "CROSS_REVIEW_CONFIG",
     "CROSS_REVIEW_STATE_DIR",
+    "CROSS_REVIEW_HOME",
+    "AGENT_TOOLS_HOME",
     "CLAWHIP_NOTIFY_STATE_ROOT",
     "CLAWHIP_NOTIFY_PROJECT_ROOT",
+    "CLAWHIP_NOTIFY_SESSION",
+    "CLAWHIP_NOTIFY_PANE_ROLE",
+    "CLAWHIP_NOTIFY_PANE_TARGET",
+    "CLAWHIP_NOTIFY_PANE_ID",
+    "CLAWHIP_NOTIFY_PANE_TITLE",
+    "CLAWHIP_NOTIFY_WINDOW_INDEX",
+    "CLAWHIP_NOTIFY_PANE_INDEX",
+    # tmux sets these in every pane. agent-notify/status.py treats TMUX_PANE as the monitor pane and
+    # bin/agent-workflow-shutdown checks TMUX, so a live pane would change what those tests see.
+    "TMUX",
+    "TMUX_PANE",
 )
 
 

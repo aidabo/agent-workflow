@@ -38,7 +38,25 @@ class LiveEnvGuardProbe(unittest.TestCase):
             self.assertTrue((Path(workspace) / ".agent-workflow/state/tasks/task-a.json").exists())
 
 
+# Variables an agent pane is known to export (bin/agent-orchestrator-session, agent-notify/start-agents.sh, tmux).
+# Listed here on their own, not taken from LIVE_WORKFLOW_ENV, so dropping one from the guard fails a test.
+KNOWN_PANE_ENV = {
+    "AGENT_WORKFLOW_STATE_ROOT": "/live/state", "AGENT_WORKFLOW_WORKSPACE": "/live", "WORKSPACE": "/live",
+    "AGENT_WORKFLOW_HOME": "/live/11-agent-workflow", "AGENT_WORKFLOW_MONITOR_PANE_ID": "%9",
+    "AGENT_ORCHESTRATOR_SESSION": "agents", "AGENTS_YAML": "/live/agents.yaml", "AGENTS_PROJECT_ROOT": "/live",
+    "CROSS_REVIEW_HOME": "/live/cross-review", "AGENT_TOOLS_HOME": "/live/11-agent-workflow",
+    "CLAWHIP_NOTIFY_STATE_ROOT": "/live/state", "CLAWHIP_NOTIFY_PROJECT_ROOT": "/live",
+    "CLAWHIP_NOTIFY_SESSION": "agents", "CLAWHIP_NOTIFY_PANE_ID": "%1",
+    "TMUX": "/tmp/tmux-1000/default,1,0", "TMUX_PANE": "%1",
+}
+
+
 class LiveEnvGuardTests(unittest.TestCase):
+    def test_known_pane_variables_are_scrubbed(self):
+        environ = dict(KNOWN_PANE_ENV, PATH="/usr/bin", CROSS_REVIEW_AGENT="codex")
+        scrub_live_workflow_env(environ)
+        self.assertEqual(environ, {"PATH": "/usr/bin", "CROSS_REVIEW_AGENT": "codex"})
+
     def test_scrub_removes_only_live_session_variables(self):
         environ = {name: "/live" for name in LIVE_WORKFLOW_ENV}
         environ["PATH"] = "/usr/bin"
@@ -52,7 +70,8 @@ class LiveEnvGuardTests(unittest.TestCase):
         for module in modules:
             with self.subTest(module=module.name):
                 lines = module.read_text(encoding="utf-8").splitlines()
-                guard = next((i for i, line in enumerate(lines) if line.startswith("import _live_env_guard")), None)
+                guard = next((i for i, line in enumerate(lines)
+                              if line.startswith(("import _live_env_guard", "from _live_env_guard import"))), None)
                 self.assertIsNotNone(guard, "import _live_env_guard before any project import")
                 project = next((i for i, line in enumerate(lines)
                                 if line.startswith(("import ", "from ")) and _top_module(line) != "_live_env_guard"
@@ -74,8 +93,11 @@ class LiveEnvGuardTests(unittest.TestCase):
                 live_workspace = Path(live) / "workspace"
                 live_state.mkdir()
                 live_workspace.mkdir()
-                env = dict(os.environ, AGENT_WORKFLOW_STATE_ROOT=str(live_state),
-                           AGENT_WORKFLOW_WORKSPACE=str(live_workspace), WORKSPACE=str(live_workspace))
+                # Everything a live pane exports; the location variables point at the "live" temp dirs.
+                env = dict(os.environ, **KNOWN_PANE_ENV)
+                env.update(AGENT_WORKFLOW_STATE_ROOT=str(live_state), CLAWHIP_NOTIFY_STATE_ROOT=str(live_state),
+                           AGENT_WORKFLOW_WORKSPACE=str(live_workspace), WORKSPACE=str(live_workspace),
+                           AGENTS_PROJECT_ROOT=str(live_workspace), CLAWHIP_NOTIFY_PROJECT_ROOT=str(live_workspace))
                 env[CHILD_MARKER] = "1"
                 result = subprocess.run([sys.executable, *argv], cwd=ROOT, env=env,
                                         capture_output=True, text=True, timeout=120, check=False)
