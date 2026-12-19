@@ -60,6 +60,9 @@ class WorkflowConfigTests(unittest.TestCase):
             self.assertFalse(defaults["auto_plan_to_assign"])
             self.assertEqual(defaults["max_plan_review_rounds"], 3)
             self.assertIsNone(defaults["auto_continue_after_merge"])
+            self.assertTrue(defaults["continue_after_review"])
+            self.assertEqual(defaults["review_followup_mode"], "blocking")
+            self.assertEqual(defaults["max_merge_waiting_prs"], 30)
 
             path.write_text(
                 "auto_plan_to_assign: true\n"
@@ -81,6 +84,9 @@ class WorkflowConfigTests(unittest.TestCase):
             self.assertTrue(output["auto_continue_after_merge"])
 
             path.write_text("max_plan_review_rounds: 0\n")
+            with self.assertRaises(ValueError):
+                load_workflow_config(path)
+            path.write_text("max_merge_waiting_prs: 31\n")
             with self.assertRaises(ValueError):
                 load_workflow_config(path)
 

@@ -109,8 +109,15 @@ def task_dependency_done(task_id: str, by_id: dict[str, dict], seen: set[str] | 
     task = by_id.get(task_id)
     if not isinstance(task, dict):
         return False
+    if task.get("pr_outcome") == "closed_unmerged":
+        replacement = task.get("superseded_by")
+        return isinstance(replacement, str) and task_dependency_done(replacement, by_id, seen | {task_id})
     if task.get("state") == "done" or task.get("task_status") == "done":
-        return True
+        has_unmerged_pr = isinstance(task.get("pr"), int) and not task.get("merged_at")
+        if task.get("merge_waiting") is True and not task.get("merged_at"):
+            has_unmerged_pr = True
+        if not has_unmerged_pr:
+            return True
     successor = task.get("superseded_by")
     return isinstance(successor, str) and task_dependency_done(successor, by_id, seen | {task_id})
 
@@ -239,6 +246,8 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
         if latest_plan_work and latest_plan_work.get("task_status") == "ready_for_review":
             return f"人:plan/taskのreview結果を確認（plan={plan_id}）"
         if review_status == "needs_human":
+            if review.get("cross_review_status") == "reviewed":
+                return f"人:COMMENT指摘を確認してplanをapprove（plan={plan_id}）"
             return f"人がreview停止理由を確認（plan={plan_id}）"
         if review_status == "changes_requested":
             return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
@@ -594,6 +603,12 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             owner = short_text(task.get("agent") or "未割当", 12)
             progress = "作業中" if task.get("state") == "busy" else "割当待ち"
             label = f"{work_stage} {owner} {progress}"
+        elif ai_review.get("status") == "needs_human" and ai_review.get("cross_review_status") == "reviewed":
+            review_events = [event for event in event_history
+                             if event.get("plan_id") == plan_id and event.get("stage") == "plan_review"
+                             and event.get("action") == "plan_review_imported"]
+            round_count = ai_review.get("round") if isinstance(ai_review.get("round"), int) else max(1, len(review_events))
+            label = f"PlanReview {min(round_count, max_review_rounds)}/{max_review_rounds} (COMMENT確認・人のapprove待ち)"
         elif running:
             task = running[0]
             progress = "実行中" if task.get("state") == "busy" or task.get("task_status") == "in_progress" else "開始待ち"

@@ -118,7 +118,7 @@ bin/agent-workflow config --workspace "$PWD"
 AGENT_WORKFLOW_CONFIG=/path/to/workflow.yaml bin/agent-workflow config --workspace "$PWD"
 ```
 
-`continue_after_review`と`review_followup_mode`はagent/cross-reviewのruntime設定である。`continue_after_review: true`と`review_followup_mode: blocking|all`を有効にすると、選択されたreview reportが全件完了した後、reviewed HEADを基準にfollow-up task／worktreeを冪等生成し、既存のassign-ready経路へ渡す。既定は安全のため`false` / `none`である。
+`continue_after_review`と`review_followup_mode`はagent/cross-reviewのruntime設定である。既定は`true` / `blocking`で、workspaceに設定ファイルがない場合もレビュー完了後にblocking指摘のfollow-up task/worktreeを作り、実装workerをmerge前に解放する。逐次動作を維持する既存workspaceは`workflow.yaml`に`continue_after_review: false`と`review_followup_mode: none`を設定する。merge待ち上限は`max_merge_waiting_prs: 30`（1〜30）で変更できる。継続時も元PRは自動mergeせず、人がmergeする。
 
 application repositoryのpackage.jsonから呼ぶ場合は、次のようにします。
 
