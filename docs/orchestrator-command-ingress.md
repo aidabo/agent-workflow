@@ -11,7 +11,7 @@ agent-workflow orchestrator command \
   --idempotency-key "codex-$(date +%s%N)" --verb status
 ```
 
-provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackとして残る）。
+provider paneではshell adapterの`@orch`も使える。`command`と`cancel`はcontroller停止中に必要なため`@orch` adapterから直接実行する。`agent-workflow orchestrator command`はcontroller経由のworkflow commandをqueueするCLIである。
 
 ```bash
 @orch help
@@ -37,7 +37,7 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 
 `tasks --state STATE`はtask一覧を絞り込む。`status`は全体集計専用で、引数なしで使う。引数なしの`@orch`はhelpをstderrへ表示して終了コード2で終了する。
 
-`@orch command COMMAND_ID`はqueue内または完了済みcommandのstate/resultを読み取る。`@orch cancel COMMAND_ID`はqueued commandか、lease期限が切れて処理ownerが停止しているprocessing commandだけを取り消す。処理ownerがまだ動いているcommandはcancelできず、cancelは利用者が明示した場合だけ実行する。`@orch status`の`queue_summary`には5分以上queuedのcommandとlease期限切れprocessing commandが示される。
+`@orch command COMMAND_ID`はqueue内または完了済みcommandのstate/resultを読み取る。`@orch cancel COMMAND_ID`はqueued commandか、lease期限が切れて処理ownerが停止しているprocessing commandだけを取り消す。処理ownerがまだ動いているcommandはcancelできず、cancelは利用者が明示した場合だけ実行する。`@orch status`の`queue_summary`は5分以上queuedのcommandとlease期限切れprocessing commandを示し、ownerが停止したものだけをcancel可能なstaleとして区別する。
 
 `adopt`は`docs/plan.md`がapprovedと示すproject taskだけをworkflow stateへ明示採用する。source文書は変更せず、採用後もtaskは未割当で残る。source metadataが変わっても再実行は既存taskを変更せず、`source_changed`と現行source情報を返す。adopted planはworkflow summary/videoのinterview plan候補には含めない。
 
@@ -67,7 +67,7 @@ controller経由の変更commandは次の場所へ保存される（read-only co
 
 `agent-orchestrator-controller`がqueue内のcommandを処理する。同じidempotency keyとpayloadで再実行すると元のcommand IDを返し、異なるpayloadで同じkeyを再利用すると拒否する。既存のassignment lockがJSON mutationを直列化するため、複数paneから同時にqueueへ送信できる。
 
-読み取りcommandは`status`、`tasks`、`task`、`summary`で、adapterがstate JSONを直接読み取るためcontroller sessionが止まっていても応答する。変更commandはcontroller停止中も受け付けるが、`queued`は実行完了を意味しない。出力されたcommand_idを保持し、controller起動後にresultを確認する。`interview`と`answer`はfile-based interview run recordを変更し、`assign`は既存のstatus／plan／dependency／notification gateへ委譲する。SQLite化とprovider UI内のnative hookは後段のcontrol-plane課題であり、現在の正規fallbackは`@orch` shell adapterである。
+読み取りcommandは`status`、`tasks`、`task`、`command`、`summary`で、adapterがstate JSONを直接読み取るためcontroller sessionが止まっていても応答する。`cancel`もcontroller停止中に実行し、利用者の明示指示がある場合にqueued commandかowner停止済みprocessing commandを取り消す。その他の変更commandはcontroller停止中も受け付けるが、`queued`は実行完了を意味しない。出力されたcommand_idを保持し、controller起動後にresultを確認する。`interview`と`answer`はfile-based interview run recordを変更し、`assign`は既存のstatus／plan／dependency／notification gateへ委譲する。SQLite化とprovider UI内のnative hookは後段のcontrol-plane課題であり、現在の正規fallbackは`@orch` shell adapterである。
 
 `bin/agent-workflow orchestrator start`はcontroller pane、`agents.yaml`で設定したprovider pane、monitor paneを構成する。`start-orchestrator`は1 paneの互換commandとして残る。
 

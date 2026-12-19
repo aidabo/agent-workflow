@@ -159,12 +159,15 @@ def cancel_queued_command(root: Path, command_id: str, actor: str) -> dict[str, 
         if not command:
             raise ValueError(f"orchestrator command does not exist: {command_id}")
         state = command.get("state")
+        if state == "cancelled":
+            return command.get("result") or {"command_id": command_id, "state": "cancelled"}
         stale_processing = state == "processing" and _expired(command) and not _processing_owner_alive(command)
         if state != "queued" and not stale_processing:
             raise ValueError(f"only queued or abandoned processing commands can be cancelled (state={state or 'unknown'})")
         command.update({"state": "cancelled", "cancelled_by": actor, "cancelled_at": now(), "updated_at": now()})
         command.pop("lease_until", None)
         command.pop("processing_pid", None)
+        command.pop("processing_pid_start", None)
         command.pop("processing_token", None)
         result = {"command_id": command_id, "state": "cancelled", "cancelled_by": actor,
                   "cancelled_at": command["cancelled_at"], "verb": command.get("verb")}
@@ -187,6 +190,7 @@ def cancel_queued_command(root: Path, command_id: str, actor: str) -> dict[str, 
 def queue_summary(root: Path, stale_after_seconds: int = STALE_QUEUE_SECONDS) -> dict[str, Any]:
     queued = []
     processing = 0
+    expired_processing = []
     stale_processing = []
     base = queue_root(root)
     for path in sorted((base / "commands").glob("*.json")) if (base / "commands").is_dir() else []:
@@ -205,12 +209,16 @@ def queue_summary(root: Path, stale_after_seconds: int = STALE_QUEUE_SECONDS) ->
         elif state == "processing":
             processing += 1
             if _expired(command):
-                stale_processing.append({"command_id": command.get("command_id", path.stem),
-                                         "owner_alive": _processing_owner_alive(command)})
+                command_id = command.get("command_id", path.stem)
+                expired_processing.append(command_id)
+                if not _processing_owner_alive(command):
+                    stale_processing.append(command_id)
     stale = [item for item in queued if item["age_seconds"] >= stale_after_seconds]
     return {"queued": len(queued), "processing": processing, "stale_queued": len(stale),
             "stale_processing": len(stale_processing),
-            "stale_processing_command_ids": [item["command_id"] for item in stale_processing],
+            "expired_processing": len(expired_processing),
+            "expired_processing_command_ids": expired_processing,
+            "stale_processing_command_ids": stale_processing,
             "oldest_queued_seconds": max((item["age_seconds"] for item in queued), default=0),
             "stale_command_ids": [item["command_id"] for item in stale]}
 
@@ -862,6 +870,17 @@ def _processing_owner_alive(command: dict[str, Any]) -> bool:
         pid = int(command.get("processing_pid", 0))
         if pid < 1:
             return False
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+            fields = stat[stat.rfind(")") + 1:].split()
+            if len(fields) > 19:
+                if fields[0] == "Z":
+                    return False
+                recorded_start = command.get("processing_pid_start")
+                if recorded_start is not None and fields[19] != str(recorded_start):
+                    return False
+        except OSError:
+            pass
         os.kill(pid, 0)
         return True
     except (TypeError, ValueError, OverflowError, ProcessLookupError):
@@ -961,6 +980,13 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
             command["processing_at"] = time.time()
             command["lease_until"] = time.time() + 30
             command["processing_pid"] = os.getpid()
+            try:
+                process_stat = Path(f"/proc/{os.getpid()}/stat").read_text(encoding="ascii")
+                process_fields = process_stat[process_stat.rfind(")") + 1:].split()
+                if len(process_fields) > 19:
+                    command["processing_pid_start"] = process_fields[19]
+            except OSError:
+                pass
             command["processing_token"] = uuid.uuid4().hex
             command["updated_at"] = now()
             processing_token = command["processing_token"]
@@ -977,6 +1003,7 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
             command["state"] = result["state"]
             command.pop("lease_until", None)
             command.pop("processing_pid", None)
+            command.pop("processing_pid_start", None)
             command.pop("processing_token", None)
             command["updated_at"] = now()
             atomic_write(path, command)

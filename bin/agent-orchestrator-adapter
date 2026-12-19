@@ -37,8 +37,12 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
         return verb, {}
     if verb == "command" and len(tokens) == 1:
         return verb, {"command_id": safe_id(tokens[0], "command_id")}
+    if verb == "command":
+        raise ValueError("command requires COMMAND_ID")
     if verb == "cancel" and len(tokens) == 1:
         return verb, {"command_id": safe_id(tokens[0], "command_id")}
+    if verb == "cancel":
+        raise ValueError("cancel requires COMMAND_ID")
     if verb == "review" and len(tokens) == 2 and tokens[0] == "ack":
         return "review-ack", {"event_id": safe_id(tokens[1], "event_id")}
     if verb == "task" and len(tokens) == 1:
@@ -63,19 +67,21 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
             params["plan_id"] = safe_id(params["plan_id"], "plan_id")
         return verb, params
     if verb == "plan":
-        if tokens and tokens[0] == "approve":
-            if len(tokens) != 2:
-                raise ValueError("plan approve requires PLAN_ID")
+        if tokens and tokens[0] == "approve" and len(tokens) == 2:
             return verb, {"action": "approve", "plan_id": safe_id(tokens[1], "plan_id")}
-        if tokens and not tokens[0].startswith("--"):
-            return verb, {"title": " ".join(tokens)}
         params = {}
-        index = 0
         options = {"--requirement-id": "requirement_id", "--plan-id": "plan_id", "--title": "title"}
+        option_index = next((i for i, token in enumerate(tokens) if token.startswith("--")), len(tokens))
+        if option_index:
+            params["title"] = " ".join(tokens[:option_index])
+            tokens = tokens[option_index:]
+        index = 0
         while index < len(tokens):
             key = options.get(tokens[index])
             if not key or index + 1 >= len(tokens):
-                raise ValueError("plan accepts --requirement-id ID, --plan-id ID, and --title TEXT")
+                raise ValueError("plan accepts TEXT, --requirement-id ID, --plan-id ID, and --title TEXT")
+            if key == "title" and "title" in params:
+                raise ValueError("plan title was provided more than once")
             params[key] = tokens[index + 1]
             index += 2
         for key in ("requirement_id", "plan_id"):

@@ -101,7 +101,7 @@ bin/agent-workflow agent orch
 @orch stop    # または @orch down
 ```
 
-`@orch`の役割と人・orchestrator・workerの境界は[orchestrator role](docs/orchestrator-role.md)、改善順序と進捗は[orchestrator improvement plan](docs/orchestrator-improvement-plan.md)を参照してください。`status`、`tasks`、`task`、`summary`はcontroller sessionが停止中でも即時に読み取れます。interview・plan・assignなどの変更commandはcontrollerへqueueされます。
+`@orch`の役割と人・orchestrator・workerの境界は[orchestrator role](docs/orchestrator-role.md)、改善順序と進捗は[orchestrator improvement plan](docs/orchestrator-improvement-plan.md)を参照してください。`status`、`tasks`、`task`、`command`、`summary`はcontroller sessionが停止中でも即時に読み取れます。`cancel`もcontroller停止中に実行でき、queuedまたはlease期限切れでowner processが終了したcommandを取り消します。interview・plan・assignなどの変更commandはcontrollerへqueueされます。
 
 `agent orch`はorchestratorを先にdetach起動し、その後worker sessionを起動します。orchestratorが起動できない場合もworkerは継続します。`start`/`stop`はqueue commandではなくtmux sessionの起動・停止です。
 

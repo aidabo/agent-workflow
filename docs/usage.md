@@ -77,7 +77,7 @@ REPOS=(
 
 `status pipeline-events`は`<state-root>/pipeline/events.jsonl`から直近の状態遷移だけを返す。directory/fileは0700/0600で作成し、会話本文やprovider promptは記録しない。unsafe IDまたは秘密値を含むイベントは安全のため記録を省略する。例: `{"stage":"interview","action":"summary_confirmed","status":"succeeded","task_id":"task-001"}`。`--limit`は1〜500件を指定する。
 
-worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。`@orch status`はqueueの滞留状況も表示します。`@orch command COMMAND_ID`でcommandの状態と結果を確認し、`@orch cancel COMMAND_ID`でqueued中のcommandを取り消せます。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch adopt`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
+worker session内の任意paneでは、`@orch start`（`@orch up`）でorchestrator sessionを起動し、`@orch stop`（`@orch down`）で停止できます。これらはtmuxのsession操作です。`@orch status`はqueueの滞留状況も表示します。`@orch command COMMAND_ID`でcommandの状態と結果を確認し、`@orch cancel COMMAND_ID`でqueued中、またはlease期限切れでowner processが終了したprocessing commandを取り消せます。controllerを通るworkflow操作は、利用者向けには`@orch status`、`@orch tasks`、`@orch task`、`@orch interview`、`@orch adopt`、`@orch assign`、`@orch explain-video`を使います。interviewの質問・回答・closeはagentが内部処理し、利用者はrun IDを入力しません。
 
 `@orch status` と `@orch tasks` はworkspaceの `agent-context.json` に登録された各repositoryの `docs/` も読み取り、Markdownからplan/task参照を `project_artifacts` / `project_tasks` として返します。各記録にはsource pathと最終更新時刻が付きます。同じrepository内の複数文書にあるtask IDは1件にまとめ、workflow state JSONへは取り込みません。未mergeのPR branchは登録repositoryのcheckoutへ反映されるまで表示されません。割当やstate更新は引き続きworkflow state上のtaskだけが対象です。`tasks --state`はworkflow JSONのtaskだけを絞り、読み取り専用の`project_tasks`は絞りません。登録パスの読み取り警告は`project_artifacts_warnings`で確認できます。
 
