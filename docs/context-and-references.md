@@ -8,6 +8,18 @@ data、taskの正本、秘密情報の保管場所ではありません。agent�
 orchestrator provider は起動時にworkspace defaultsと、workflow checkoutが登録repoまたは同じgit worktree群に一致した場合のproject設定をpromptへ受け取ります。一意に特定できない場合はproject固有設定を使わず、その旨を表示します。必要な場合は `AGENT_WORKFLOW_CONTEXT_PROJECT` に `projects` のkeyを指定して選択できます。
 
 ```bash
+export AGENT_WORKFLOW_CONTEXT_PROJECT=11-agent-workflow
+```
+
+overrideが未登録keyの場合、またはcheckoutを一意に特定できない場合、promptには「only workspace defaults are loaded」と表示されます。設定済みkeyは次で確認できます。
+
+```bash
+python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["projects"]))' "$WORKSPACE/agent-context.json"
+```
+
+`agent-orchestrator-session` はこのoverrideをprovider paneへ明示的に渡します。
+
+```bash
 bin/agent-status context \
   --context-file "$WORKSPACE/agent-context.json" \
   --project 01-ghost-front \
