@@ -16,7 +16,7 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.orchestrator_queue import enqueue, execute, inspect_command, cancel_queued_command, process_once, resolve_auto_assign_agents
+from agent_workflow.orchestrator_queue import enqueue, execute, inspect_command, cancel_queued_command, process_once, resolve_auto_assign_agents, _process_identity, _processing_owner_alive
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 
@@ -41,6 +41,12 @@ class OrchestratorQueueTests(unittest.TestCase):
                              ("plan", {"title": "CSV export", "requirement_id": "req-001"}))
             self.assertEqual(ADAPTER.normalize('@orch plan "approve the export flow"'),
                              ("plan", {"title": "approve the export flow"}))
+            self.assertEqual(ADAPTER.normalize("@orch plan --title approve"),
+                             ("plan", {"title": "approve"}))
+            with self.assertRaisesRegex(ValueError, "approve requires PLAN_ID"):
+                ADAPTER.normalize("@orch plan approve")
+            self.assertEqual(ADAPTER.normalize("@orch plan approve plan-1 extra"),
+                             ("plan", {"title": "approve plan-1 extra"}))
             queued = enqueue(workspace, root, "codex", "plan", {}, "cancel-key")
             before = json.loads((root / "orchestrator/commands" / f"{queued['command_id']}.json").read_text())
             self.assertEqual(inspect_command(root, queued["command_id"])["state"], "queued")
@@ -148,6 +154,17 @@ class OrchestratorQueueTests(unittest.TestCase):
             path.write_text(json.dumps(command))
             with self.assertRaisesRegex(ValueError, "state=succeeded"):
                 cancel_queued_command(root, queued["command_id"], "codex")
+
+    def test_processing_owner_identity_rejects_pid_reuse_and_zombie(self):
+        pid = os.getpid()
+        identity = _process_identity(pid)
+        self.assertIsNotNone(identity)
+        command = {"processing_pid": pid, "processing_pid_start": identity[1]}
+        self.assertTrue(_processing_owner_alive(command))
+        command["processing_pid_start"] = "different-start-time"
+        self.assertFalse(_processing_owner_alive(command))
+        with patch("agent_workflow.orchestrator_queue._process_identity", return_value=("Z", identity[1])):
+            self.assertFalse(_processing_owner_alive({"processing_pid": pid, "processing_pid_start": identity[1]}))
 
     def test_expired_abandoned_processing_command_is_stale_and_cancellable(self):
         with tempfile.TemporaryDirectory() as tmp:

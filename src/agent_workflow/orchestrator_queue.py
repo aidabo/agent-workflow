@@ -865,22 +865,31 @@ def _expired(command: dict[str, Any]) -> bool:
         return True
 
 
+def _process_identity(pid: int) -> tuple[str, str] | None:
+    """Return Linux process state and start-time ticks to distinguish PID reuse."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fields = stat[stat.rfind(")") + 1:].split()
+    if len(fields) <= 19:
+        return None
+    return fields[0], fields[19]
+
+
 def _processing_owner_alive(command: dict[str, Any]) -> bool:
     try:
         pid = int(command.get("processing_pid", 0))
         if pid < 1:
             return False
-        try:
-            stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
-            fields = stat[stat.rfind(")") + 1:].split()
-            if len(fields) > 19:
-                if fields[0] == "Z":
-                    return False
-                recorded_start = command.get("processing_pid_start")
-                if recorded_start is not None and fields[19] != str(recorded_start):
-                    return False
-        except OSError:
-            pass
+        identity = _process_identity(pid)
+        if identity:
+            state, start_time = identity
+            if state == "Z":
+                return False
+            recorded_start = command.get("processing_pid_start")
+            if recorded_start is not None and start_time != str(recorded_start):
+                return False
         os.kill(pid, 0)
         return True
     except (TypeError, ValueError, OverflowError, ProcessLookupError):
@@ -980,13 +989,9 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
             command["processing_at"] = time.time()
             command["lease_until"] = time.time() + 30
             command["processing_pid"] = os.getpid()
-            try:
-                process_stat = Path(f"/proc/{os.getpid()}/stat").read_text(encoding="ascii")
-                process_fields = process_stat[process_stat.rfind(")") + 1:].split()
-                if len(process_fields) > 19:
-                    command["processing_pid_start"] = process_fields[19]
-            except OSError:
-                pass
+            process_identity = _process_identity(os.getpid())
+            if process_identity:
+                command["processing_pid_start"] = process_identity[1]
             command["processing_token"] = uuid.uuid4().hex
             command["updated_at"] = now()
             processing_token = command["processing_token"]
