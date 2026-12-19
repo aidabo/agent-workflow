@@ -239,6 +239,8 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
         if latest_plan_work and latest_plan_work.get("task_status") == "ready_for_review":
             return f"人:plan/taskのreview結果を確認（plan={plan_id}）"
         if review_status == "needs_human":
+            if review.get("cross_review_status") == "reviewed":
+                return f"人:COMMENT指摘を確認してplanをapprove（plan={plan_id}）"
             return f"人がreview停止理由を確認（plan={plan_id}）"
         if review_status == "changes_requested":
             return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
@@ -603,6 +605,12 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             plans = {item.get("plan_id"): item for item in plan_records if isinstance(item.get("plan_id"), str)}
             reason = unassigned_reason(unassigned[0], by_id, plans, records)
             label = f"Queue {len(unassigned)}件 (理由: {short_text(reason, 38)})"
+        elif ai_review.get("status") == "needs_human" and ai_review.get("cross_review_status") == "reviewed":
+            review_events = [event for event in event_history
+                             if event.get("plan_id") == plan_id and event.get("stage") == "plan_review"
+                             and event.get("action") == "plan_review_imported"]
+            round_count = ai_review.get("round") if isinstance(ai_review.get("round"), int) else max(1, len(review_events))
+            label = f"PlanReview {min(round_count, max_review_rounds)}/{max_review_rounds} (COMMENT確認・人のapprove待ち)"
         elif ai_review.get("status") in {"pending", "changes_requested", "needs_human"}:
             review_events = [event for event in event_history
                              if event.get("plan_id") == plan_id and event.get("stage") == "plan_review"

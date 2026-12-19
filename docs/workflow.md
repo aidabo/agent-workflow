@@ -77,6 +77,8 @@ max_plan_review_rounds: 3
 
 `auto_plan_to_assign`は既定でfalse、`max_plan_review_rounds`は3。`auto_plan_to_assign: true`の場合、controllerはworkflow docs PRの現HEADが全reviewerに承認され、findingsがなく、PRがOPENまたはMERGEDであることを確認した後にplanを承認して`assign-ready`へ進める。OPENのdocs PRはcross-review済みならmerge待ちにせずplan workの根拠として使うため、docs PR自体は未mergeで残る場合がある。承認時点のdocs PR headをplanの根拠として固定する。後からdocs PRをpush/closeしても既に割り当てたtaskは書き換えず、仕様変更はrevisionとして扱う。自動承認はlow/medium riskだけを対象にし、high/unknown riskや不完全なreviewは`needs_human`で止める。high riskを人が引き受ける場合は、riskを確認して`agent-status plan-review --plan-id <id> --review-status approved --clear-findings`を実行し、docs PRをmergeしてから`agent-status plan-approve --plan-id <id>`で承認する。設定・worker stateの問題は`needs_human`へ記録し、修正後に`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開できる。`auto_plan_to_assign: false`では従来どおり人がplanを承認し、workflow docs PRのmergeも必要である。実装taskのPR mergeは引き続き人が行う。
 
+docs PRの全reviewerがblocking指摘なしのCOMMENTを返した場合、cross-review状態は`reviewed`になる。planは自動承認せず`needs_human`として表示する。reportと指摘を確認後、`agent-status plan-review --plan-id <id> --review-status approved --clear-findings`でreviewを明示承認し、docs PRをmergeしてから`agent-status plan-approve --plan-id <id>`を実行する。
+
 `max_plan_review_rounds`はplan docs PRのcross-review/revision往復の上限である。上限で指摘が残ると`needs_human`になり、自動再割当を止める。人が追加roundを許可する場合はworkflow.yamlの上限を増やし、対象planだけを`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開する。`auto_continue_after_merge`は現時点では設定値の読み込みだけで、merge後dispatchへの実行時効果はない。
 
 `blocking`はCHANGES_REQUESTED、[高]／[中]指摘、テスト失敗、秘密値検出をfollow-up対象にする。`all`はこれに加えてreviewerの提案も対象にする。既存taskがある場合はtaskを上書きせず、欠けたfollow-up eventだけを補修する。
@@ -113,7 +115,7 @@ monitor / advance / resume が再読込
 
 ## monitorの計画・設計欄
 
-計画・設計欄はplanの履歴一覧ではなくworkflowの現在地カードである。plan-work実行中は
+計画・設計欄はplanの履歴一覧ではなくworkflowの現在地カードである。blocking指摘なしのCOMMENTを受けたplanは「COMMENT確認・人のapprove待ち」と表示する。plan-work実行中は
 `現在: plan/taskレビュー中 | plan=<id> | 担当=<agent> | 入力=自動送信済み | 次=完了後にreview確認`、
 review完了後は`現在: review確認待ち | plan=<id> | 担当=<agent> | 次=人がreview結果を確認`となる。
 plan操作待ちは`現在: <label> | plan=<id>`形式で、担当と次操作をlabel内の`人:`／`agent:`で示す。docs PRのmerge状態はplan guidanceには出さず、`workflow-artifacts`で確認する。完了条件欄はまだ表示しない。

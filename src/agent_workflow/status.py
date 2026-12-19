@@ -2827,6 +2827,8 @@ def _workflow_stage(plan: dict[str, Any], tasks: list[dict[str, Any]]) -> tuple[
         if review.get("status") == "approved":
             return "plan_human_review", "docs PRをmerge後にplan approve"
         if review.get("status") == "needs_human":
+            if review.get("cross_review_status") == "reviewed":
+                return "plan_human_review", "blockingなしCOMMENTを確認後、planを人が承認"
             return "plan_human_review", "review停止理由を人が確認"
         if any(task.get("phase") == "docs_human_review" for task in tasks):
             return "plan_human_review", "docs PRを確認・merge"
@@ -2989,9 +2991,15 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
     if not isinstance(review, dict) or review.get("github_repo") != repo or review.get("number") != docs_pr["number"]:
         raise ValueError("cross-review status does not match the workflow docs PR")
     head = review.get("head_sha")
-    status = review.get("status")
-    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head) or status not in PLAN_REVIEW_STATUSES:
+    cross_review_status = review.get("status")
+    if (not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head)
+            or cross_review_status not in PLAN_REVIEW_STATUSES):
         raise ValueError("cross-review status is missing a valid head or review state")
+    status = cross_review_status
+    human_review_reason = None
+    if cross_review_status == "reviewed":
+        status = "needs_human"
+        human_review_reason = "cross-review completed with non-blocking COMMENT; human plan approval is required"
     findings = []
     for provider, result in sorted((review.get("reviews") or {}).items()):
         if isinstance(result, dict):
@@ -3001,8 +3009,9 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
                 "tests_failed": bool(result.get("tests_failed")), "secrets": bool(result.get("secrets")),
                 "report": result.get("report"),
             }, ensure_ascii=False, sort_keys=True))
-    if status == "needs_human" and review.get("reason"):
-        findings.append(str(review["reason"]))
+    reason = human_review_reason or review.get("reason")
+    if status == "needs_human" and reason:
+        findings.append(str(reason))
     with assignment_lock(root):
         plan = read_object(plan_path_value, "plan")
         previous = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
@@ -3024,10 +3033,12 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         next_review = {
             **previous,
             "status": status,
+            "cross_review_status": cross_review_status,
+            "human_review_reason": human_review_reason,
             "critic_findings": findings if status in {"changes_requested", "needs_human"} else [],
             "verifier_findings": [],
             "head_sha": head,
-            "reviewed_head": head if status in {"approved", "reviewed", "changes_requested"} else previous_head,
+            "reviewed_head": head if cross_review_status in {"approved", "reviewed", "changes_requested"} else previous_head,
             "expected_reviewers": review.get("expected_reviewers", []),
             "missing_reviewers": review.get("missing_reviewers", []),
             "pr_state": review.get("pr_state"),
@@ -3037,12 +3048,12 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         }
         if status == "needs_human":
             automation["blocked"] = {
-                "reason": review.get("reason") or "cross-review requires human attention",
+                "reason": reason or "cross-review requires human attention",
                 "head_sha": head, "no_docs_pr": False, "retryable": False, "blocked_at": now(),
             }
         review_keys = (
-            "status", "critic_findings", "verifier_findings", "head_sha", "reviewed_head", "round",
-            "expected_reviewers", "missing_reviewers", "pr_state", "history",
+            "status", "cross_review_status", "human_review_reason", "critic_findings", "verifier_findings",
+            "head_sha", "reviewed_head", "round", "expected_reviewers", "missing_reviewers", "pr_state", "history",
         )
         review_unchanged = all(previous.get(key) == next_review.get(key) for key in review_keys)
         if not review_unchanged or automation != (plan.get("workflow_automation") or {}):

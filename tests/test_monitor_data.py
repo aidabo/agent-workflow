@@ -600,6 +600,22 @@ class MonitorDataTests(unittest.TestCase):
             self.assertTrue(any("次=人:review停止理由を確認" in line for line in lines))
             self.assertTrue(any("案内: 人がreview結果とproviderエラー" in line for line in lines))
 
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "needs_human", "cross_review_status": "reviewed"},
+            }))
+            lines = format_orchestrator_lines(root)
+            self.assertTrue(any("次=人:COMMENT指摘を確認してplanをapprove" in line for line in lines))
+            pipeline = workflow_pipeline_lines(root, [], [json.loads((root / "plans/plan.json").read_text())], [], max_rows=4)
+            self.assertTrue(any("COMMENT確認・人のapprove待ち" in line for line in pipeline))
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "approved", "cross_review_status": "reviewed", "critic_findings": []},
+            }))
+            pipeline = workflow_pipeline_lines(root, [], [json.loads((root / "plans/plan.json").read_text())], [], max_rows=4)
+            self.assertTrue(any("人のapprove待ち" in line for line in pipeline))
+            self.assertFalse(any("COMMENT確認・人のapprove待ち" in line for line in pipeline))
+
     def test_unassigned_next_step_distinguishes_missing_and_invalid_gates(self):
         from agent_workflow.monitor_data import unassigned_next_step
         self.assertEqual(unassigned_next_step("plan=missing"), "planの作成/登録")

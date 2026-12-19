@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from agent_workflow.context import available_images, resolve_context
 from agent_workflow.monitor_data import format_task_lines
-from agent_workflow.status import append_pipeline_event, atomic_write, auto_approve_and_assign_plan, latest_review, main, reject_secret, sweep_stale
+from agent_workflow.status import _workflow_stage, append_pipeline_event, atomic_write, auto_approve_and_assign_plan, latest_review, main, reject_secret, sweep_stale
 
 
 class StatusTests(unittest.TestCase):
@@ -70,7 +70,10 @@ class StatusTests(unittest.TestCase):
             review = {
                 "github_repo": "owner/repo", "number": 17, "head_sha": head,
                 "status": "reviewed", "pr_state": "OPEN", "expected_reviewers": ["claude", "deepseek"],
-                "missing_reviewers": [], "reviews": {},
+                "missing_reviewers": [], "reviews": {
+                    "claude": {"verdict": "COMMENT", "sev": {"低": 1}, "report": "reports/claude.md"},
+                    "deepseek": {"verdict": "COMMENT", "sev": {"低": 0}, "report": "reports/deepseek.md"},
+                },
             }
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
@@ -80,8 +83,27 @@ class StatusTests(unittest.TestCase):
                     "--plan-id", "plan-1",
                 ]), 0)
             result = json.loads(output.getvalue())
-            self.assertEqual(result["review"]["status"], "reviewed")
+            self.assertEqual(result["review"]["status"], "needs_human")
+            self.assertEqual(result["review"]["cross_review_status"], "reviewed")
             self.assertEqual(result["review"]["reviewed_head"], head)
+            self.assertTrue(result["review"]["critic_findings"])
+            self.assertEqual(_workflow_stage(json.loads(plan_path.read_text()), []),
+                             ("plan_human_review", "blockingなしCOMMENTを確認後、planを人が承認"))
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
+            def sync_plan_review(command, **_kwargs):
+                if any("workflow-review-sync" in str(part) for part in command):
+                    plan = json.loads(plan_path.read_text())
+                    return SimpleNamespace(returncode=0, stdout=json.dumps({
+                        "plan_id": "plan-1", "review": plan["ai_review"],
+                    }), stderr="")
+                self.fail(f"unexpected workflow advancement subprocess: {command}")
+
+            with patch("agent_workflow.status.subprocess.run", side_effect=sync_plan_review), contextlib.redirect_stdout(output := io.StringIO()):
+                self.assertEqual(main([
+                    "workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root),
+                ]), 0)
+            self.assertEqual(json.loads(output.getvalue())["workflows"][0]["state"], "needs_human")
             self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
 
     def test_task_transition_events_are_private_and_readable(self):
