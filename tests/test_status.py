@@ -14,7 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.context import resolve_context
+from agent_workflow.context import available_images, resolve_context
 from agent_workflow.monitor_data import format_task_lines
 from agent_workflow.status import append_pipeline_event, atomic_write, auto_approve_and_assign_plan, latest_review, main, reject_secret, sweep_stale
 
@@ -2202,6 +2202,27 @@ class StatusTests(unittest.TestCase):
 
 
 class ContextTests(unittest.TestCase):
+    def test_available_images_lists_latest_twenty_regular_image_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = [root / f"Screenshot_{index}.png" for index in range(22)]
+            for index, path in enumerate(paths):
+                path.write_bytes(b"image")
+                os.utime(path, (index + 1, index + 1))
+            text_file = root / "notes.txt"
+            text_file.write_text("not an image")
+            symlink = root / "Screenshot_link.png"
+            symlink.symlink_to(paths[-1])
+
+            result = available_images([str(root)])
+
+        image_paths = [entry["path"] for entry in result]
+        self.assertEqual(len(image_paths), 20)
+        self.assertEqual(image_paths[0], str(paths[-1]))
+        self.assertNotIn(str(paths[0]), image_paths)
+        self.assertNotIn(str(symlink), image_paths)
+        self.assertFalse(any(path.endswith("notes.txt") for path in image_paths))
+
     def test_merges_defaults_project_and_task_and_denies_sensitive_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -897,6 +897,16 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("次=run tests PR=#72 test=passed review=approved", line)
         self.assertLessEqual(display_width(line), 180)
 
+    def test_monitor_task_rows_can_leave_pr_review_verdict_to_cross_review_section(self):
+        record = {"task_id": "task-1", "agent": "codex", "phase": "coding", "state": "busy",
+                  "next_action": "wait for reviewer", "pr": 72, "test": {"status": "passed"},
+                  "review": {"status": "changes_requested"}}
+        with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((180, 24))):
+            line = format_task_lines(records=[record], include_review_status=False)[0]
+        self.assertIn("PR=#72", line)
+        self.assertIn("test=passed", line)
+        self.assertNotIn("review=", line)
+
     def test_wide_task_columns_align_across_different_labels(self):
         records = [
             {"task_id": "task-one", "agent": "codex", "phase": "coding", "state": "busy"},

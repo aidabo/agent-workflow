@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -55,16 +56,50 @@ def merge_unique(values: list[str]) -> list[str]:
     return result
 
 
-def resolve_context(context_file: Path, project: str | None, task_file: str | None) -> dict[str, Any]:
-    data = json.loads(context_file.read_text(encoding="utf-8"))
+def context_projects(data: Any) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise ValueError("context config must be a JSON object")
+    projects = data.get("projects")
+    if projects is None:
+        return {}
+    if not isinstance(projects, dict):
+        raise ValueError("context config projects must be a JSON object")
+    return projects
+
+
+def available_images(screenshot_dirs: list[str], limit: int = 20) -> list[dict[str, str]]:
+    extensions = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+    images: dict[str, float] = {}
+    for directory in screenshot_dirs:
+        try:
+            for path in Path(directory).iterdir():
+                if path.suffix.lower() not in extensions or path.is_symlink() or not path.is_file():
+                    continue
+                stat = path.stat()
+                images[str(path.resolve())] = stat.st_mtime
+        except OSError:
+            continue
+    return [
+        {"path": path, "modified": datetime.fromtimestamp(mtime).astimezone().isoformat(timespec="seconds")}
+        for path, mtime in sorted(images.items(), key=lambda item: item[1], reverse=True)[:limit]
+    ]
+
+
+def resolve_context_data(data: Any, context_file: Path, project: str | None,
+                         task_file: str | None) -> dict[str, Any]:
+    projects = context_projects(data)
     workspace_value = data.get("workspace_root")
     if not workspace_value:
         raise ValueError("context config requires workspace_root")
     workspace = expand_path(str(workspace_value), context_file.parent)
-    project_data = (data.get("projects") or {}).get(project or "", {})
+    project_data = projects.get(project or "", {})
+    if not isinstance(project_data, dict):
+        raise ValueError(f"project config must be a JSON object: {project}")
     task_data: dict[str, Any] = {}
     if task_file:
         task_data = json.loads(Path(task_file).expanduser().read_text(encoding="utf-8"))
+        if not isinstance(task_data, dict):
+            raise ValueError("task context must be a JSON object")
 
     dirs: dict[str, list[str]] = {}
     warnings: list[str] = []
@@ -107,6 +142,12 @@ def resolve_context(context_file: Path, project: str | None, task_file: str | No
         "repo_dir": repo_dir,
         "screenshots": merge_unique(screenshots),
         "screenshot_dirs": dirs["screenshot_dirs"],
+        "available_images": available_images(dirs["screenshot_dirs"]),
         "reference_dirs": dirs["reference_dirs"],
         "warnings": warnings,
     }
+
+
+def resolve_context(context_file: Path, project: str | None, task_file: str | None) -> dict[str, Any]:
+    data = json.loads(context_file.read_text(encoding="utf-8"))
+    return resolve_context_data(data, context_file, project, task_file)

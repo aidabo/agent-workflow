@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -448,6 +449,99 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("既存PR・review結果", prompt)
         self.assertIn("plan approve、task assign、merge", prompt)
         self.assertIn("needs_humanとして報告", prompt)
+
+    def test_assignment_prompt_includes_resolved_context_images_and_cross_review_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "repo"
+            worktree = workspace / "task-worktree"
+            images = workspace / "images"
+            refs = workspace / "references"
+            state = workspace / ".agent-workflow" / "state"
+            for path in (repo, worktree, images, refs, state / "tasks"):
+                path.mkdir(parents=True, exist_ok=True)
+            screenshot = images / "Screenshot_5.png"
+            screenshot.write_bytes(b"image placeholder")
+            (workspace / "agent-context.json").write_text(json.dumps({
+                "workspace_root": str(workspace),
+                "default_screenshot_dirs": [str(images)],
+                "default_reference_dirs": [str(refs)],
+                "projects": {"sample-project": {
+                    "repo": "owner/repo", "repo_dir": str(repo),
+                }},
+            }))
+            (state / "tasks" / "task-1.json").write_text(json.dumps({
+                "repo_dir": str(worktree), "screenshots": [str(screenshot)],
+            }))
+
+            prompt = STATUS.assignment_prompt({
+                "task_id": "task-1", "repo": "owner/repo", "repo_dir": str(worktree),
+            }, str(workspace), str(state))
+
+        self.assertIn(str(screenshot), prompt)
+        self.assertIn(str(images), prompt)
+        self.assertIn("Screenshot_5.png", prompt)
+        self.assertIn(str(ROOT / "cross-review/PROTOCOL.md"), prompt)
+        self.assertIn('ls "$CROSS_REVIEW_HOME/inbox/$CROSS_REVIEW_AGENT"', prompt)
+        self.assertIn("cross-review通知は副作業です", prompt)
+        self.assertIn("専用backend subprocess/subagent", prompt)
+        self.assertIn("担当paneを維持", prompt)
+        self.assertIn("絶対パス", prompt)
+
+    def test_assignment_prompt_treats_missing_context_as_optional(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = STATUS.assignment_prompt({"task_id": "task-1"}, tmp)
+        self.assertIn("agent-context.json は未設定です", prompt)
+        self.assertNotIn("context 解決に失敗しました", prompt)
+        self.assertNotIn("agent-context.json not found", prompt)
+
+    def test_assignment_prompt_reports_invalid_context_without_stopping_delivery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            for contents in ("[]", json.dumps({"workspace_root": tmp, "projects": []})):
+                (workspace / "agent-context.json").write_text(contents)
+                prompt = STATUS.assignment_prompt({"task_id": "task-1"}, tmp)
+                self.assertIn("could not resolve agent context", prompt)
+                self.assertIn("context 解決に失敗しました", prompt)
+
+    def test_assignment_context_does_not_read_invalid_task_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            images = workspace / "images"
+            images.mkdir()
+            state = workspace / ".agent-workflow" / "state"
+            (state / "tasks").mkdir(parents=True)
+            invalid_task = state / "escape.json"
+            invalid_task.write_text(json.dumps({"screenshots": [str(images / "must-not-appear.png")]}))
+            (workspace / "agent-context.json").write_text(json.dumps({
+                "workspace_root": str(workspace), "default_screenshot_dirs": [str(images)],
+            }))
+            prompt = STATUS.assignment_prompt({"task_id": "../escape"}, tmp, str(state))
+        self.assertNotIn("must-not-appear.png", prompt)
+
+    def test_assignment_context_resolves_project_from_task_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "repo"
+            worktree = workspace / "repo-task"
+            repo.mkdir()
+            subprocess.run(["git", "init", str(repo)], capture_output=True, check=True)
+            (repo / "README.md").write_text("project")
+            subprocess.run(["git", "-C", str(repo), "add", "README.md"], capture_output=True, check=True)
+            subprocess.run([
+                "git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                "commit", "-m", "initial",
+            ], capture_output=True, check=True)
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "--detach", str(worktree), "HEAD"],
+                           capture_output=True, check=True)
+            (workspace / "agent-context.json").write_text(json.dumps({
+                "workspace_root": str(workspace),
+                "projects": {"sample-project": {"repo_dir": str(repo)}},
+            }))
+
+            prompt = STATUS.assignment_prompt({"task_id": "task-1", "repo_dir": str(worktree)}, tmp)
+
+        self.assertIn('"project": "sample-project"', prompt)
 
     def test_plan_work_prompt_keeps_implementation_branch_out_of_scope(self):
         prompt = STATUS.assignment_prompt({"task_id": "plan-work-review-p", "plan_id": "p", "plan_work": True})

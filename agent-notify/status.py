@@ -35,6 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from agent_workflow.context import check_path, context_projects, expand_path, resolve_context_data
 from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_pipeline_lines, workflow_selected_plan
 
 HERE = Path(__file__).resolve().parent
@@ -237,7 +238,75 @@ def idle_delivery_target(rows: list[tuple[str, str, str]], workspace: str, repo_
     return matches[0] if len(matches) == 1 else None
 
 
-def assignment_prompt(event: dict) -> str:
+def assignment_context(workspace: str, state_root_dir: str, event: dict) -> dict:
+    context_file = Path(workspace).expanduser() / "agent-context.json"
+    if not context_file.is_file():
+        return {"status": "not_configured"}
+
+    try:
+        config = json.loads(context_file.read_text(encoding="utf-8"))
+        projects = context_projects(config)
+        project = event.get("project")
+        if project not in projects:
+            repo = event.get("repo")
+            matches = [name for name, value in projects.items()
+                       if isinstance(value, dict) and repo and value.get("repo") == repo]
+            if len(matches) == 1:
+                project = matches[0]
+            else:
+                repo_dir = event.get("repo_dir")
+                matches = []
+                if isinstance(repo_dir, str) and repo_dir:
+                    workspace_path = expand_path(str(config.get("workspace_root", "")), context_file.parent)
+                    allow_external = bool(config.get("allow_external_nonsecret", False))
+                    task_repo = expand_path(repo_dir, workspace_path)
+                    try:
+                        check_path(task_repo, workspace_path, allow_external)
+                    except (OSError, ValueError):
+                        task_repo = None
+
+                    def common_git_dir(path: Path | None) -> Path | None:
+                        if path is None or not path.is_dir():
+                            return None
+                        result = subprocess.run(
+                            ["git", "-C", str(path), "rev-parse", "--git-common-dir"],
+                            capture_output=True, text=True, timeout=2, check=False,
+                        )
+                        if result.returncode != 0 or not result.stdout.strip():
+                            return None
+                        common = Path(result.stdout.strip())
+                        return (common if common.is_absolute() else path / common).resolve()
+
+                    task_git_dir = common_git_dir(task_repo)
+                    for name, value in projects.items():
+                        if not isinstance(value, dict) or not isinstance(value.get("repo_dir"), str):
+                            continue
+                        try:
+                            configured_repo = expand_path(value["repo_dir"], workspace_path)
+                            check_path(configured_repo, workspace_path, allow_external)
+                        except (OSError, ValueError):
+                            continue
+                        if configured_repo == task_repo:
+                            matches.append(name)
+                            continue
+                        project_git_dir = common_git_dir(configured_repo)
+                        if task_git_dir is not None and task_git_dir == project_git_dir:
+                            matches.append(name)
+                project = matches[0] if len(matches) == 1 else None
+
+        task_file = None
+        task_id = event.get("task_id")
+        if isinstance(task_id, str) and task_id not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9._-]+", task_id):
+            root = Path(state_root_dir).expanduser() if state_root_dir else Path(workspace) / ".agent-workflow" / "state"
+            candidate = (root / "tasks" / f"{task_id}.json").resolve()
+            if root.resolve() in candidate.parents and candidate.is_file():
+                task_file = str(candidate)
+        return resolve_context_data(config, context_file, project, task_file)
+    except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
+        return {"error": f"could not resolve agent context: {type(exc).__name__}: {exc}"}
+
+
+def assignment_prompt(event: dict, workspace: str | None = None, state_root_dir: str = "") -> str:
     lines = [
         "これはagent-workflowから自動割当されたtaskです。内容を確認して作業を開始してください。",
         f"task_id: {event.get('task_id') or '(unknown)'}",
@@ -273,9 +342,30 @@ def assignment_prompt(event: dict) -> str:
                 "plan内で対象repositoryが複数になる場合や特定できない場合は、推測せずneeds_humanとして理由を記録してください。",
                 "docs artifactのmaterialize、docs PR作成、cross-review結果の取込はcontroller/monitorが行います。通常repositoryへworkflow docsを書かないでください。",
             ])
+    if workspace:
+        resolved = assignment_context(workspace, state_root_dir, event)
+        if resolved.get("status") == "not_configured":
+            lines.append("agent-context.json は未設定です。割当 task に示された repository/path を使い、設定がないこと自体はエラーとして扱わないでください。")
+        else:
+            lines.extend([
+                "解決済み agent-context.json（read-only）:",
+                json.dumps(resolved, ensure_ascii=False, indent=2),
+            ])
+            if "error" in resolved:
+                lines.append("context 解決に失敗しました。設定を変更せず、このエラーを報告してください。")
+            else:
+                lines.extend([
+                    "task の screenshots は明示された対象画像です。available_images は screenshot_dirs 内の候補なので、task screenshots を優先し、必要な場合だけ最近画像を確認してください。",
+                    "screenshots がある場合はその絶対パスの画像を開いて確認してください。available_images は screenshot_dirs 内の最近20件です。",
+                ])
+    cross_review_protocol = HERE.parent / "cross-review" / "PROTOCOL.md"
     lines.extend([
+        f"PR/reviewを扱う前にこのルールを読み、従ってください: {cross_review_protocol}",
+        "cross-review通知は副作業です。現在のtask_id/branch/phase/state/checkpoint/next_action/担当paneを維持し、reviewは専用backend subprocess/subagentとreview worktreeで行ってください。メインpaneをreviewerに切り替えたり、他paneへreview指示を送ったりしないでください。",
+        '`CROSS_REVIEW_ROLE=reviewer` の場合は inbox を見ず、PROTOCOL.md の reviewer 規則に従って依頼されたレビューだけを返してください。',
+        '通常taskでは作業開始時と区切りに `ls "$CROSS_REVIEW_HOME/inbox/$CROSS_REVIEW_AGENT"` で通知を確認してください。',
         "agent-context.json は workspace の read-only context 設定です。product data や task の正本ではありません。",
-        "存在する場合は agent-status context --context-file <workspace>/agent-context.json で screenshot/reference/repo の解決結果を確認し、agent-context.json 自体は編集しないでください。",
+        "agent-context.json 自体は編集しないでください。",
         "作業開始前に既存checkpointやtask履歴があれば前セッションの内容、対象repositoryのdocs/**、AGENTS.mdなどのルール文書、task JSONを確認してください。",
         "git status、現在のbranch、HEAD、既存PR・review結果・未push変更を確認してください。",
         "plan approve、task assign、merge、未merge・未push・未確認・他task利用中・remote保持方針不明のbranch/worktree削除は勝手に実行せず、矛盾や不明点はneeds_humanとして報告してください。",
@@ -376,7 +466,7 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         if not pane_id:
             continue
         buffer_name = f"agent-workflow-{assignment_id}"
-        prompt = assignment_prompt(event)
+        prompt = assignment_prompt(event, workspace, state_root)
         loaded = subprocess.run(
             ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
             capture_output=True, text=True, timeout=5, check=False,
@@ -760,7 +850,10 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     if not show_workflow_flow:
         task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
     LAST_TASK_OFFSET = task_offset
-    tasks = [] if show_workflow_flow else format_task_lines(max_rows=task_rows, records=records, include_unassigned=task_view_all, include_pending=task_view_all, offset=task_offset)
+    tasks = [] if show_workflow_flow else format_task_lines(
+        max_rows=task_rows, records=records, include_unassigned=task_view_all,
+        include_pending=task_view_all, offset=task_offset, include_review_status=False,
+    )
     if tasks:
         tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))

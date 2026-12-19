@@ -108,7 +108,9 @@ plan-workを再開する停止点である。`@orch status`のJSONにも同じ�
 幅100列以上のtask行は `agent  phase  task  state  内容  次=...` の空白区切り列で表示する。
 例: `  codex  coding  task-1  busy  内容=monitor修正  次=testを実行`
 最後の列にPR、test、review、revisionをまとめ、端末幅に合わせて各列を省略する。
-taskのstate、`test=`、`review=`は既存ANSI色で強調するが、色なしでも文字列だけで状態を判断できる。
+taskのstateと`test=`は既存ANSI色で強調するが、色なしでも文字列だけで状態を判断できる。
+通常のTASK行ではPR番号とtest結果をtaskの実行情報として表示し、PRのreview判定は上のcross-review欄を正本として一度だけ表示する。
+計画・設計欄はorchestratorが進めるrequirement/plan/taskの現在地・担当・次の操作を示し、TASK欄は個々の実行taskと担当agentの状態を示す。
 boardは上から時刻ヘッダー、`provider` pane状態、`PR・コードレビュー`、`計画・設計 | plan / review / 次`の順に表示する。
 要件・plan・taskのartifact表に選択planのtask名・state・agentとplan IDなしのlegacy/error taskをまとめ、端末幅に合わせて列を右へ広げる。別planのtaskは現在の表へ混ぜない。通常表示は選択中planのtaskをj/kでスクロールする。`a`で全task表示にするとFLOWカードをtask一覧へ切り替え、広いpaneでも全planのtaskを確認できる。狭いpaneでは従来のTASK行へfallbackする。完了taskは件数行で確認し、taskの次の操作はFLOWとplan guidanceまたはTASK行で確認する。
 完了task・待機pane・成功済みtest/reviewは緑色を使わず、通常の薄い表示にして、確認待ち・失敗・警告を優先する。
