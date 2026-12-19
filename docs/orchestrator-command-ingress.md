@@ -1,6 +1,6 @@
 # Orchestrator commandの入口
 
-人・orchestrator・workerの責務分担は[orchestrator role](orchestrator-role.md)を参照する。`@orch status`、`tasks`、`task`、`summary`はcontroller sessionなしで直接読み取り、その他の変更commandはcontrollerのqueueへ送る。
+人・orchestrator・workerの責務分担は[orchestrator role](orchestrator-role.md)を参照する。`@orch status`、`tasks`、`task`、`command`、`summary`はcontroller sessionなしで直接読み取り、`@orch cancel`も停止中に即時処理する。cancel以外の変更commandはcontrollerのqueueへ送る。
 
 最初の複数agent tmux構成では、既存のJSON workflow stateを正本として使う。
 各provider paneは、他のagent paneへ直接書き込まず、正規commandを送信できる。
@@ -11,7 +11,7 @@ agent-workflow orchestrator command \
   --idempotency-key "codex-$(date +%s%N)" --verb status
 ```
 
-provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackとして残る）。
+provider paneではshell adapterの`@orch`も使える。`command`と`cancel`はcontroller停止中に必要なため`@orch` adapterから直接実行する。`agent-workflow orchestrator command`はcontroller経由のworkflow commandをqueueするCLIである。
 
 ```bash
 @orch help
@@ -20,6 +20,7 @@ provider paneではshell adapterの`@orch`も使える（正規CLIもfallbackと
 @orch adopt --project 30-social-push-relay --task-id sns-relay-phase0
 @orch interview
 @orch assign task-001 codex
+@orch plan "検索結果をCSVでexportする"
 @orch plan --requirement-id req-001 --title "仕様から実装計画を作成"
 @orch plan approve plan-req-001
 @orch explain-video --lang ja --voice voicevox:84
@@ -36,11 +37,13 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 
 `tasks --state STATE`はtask一覧を絞り込む。`status`は全体集計専用で、引数なしで使う。引数なしの`@orch`はhelpをstderrへ表示して終了コード2で終了する。
 
+`@orch command COMMAND_ID`はqueue内または完了済みcommandのstate/resultを読み取る。`@orch cancel COMMAND_ID`はqueued commandか、lease期限が切れて処理ownerが停止しているprocessing commandだけを取り消す。処理ownerがまだ動いているcommandはcancelできず、cancelは利用者が明示した場合だけ実行する。`@orch status`の`queue_summary`は5分以上queuedのcommandとlease期限切れprocessing commandを示す。`expired_processing_command_ids`にあり`stale_processing_command_ids`に無いcommandはownerが動いているため待ち、`stale_processing_command_ids`にあるcommandは`@orch command ID`で確認して必要ならcancelする。
+
 `adopt`は`docs/plan.md`がapprovedと示すproject taskだけをworkflow stateへ明示採用する。source文書は変更せず、採用後もtaskは未割当で残る。source metadataが変わっても再実行は既存taskを変更せず、`source_changed`と現行source情報を返す。adopted planはworkflow summary/videoのinterview plan候補には含めない。
 
 `explain-video`は、`requirements/<requirement_id>.json`が`status: clarified`で、`requirement_id`に紐づくapproved planが存在する場合だけ、spec／plan／plan所属taskをまとめたvideo request manifestを作成する。`--plan-id`でplanを指定でき、省略時は最新のapproved planを使う。`--lang`は`ja`／`en`／`zh`／`zh-TW`、`--voice`は`voicevox:84`のような形式、`--bgm`はworkspace相対の公開済みassetだけを指定する。出力は`.agent-workflow/state/orchestrator/video-requests/<command-id>.json`。動画runnerの実行は別境界で行い、未確定仕様から動画を生成しない。
 
-`plan`はclarified requirementからdraft planを作成する。clarified requirementが複数ある場合は`--requirement-id`が必須で、黙って選択しない。plan IDを省略すると`plan-<requirement_id>`が使われ、同じ`plan_id`・同じrequirementの既存draft／approved planは再利用する。別のrequirement、または別statusの既存planに同じIDを使う場合は拒否する。planはdraftのまま生成され、人の承認（plan-approve）まではtask assignや実装へ進まない。
+`@orch plan TEXT`はTEXTをtask説明兼planタイトルにする簡易構文である。plan内容の元になるclarified requirementは別途必要で、未作成なら先に`@orch interview`で要件を確認する。clarified requirementが複数ある場合は`--requirement-id`が必須で、黙って選択しない。plan IDを省略すると`plan-<requirement_id>`が使われ、同じ`plan_id`・同じrequirementの既存draft／approved planは再利用する。別のrequirement、または別statusの既存planに同じIDを使う場合は拒否する。planはdraftのまま生成され、人の承認（plan-approve）まではtask assignや実装へ進まない。titleが`approve`で始まる場合は引用符で囲み、`approve`だけのtitleは`--title approve`で指定する。
 `@orch plan approve PLAN_ID`は人が内容を確認した後だけ実行する。approveはtask依存関係とclarified requirementを検証し、`ai_review`がある場合はapproved状態かつ未解決findingがないことも検証する。workflow成果物フォルダがあるplanでは、紐づくdocs PRのGitHub状態も確認し、MERGEDでなければ承認しない。成功後にassign可能になる。
 この人の承認境界は現在、provider promptと運用で守る信頼境界である。`@orch`のactor値は自己申告なので、agentが人間を名乗ることをコードだけでは防げない。強い承認が必要なrepositoryでは、内容確認後にprovider pane外の人間terminalから次を実行する。
 
@@ -64,7 +67,7 @@ controller経由の変更commandは次の場所へ保存される（read-only co
 
 `agent-orchestrator-controller`がqueue内のcommandを処理する。同じidempotency keyとpayloadで再実行すると元のcommand IDを返し、異なるpayloadで同じkeyを再利用すると拒否する。既存のassignment lockがJSON mutationを直列化するため、複数paneから同時にqueueへ送信できる。
 
-読み取りcommandは`status`、`tasks`、`task`、`summary`で、adapterがstate JSONを直接読み取るためcontroller sessionが止まっていても応答する。変更commandはcontroller停止中も受け付けるが、`queued`は実行完了を意味しない。出力されたcommand_idを保持し、controller起動後にresultを確認する。`interview`と`answer`はfile-based interview run recordを変更し、`assign`は既存のstatus／plan／dependency／notification gateへ委譲する。SQLite化とprovider UI内のnative hookは後段のcontrol-plane課題であり、現在の正規fallbackは`@orch` shell adapterである。
+読み取りcommandは`status`、`tasks`、`task`、`command`、`summary`で、adapterがstate JSONを直接読み取るためcontroller sessionが止まっていても応答する。`cancel`もcontroller停止中に実行し、利用者の明示指示がある場合にqueued commandかowner停止済みprocessing commandを取り消す。その他の変更commandはcontroller停止中も受け付けるが、`queued`は実行完了を意味しない。出力されたcommand_idを保持し、controller起動後にresultを確認する。`interview`と`answer`はfile-based interview run recordを変更し、`assign`は既存のstatus／plan／dependency／notification gateへ委譲する。SQLite化とprovider UI内のnative hookは後段のcontrol-plane課題であり、現在の正規fallbackは`@orch` shell adapterである。
 
 `bin/agent-workflow orchestrator start`はcontroller pane、`agents.yaml`で設定したprovider pane、monitor paneを構成する。`start-orchestrator`は1 paneの互換commandとして残る。
 

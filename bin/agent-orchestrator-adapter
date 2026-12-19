@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.orchestrator_queue import enqueue, execute  # noqa: E402
+from agent_workflow.orchestrator_queue import cancel_queued_command, enqueue, execute  # noqa: E402
 from agent_workflow.status import safe_id, state_root  # noqa: E402
 
 PROVIDERS = ("claude", "codex", "deepseek")
@@ -35,6 +35,14 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
         if tokens:
             raise ValueError("status accepts no positional arguments; use tasks --state STATE to filter tasks")
         return verb, {}
+    if verb == "command" and len(tokens) == 1:
+        return verb, {"command_id": safe_id(tokens[0], "command_id")}
+    if verb == "command":
+        raise ValueError("command requires COMMAND_ID")
+    if verb == "cancel" and len(tokens) == 1:
+        return verb, {"command_id": safe_id(tokens[0], "command_id")}
+    if verb == "cancel":
+        raise ValueError("cancel requires COMMAND_ID")
     if verb == "review" and len(tokens) == 2 and tokens[0] == "ack":
         return "review-ack", {"event_id": safe_id(tokens[1], "event_id")}
     if verb == "task" and len(tokens) == 1:
@@ -60,16 +68,23 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
         return verb, params
     if verb == "plan":
         if tokens and tokens[0] == "approve":
-            if len(tokens) != 2:
-                raise ValueError("plan approve requires PLAN_ID")
-            return verb, {"action": "approve", "plan_id": safe_id(tokens[1], "plan_id")}
+            if len(tokens) == 1:
+                raise ValueError("plan approve requires PLAN_ID; use --title for a title starting with approve")
+            if len(tokens) == 2:
+                return verb, {"action": "approve", "plan_id": safe_id(tokens[1], "plan_id")}
         params = {}
-        index = 0
         options = {"--requirement-id": "requirement_id", "--plan-id": "plan_id", "--title": "title"}
+        option_index = next((i for i, token in enumerate(tokens) if token.startswith("--")), len(tokens))
+        if option_index:
+            params["title"] = " ".join(tokens[:option_index])
+            tokens = tokens[option_index:]
+        index = 0
         while index < len(tokens):
             key = options.get(tokens[index])
             if not key or index + 1 >= len(tokens):
-                raise ValueError("plan accepts --requirement-id ID, --plan-id ID, and --title TEXT")
+                raise ValueError("plan accepts TEXT, --requirement-id ID, --plan-id ID, and --title TEXT")
+            if key == "title" and "title" in params:
+                raise ValueError("plan title was provided more than once")
             params[key] = tokens[index + 1]
             index += 2
         for key in ("requirement_id", "plan_id"):
@@ -131,7 +146,7 @@ def normalize(text: str | list[str], default_provider: str | None = None) -> tup
                 raise ValueError(f"interview requires a provider or a recognized current pane provider: {', '.join(PROVIDERS)}")
             providers.append(default_provider)
         return verb, {"providers": providers, "questions": questions, "interactive": not bool(questions)}
-    raise ValueError("supported @orch commands: status, tasks, task ID, adopt --project PROJECT --task-id TASK_ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, plan, plan approve PLAN_ID, review ack EVENT_ID, task-draft, summary, explain-video; see @orch help")
+    raise ValueError("supported @orch commands: status, tasks, task ID, command COMMAND_ID, cancel COMMAND_ID, adopt --project PROJECT --task-id TASK_ID, interview, answer RUN QUESTION VALUE, assign TASK AGENT, plan, plan approve PLAN_ID, review ack EVENT_ID, task-draft, summary, explain-video; see @orch help")
 
 
 def main() -> int:
@@ -147,7 +162,9 @@ def main() -> int:
     try:
         verb, params = normalize(args.text, args.actor)
         root = state_root(workspace, args.state_root)
-        if verb in {"status", "tasks", "task", "summary"}:
+        if verb == "cancel":
+            result = cancel_queued_command(root, params["command_id"], args.actor)
+        elif verb in {"status", "tasks", "task", "summary", "command"}:
             result = {"state": "succeeded", "result": execute(root, {
                 "workspace": str(workspace), "actor": args.actor, "verb": verb, "params": params,
             })}

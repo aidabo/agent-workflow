@@ -10,6 +10,7 @@ import sys
 import time
 import uuid
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from .status import assignment_lock, append_pipeline_event, atomic_write, now, r
 
 COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "adopt", "summary", "explain-video", "review-ack"}
 ROOT = Path(__file__).resolve().parents[2]
+STALE_QUEUE_SECONDS = 300
 VIDEO_LANGUAGES = {"ja", "en", "zh", "zh-TW"}
 VIDEO_VALUE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 
@@ -133,6 +135,92 @@ def enqueue(workspace: Path, root: Path, actor: str, verb: str, params: dict[str
         atomic_write(commands / f"{command['command_id']}.json", command)
         atomic_write(previous_path, {"command_id": command["command_id"], "payload_hash": digest, "state": "queued"})
         return {"command_id": command["command_id"], "state": "queued", "reused": False}
+
+
+def inspect_command(root: Path, command_id: str) -> dict[str, Any]:
+    command_id = safe_id(command_id, "command_id")
+    base = queue_root(root)
+    with assignment_lock(root):
+        command = read_json(base / "commands" / f"{command_id}.json")
+        if not command:
+            command = read_json(base / "results" / f"{command_id}.json")
+        if not command:
+            raise ValueError(f"orchestrator command does not exist: {command_id}")
+        return command
+
+
+def cancel_queued_command(root: Path, command_id: str, actor: str) -> dict[str, Any]:
+    command_id = safe_id(command_id, "command_id")
+    actor = safe_id(actor, "actor")
+    base = queue_root(root)
+    command_path = base / "commands" / f"{command_id}.json"
+    with assignment_lock(root):
+        command = read_json(command_path)
+        if not command:
+            raise ValueError(f"orchestrator command does not exist: {command_id}")
+        state = command.get("state")
+        if state == "cancelled":
+            return command.get("result") or {"command_id": command_id, "state": "cancelled"}
+        stale_processing = state == "processing" and _expired(command) and not _processing_owner_alive(command)
+        if state != "queued" and not stale_processing:
+            raise ValueError(f"only queued or abandoned processing commands can be cancelled (state={state or 'unknown'})")
+        command.update({"state": "cancelled", "cancelled_by": actor, "cancelled_at": now(), "updated_at": now()})
+        command.pop("lease_until", None)
+        command.pop("processing_pid", None)
+        command.pop("processing_pid_start", None)
+        command.pop("processing_token", None)
+        result = {"command_id": command_id, "state": "cancelled", "cancelled_by": actor,
+                  "cancelled_at": command["cancelled_at"], "verb": command.get("verb")}
+        command["result"] = result
+        atomic_write(command_path, command)
+        atomic_write(base / "results" / f"{command_id}.json", command)
+        key = command.get("idempotency_key")
+        try:
+            safe_id(key, "idempotency_key")
+        except ValueError:
+            key = None
+        if key is not None:
+            atomic_write(base / "idempotency" / f"{key}.json", {
+                "command_id": command_id, "payload_hash": command.get("payload_hash"),
+                "state": "cancelled", "result": result,
+            })
+        return result
+
+
+def queue_summary(root: Path, stale_after_seconds: int = STALE_QUEUE_SECONDS) -> dict[str, Any]:
+    queued = []
+    processing = 0
+    expired_processing = []
+    stale_processing = []
+    base = queue_root(root)
+    for path in sorted((base / "commands").glob("*.json")) if (base / "commands").is_dir() else []:
+        try:
+            command = read_json(path)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        state = command.get("state") if isinstance(command, dict) else None
+        if state == "queued":
+            try:
+                created_at = datetime.fromisoformat(str(command.get("created_at", "")).replace("Z", "+00:00"))
+                age = max(0, int((datetime.now(timezone.utc) - created_at.astimezone(timezone.utc)).total_seconds()))
+            except (ValueError, TypeError, OverflowError):
+                age = 0
+            queued.append({"command_id": command.get("command_id", path.stem), "age_seconds": age})
+        elif state == "processing":
+            processing += 1
+            if _expired(command):
+                command_id = command.get("command_id", path.stem)
+                expired_processing.append(command_id)
+                if not _processing_owner_alive(command):
+                    stale_processing.append(command_id)
+    stale = [item for item in queued if item["age_seconds"] >= stale_after_seconds]
+    return {"queued": len(queued), "processing": processing, "stale_queued": len(stale),
+            "stale_processing": len(stale_processing),
+            "expired_processing": len(expired_processing),
+            "expired_processing_command_ids": expired_processing,
+            "stale_processing_command_ids": stale_processing,
+            "oldest_queued_seconds": max((item["age_seconds"] for item in queued), default=0),
+            "stale_command_ids": [item["command_id"] for item in stale]}
 
 
 def _task_records(root: Path) -> list[dict[str, Any]]:
@@ -332,7 +420,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
         annotate_project_adoptions(project_artifacts, records)
         return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts,
                 "workflow_warning": workflow_warning_line(plans), "review_returns": returns,
-                "project_artifacts": project_artifacts}
+                "project_artifacts": project_artifacts, "queue_summary": queue_summary(root)}
     if verb == "review-ack":
         event_id = safe_id(str(params.get("event_id") or ""), "event_id")
         directory = root / "returns" / "orchestrator"
@@ -344,6 +432,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             event["consumed_at"] = now()
             atomic_write(matches[0], event)
         return {"event_id": event_id, "consumed": True}
+    if verb == "command":
+        return {"command": inspect_command(root, str(params.get("command_id") or ""))}
     if verb == "tasks":
         from .project_artifacts import discover_project_artifacts
         records = _task_records(root)
@@ -769,7 +859,43 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
 
 
 def _expired(command: dict[str, Any]) -> bool:
-    return float(command.get("lease_until", 0)) <= time.time()
+    try:
+        return float(command.get("lease_until", 0)) <= time.time()
+    except (TypeError, ValueError, OverflowError):
+        return True
+
+
+def _process_identity(pid: int) -> tuple[str, str] | None:
+    """Return Linux process state and start-time ticks to distinguish PID reuse."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fields = stat[stat.rfind(")") + 1:].split()
+    if len(fields) <= 19:
+        return None
+    return fields[0], fields[19]
+
+
+def _processing_owner_alive(command: dict[str, Any]) -> bool:
+    try:
+        pid = int(command.get("processing_pid", 0))
+        if pid < 1:
+            return False
+        identity = _process_identity(pid)
+        if identity:
+            state, start_time = identity
+            if state == "Z":
+                return False
+            recorded_start = command.get("processing_pid_start")
+            if recorded_start is not None and start_time != str(recorded_start):
+                return False
+        os.kill(pid, 0)
+        return True
+    except (TypeError, ValueError, OverflowError, ProcessLookupError):
+        return False
+    except PermissionError:
+        return True
 
 
 def _pipeline_event_for_command(command: dict[str, Any]) -> dict[str, Any] | None:
@@ -841,6 +967,8 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
             if command.get("state") == "processing":
                 if not _expired(command):
                     continue
+                if _processing_owner_alive(command):
+                    continue
                 command["state"] = "queued"
             if command.get("state") != "queued":
                 continue
@@ -860,7 +988,13 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
             command["state"] = "processing"
             command["processing_at"] = time.time()
             command["lease_until"] = time.time() + 30
+            command["processing_pid"] = os.getpid()
+            process_identity = _process_identity(os.getpid())
+            if process_identity:
+                command["processing_pid_start"] = process_identity[1]
+            command["processing_token"] = uuid.uuid4().hex
             command["updated_at"] = now()
+            processing_token = command["processing_token"]
             atomic_write(path, command)
         try:
             result = {"state": "succeeded", "result": execute(root, command)}
@@ -868,9 +1002,14 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
             result = {"state": "failed", "error": str(exc)}
         with assignment_lock(root):
             command = read_json(path)
+            if command.get("state") != "processing" or command.get("processing_token") != processing_token:
+                continue
             command.update(result)
             command["state"] = result["state"]
             command.pop("lease_until", None)
+            command.pop("processing_pid", None)
+            command.pop("processing_pid_start", None)
+            command.pop("processing_token", None)
             command["updated_at"] = now()
             atomic_write(path, command)
             atomic_write(results / f"{command['command_id']}.json", command)
