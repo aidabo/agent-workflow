@@ -170,8 +170,9 @@ private リポジトリのコードを引用するレビューを載せない）
 明示した `--author` > PR の label `author:claude|codex|deepseek` > 無ければ `unknown` です。
 DeepSeek は Claude Code wrapperで動くため、`Co-Authored-By: Claude` はprovider判定に使いません。
 labelが無い場合にClaudeと推測せず、3 providerを候補にしますが、作者inboxへの自動通知は行いません。
-PR作成時は `bin/agent-pr-create`（または`start-agents.sh`が提供する`gh pr create` wrapper）を使ってください。
+PR作成時は `bin/agent-pr-create`（または`start-agents.sh`が提供する`gh pr create` wrapper）を使ってください。`gh pr create` wrapper は `start-agents.sh` で起動した pane の中だけで有効です。
 この経路が `author:<CROSS_REVIEW_AGENT>`、`provider:<provider>`、`base:<branch>` を自動付与します。
+再実行時は決定した作者と異なる `author:*` / `provider:*` ラベルを同期処理が削除します。作者を直す場合は古い作者ラベルを外すか、`cross-review.sh <repo> <PR> --author <provider>` を指定してください。作者ラベルが複数ある場合は自動判定せず、`--author` の指定を促します。
 label値は `claude`、`codex`、`deepseek` のいずれかに限定されます。
 作者を特定できた場合は、同じエージェントをレビュアーから外します。`unknown` の場合は3 providerを候補にするため、自己reviewを保証できません。
 対応表は `config.sh` の `reviewers_for`（claude→codex+deepseek、codex→claude+deepseek、deepseek→codex+claude、不明→3 人とも。`config.local.sh` で上書きできる）。

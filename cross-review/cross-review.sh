@@ -31,6 +31,7 @@ while [[ $# -gt 0 ]]; do
     *) die "unknown option: $1" ;;
   esac
 done
+[[ -z "$author" || "$author" =~ ^(claude|codex|deepseek|unknown)$ ]] || die "invalid --author '$author' (expected claude, codex, deepseek, or unknown)"
 
 gh_repo=""; src=""; wt=""
 for entry in "${REPOS[@]}"; do
@@ -93,15 +94,12 @@ fi
 
 # ── 作者の判定（明示引数 > 明示label。providerの推測はしない）──────────
 if [[ -z "$author" ]]; then
-  author="$(python3 - "$pr_json" <<'PY'
+  # Resolver/import errors intentionally fail closed under set -e; do not guess an author.
+  author="$(python3 - "$here" "$pr_json" <<'PY'
 import json, sys
-d = json.loads(sys.argv[1])
-for l in d.get("labels", []):
-    if l["name"].startswith("author:"):
-        candidate = l["name"].split(":", 1)[1]
-        print(candidate if candidate in {"claude", "codex", "deepseek"} else "unknown")
-        sys.exit()
-print("unknown")
+sys.path.insert(0, sys.argv[1])
+from sync_labels import resolve_author
+print(resolve_author(json.loads(sys.argv[2]).get("labels", [])))
 PY
 )"
 fi

@@ -1,6 +1,11 @@
 import sys
+import json
+import os
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
@@ -8,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cross-review"))
 
-from sync_labels import LABELS, REVIEW_STATES, classify_review_label, sync_labels
+from sync_labels import LABELS, REVIEW_STATES, classify_review_label, resolve_author, sync_labels
 
 
 def report(verdict: str, tests: str = "- exit=0: make test", secrets: str = "none") -> str:
@@ -21,10 +26,8 @@ class ReviewLabelTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append(command)
-            if command[:4] == ["gh", "pr", "view", "17"] and "baseRefName,labels" in command:
-                return SimpleNamespace(stdout='{"baseRefName":"develop","labels":[]}', returncode=0)
             if command[:4] == ["gh", "pr", "view", "17"]:
-                return SimpleNamespace(stdout='{"labels":[]}', returncode=0)
+                return SimpleNamespace(stdout='{"baseRefName":"develop","labels":[]}', returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
 
         with patch("sync_labels.subprocess.run", side_effect=run):
@@ -35,6 +38,132 @@ class ReviewLabelTests(unittest.TestCase):
                  for index, value in enumerate(command[:-1])
                  if value == "--add-label"}
         self.assertTrue({"author:deepseek", "provider:deepseek", "base:develop"}.issubset(added))
+        self.assertEqual(sum(command[:4] == ["gh", "pr", "view", "17"] for command in calls), 1)
+
+    def test_sync_removes_conflicting_author_and_provider_labels(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+                    {"name": "author:codex"}, {"name": "provider:codex"},
+                ]}), returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run):
+            sync_labels("owner/repo", 17, "approved", "deepseek")
+
+        edit_commands = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+        removed = {command[index + 1] for command in edit_commands
+                   for index, value in enumerate(command[:-1]) if value == "--remove-label"}
+        added = {command[index + 1] for command in edit_commands
+                 for index, value in enumerate(command[:-1]) if value == "--add-label"}
+        self.assertEqual(removed, {"author:codex", "provider:codex"})
+        self.assertTrue({"author:deepseek", "provider:deepseek"}.issubset(added))
+
+    def test_unknown_provider_does_not_add_identity_labels(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout='{"baseRefName":"main","labels":[]}', returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        for provider in ("unknown", ""):
+            calls.clear()
+            with patch("sync_labels.subprocess.run", side_effect=run):
+                sync_labels("owner/repo", 17, "approved", provider)
+
+            edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+            self.assertFalse(any(value in {"author:unknown", "provider:unknown"}
+                                 for command in edits for value in command))
+
+    def test_empty_provider_infers_one_author_and_repairs_provider_label(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+                    {"name": "author:codex"}, {"name": "provider:deepseek"},
+                ]}), returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run):
+            sync_labels("owner/repo", 17, "approved", "")
+
+        edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+        removed = {command[index + 1] for command in edits
+                   for index, value in enumerate(command[:-1]) if value == "--remove-label"}
+        added = {command[index + 1] for command in edits
+                 for index, value in enumerate(command[:-1]) if value == "--add-label"}
+        self.assertEqual(removed, {"provider:deepseek"})
+        self.assertIn("provider:codex", added)
+        self.assertNotIn("author:codex", removed)
+
+    def test_multiple_author_labels_do_not_trigger_identity_changes(self):
+        calls = []
+        warnings = StringIO()
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+                    {"name": "author:codex"}, {"name": "author:deepseek"},
+                    {"name": "provider:codex"},
+                ]}), returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run), redirect_stderr(warnings):
+            sync_labels("owner/repo", 17, "approved", "")
+
+        edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+        identity_args = {value for command in edits for value in command
+                         if value.startswith(("author:", "provider:"))}
+        self.assertEqual(identity_args, set())
+        self.assertIn("found: codex, deepseek", warnings.getvalue())
+
+    def test_invalid_author_label_does_not_trigger_identity_changes(self):
+        calls = []
+        warnings = StringIO()
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+                    {"name": "author:foo"}, {"name": "provider:codex"},
+                ]}), returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run), redirect_stderr(warnings):
+            sync_labels("owner/repo", 17, "approved", "")
+
+        edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+        identity_ops = [(command[index], command[index + 1]) for command in edits
+                        for index, value in enumerate(command[:-1])
+                        if value in {"--add-label", "--remove-label"}
+                        and command[index + 1].startswith(("author:", "provider:"))]
+        self.assertEqual(identity_ops, [])
+        self.assertIn("found: foo", warnings.getvalue())
+
+    def test_author_inference_requires_one_recognized_label(self):
+        self.assertEqual(resolve_author([{"name": "author:codex"}]), "codex")
+        warnings = StringIO()
+        with redirect_stderr(warnings):
+            self.assertEqual(resolve_author([
+                {"name": "author:codex"}, {"name": "author:deepseek"},
+            ]), "unknown")
+        self.assertIn("pass --author", warnings.getvalue())
+
+    def test_cross_review_rejects_invalid_author_override(self):
+        result = subprocess.run(
+            ["bash", str(ROOT / "cross-review/cross-review.sh"), "repo", "1", "--author", "typo"],
+            capture_output=True, text=True, env={**os.environ, "CROSS_REVIEW_CONFIG": "/dev/null"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid --author", result.stderr)
 
     def test_each_review_state_has_a_distinct_color(self):
         colors = [color for _label, color in LABELS.values()]
