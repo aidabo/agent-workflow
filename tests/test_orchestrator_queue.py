@@ -626,6 +626,130 @@ agents:
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("summary --plan-id plan-1", captured.read_text(encoding="utf-8"))
 
+    def test_provider_injects_read_only_context_and_reports_context_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            fake_bin = workspace / "bin"
+            fake_bin.mkdir()
+            captured = workspace / "captured-prompt"
+            fake_codex = fake_bin / "codex"
+            fake_codex.write_text("#!/bin/sh\nprintf '%s' \"$1\" > \"$CAPTURE_FILE\"\n", encoding="utf-8")
+            fake_codex.chmod(0o755)
+            images = workspace / "images"
+            images.mkdir()
+            (images / "Screenshot_21.png").write_bytes(b"image")
+            (workspace / "repo").mkdir()
+            context_file = workspace / "agent-context.json"
+            context_file.write_text(json.dumps({
+                "workspace_root": str(workspace),
+                "default_screenshot_dirs": [str(images)],
+                "projects": {"configured-project": {
+                    "repo": "owner/repo", "repo_dir": str(ROOT),
+                    "screenshot_dirs": [str(images)],
+                }},
+                "allow_external_nonsecret": True,
+            }), encoding="utf-8")
+            env = os.environ.copy()
+            env.update({
+                "AGENT_WORKFLOW_HOME": str(ROOT), "WORKSPACE": str(workspace),
+                "CAPTURE_FILE": str(captured), "PATH": f"{fake_bin}:{env['PATH']}",
+            })
+
+            result = subprocess.run([str(ROOT / "bin/agent-orchestrator-provider"), "codex"], env=env,
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            prompt = captured.read_text(encoding="utf-8")
+            self.assertIn('"project":"configured-project"', prompt)
+            self.assertIn(str(images / "Screenshot_21.png"), prompt)
+            self.assertIn("Context warnings:", prompt)
+
+            context_file.write_text("{", encoding="utf-8")
+            result = subprocess.run([str(ROOT / "bin/agent-orchestrator-provider"), "codex"], env=env,
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            prompt = captured.read_text(encoding="utf-8")
+            self.assertIn("Workspace context could not be resolved", prompt)
+            self.assertNotIn("Traceback", prompt)
+
+            context_file.unlink()
+            result = subprocess.run([str(ROOT / "bin/agent-orchestrator-provider"), "codex"], env=env,
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("No workspace agent-context.json", captured.read_text(encoding="utf-8"))
+
+    def test_provider_does_not_claim_an_unmatched_project_was_resolved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            fake_bin = workspace / "bin"
+            fake_bin.mkdir()
+            captured = workspace / "captured-prompt"
+            fake_codex = fake_bin / "codex"
+            fake_codex.write_text("#!/bin/sh\nprintf '%s' \"$1\" > \"$CAPTURE_FILE\"\n", encoding="utf-8")
+            fake_codex.chmod(0o755)
+            (workspace / "agent-context.json").write_text(json.dumps({
+                "workspace_root": str(workspace),
+                "default_screenshot_dirs": [],
+                "projects": {"different-project": {"repo_dir": str(workspace / "different")}},
+            }), encoding="utf-8")
+            env = os.environ.copy()
+            env.update({
+                "AGENT_WORKFLOW_HOME": str(ROOT), "WORKSPACE": str(workspace),
+                "CAPTURE_FILE": str(captured), "PATH": f"{fake_bin}:{env['PATH']}",
+            })
+            result = subprocess.run([str(ROOT / "bin/agent-orchestrator-provider"), "codex"], env=env,
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            prompt = captured.read_text(encoding="utf-8")
+            self.assertIn("No unique project entry matched", prompt)
+            self.assertIn('"project":null', prompt)
+            self.assertNotIn("project=11-agent-workflow", prompt)
+
+    def test_provider_resolves_project_from_a_renamed_git_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "registered-workflow"
+            checkout = workspace / "renamed-checkout"
+            fake_bin = workspace / "bin"
+            for path in (repo, fake_bin):
+                path.mkdir()
+            (repo / "README.md").write_text("workflow", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c",
+                            "user.email=test@example.com", "commit", "-qm", "initial"], check=True)
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "--detach", str(checkout), "HEAD"],
+                           capture_output=True, text=True, check=True)
+            try:
+                (checkout / "bin").mkdir()
+                (checkout / "bin" / "agent-status").symlink_to(ROOT / "bin" / "agent-status")
+                images = workspace / "screenshots"
+                images.mkdir()
+                (images / "Screen.png").write_bytes(b"image")
+                (workspace / "agent-context.json").write_text(json.dumps({
+                    "workspace_root": str(workspace),
+                    "projects": {"registered-name": {
+                        "repo": "owner/workflow", "repo_dir": str(repo),
+                        "screenshot_dirs": [str(images)],
+                    }},
+                    "allow_external_nonsecret": True,
+                }), encoding="utf-8")
+                captured = workspace / "captured-prompt"
+                fake_codex = fake_bin / "codex"
+                fake_codex.write_text("#!/bin/sh\nprintf '%s' \"$1\" > \"$CAPTURE_FILE\"\n", encoding="utf-8")
+                fake_codex.chmod(0o755)
+                env = os.environ.copy()
+                env.update({"AGENT_WORKFLOW_HOME": str(checkout), "WORKSPACE": str(workspace),
+                            "CAPTURE_FILE": str(captured), "PATH": f"{fake_bin}:{env['PATH']}"})
+                result = subprocess.run([str(ROOT / "bin/agent-orchestrator-provider"), "codex"], env=env,
+                                        capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                prompt = captured.read_text(encoding="utf-8")
+                self.assertIn('"project":"registered-name"', prompt)
+                self.assertIn(str(images / "Screen.png"), prompt)
+            finally:
+                subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(checkout)],
+                               capture_output=True, text=True, check=False)
+
     def test_adapter_normalizes_interview_for_multiple_providers(self):
         self.assertEqual(
             ADAPTER.normalize('@orch interview claude codex --question "両方へ確認"'),

@@ -6,9 +6,9 @@
 
 ## Workspace context と画像
 
-`@orch` は作業開始時に workspace の `agent-context.json` を read-only で確認し、対象project、`repo_dir`、`reference_dirs`、`screenshot_dirs` を把握する。画像を使う依頼では task に明示された `screenshots` を先に開き、指定がなければ解決済み `available_images` から依頼内容に合う画像を選ぶ。画像の場所が不明な場合は `agent-context.json` の `default_screenshot_dirs` を確認する。設定ファイル自体は変更しない。割当 workerにもcontrollerが解決したcontextを渡し、画像pathを推測させない。
+`@orch` は作業開始時に workspace の `agent-context.json` を read-only で確認し、対象project、`repo_dir`、`reference_dirs`、`screenshot_dirs` を把握する。画像を使う依頼では task に明示された `screenshots` を先に開き、指定がなければ解決済み `available_images` から依頼内容に合う画像を選ぶ。画像の場所が不明な場合は `agent-context.json` の `default_screenshot_dirs` を確認する。設定ファイル自体は変更しない。割当 workerにもcontrollerが解決したcontextを渡し、画像pathを推測させない。長期稼働中に新しい画像が追加されたら、promptに示された `agent-status context` commandを再実行して候補を更新する。
 
-workspace context の解決方法とpath制約は[context and references](context-and-references.md)を参照する。contextが未設定ならtask記載のpathで進み、無効なら設定を変更せず問題を報告する。
+workspace context の解決方法とpath制約は[context and references](context-and-references.md)を参照する。contextが未設定ならtask記載のpathで進み、無効なら設定を変更せず問題を報告する。起動済みprovider paneはstartup promptを保持するため、この案内の更新にはpaneの再起動が必要。
 
 ## 役割の分担
 
