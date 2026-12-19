@@ -545,6 +545,7 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     missing = sorted(set(expected) - set(reviews))
     limit = Path(cfg["state_dir"]) / f"{repo}-{num}.limit"
     pr_state = pr.get("state")
+    unsupported_verdict = any(review.get("verdict") not in {"APPROVE", "COMMENT"} for review in reviews.values())
     if pr_state not in {"OPEN", "MERGED"}:
         review_status = "needs_human"
     elif limit.is_file() and missing:
@@ -553,12 +554,23 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
         review_status = "needs_human"
     elif missing:
         review_status = "pending"
+    elif unsupported_verdict:
+        review_status = "needs_human"
+    elif any(
+        review.get("verdict") == "CHANGES_REQUESTED"
+        or review.get("tests_failed") or review.get("secrets")
+        or any((review.get("sev") or {}).get(level, 0) for level in ("高", "中"))
+        for review in reviews.values()
+    ):
+        review_status = "needs_human" if pr_state == "MERGED" else "changes_requested"
     elif all_approved({name: reviews[name] for name in expected}):
         review_status = "approved"
     elif pr_state == "MERGED":
         review_status = "needs_human"
     else:
-        review_status = "changes_requested"
+        # A complete set of COMMENT/APPROVE reports without blocking findings
+        # is terminal review feedback, but not a unanimous approval.
+        review_status = "reviewed"
     payload = {
         "repo": repo, "github_repo": gh_repo, "number": num,
         "url": pr.get("url"), "pr_state": pr.get("state"),
@@ -569,6 +581,8 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     if review_status == "needs_human":
         if pr_state == "MERGED":
             payload["reason"] = "docs PR merged before cross-review was fully approved"
+        elif unsupported_verdict:
+            payload["reason"] = "cross-review report contains an unsupported verdict"
         elif limit.is_file():
             payload["reason"] = "cross-review reached its round limit"
         else:

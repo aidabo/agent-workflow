@@ -296,6 +296,61 @@ class StatusCacheTests(unittest.TestCase):
             self.assertEqual(result["missing_reviewers"], [])
             self.assertEqual(result["head_sha"], head)
 
+    def test_workflow_review_json_marks_clean_comment_reports_as_reviewed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state, reports = root / "state", root / "reports"
+            state.mkdir()
+            reports.mkdir()
+            cfg = {"state_dir": str(state), "report_dir": str(reports)}
+            head = "d" * 40
+            pr = {
+                "title": "Implementation", "state": "OPEN", "headRefOid": head,
+                "labels": [{"name": "author:codex"}], "url": "https://github.com/owner/repo/pull/18",
+            }
+            for reviewer in ("claude", "deepseek"):
+                (state / f"repo-18-{head[:8]}-{reviewer}.done").touch()
+                (reports / f"repo-pr18-{head[:8]}-{reviewer}.md").write_text(
+                    f"- head: {head[:8]} / author: codex / reviewed: now\n"
+                    "- tests: (not configured)\n- secrets: none\n\n## 判定\nCOMMENT\n",
+                    encoding="utf-8",
+                )
+            output = io.StringIO()
+            with patch.object(S.subprocess, "run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(pr), stderr="")), contextlib.redirect_stdout(output):
+                self.assertEqual(S.workflow_review_json("repo", 18, "owner/repo", cfg), 0)
+            self.assertEqual(json.loads(output.getvalue())["status"], "reviewed")
+
+    def test_workflow_review_json_never_treats_blocking_or_unknown_comment_as_clean(self):
+        for verdict, finding, expected in (
+            ("COMMENT", "- [高] `src/file.py:1` — blocking issue", "changes_requested"),
+            ("UNKNOWN", "- [低] `src/file.py:1` — unclear verdict", "needs_human"),
+        ):
+            with self.subTest(verdict=verdict), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                state, reports = root / "state", root / "reports"
+                state.mkdir()
+                reports.mkdir()
+                cfg = {"state_dir": str(state), "report_dir": str(reports)}
+                head = "e" * 40
+                pr = {
+                    "title": "Implementation", "state": "OPEN", "headRefOid": head,
+                    "labels": [{"name": "author:codex"}], "url": "https://github.com/owner/repo/pull/19",
+                }
+                for reviewer in ("claude", "deepseek"):
+                    (state / f"repo-19-{head[:8]}-{reviewer}.done").touch()
+                    (reports / f"repo-pr19-{head[:8]}-{reviewer}.md").write_text(
+                        f"- head: {head[:8]} / author: codex / reviewed: now\n"
+                        "- tests: (not configured)\n- secrets: none\n\n## 判定\n"
+                        f"{verdict}\n\n## 指摘\n{finding}\n",
+                        encoding="utf-8",
+                    )
+                output = io.StringIO()
+                with patch.object(S.subprocess, "run", return_value=SimpleNamespace(
+                        returncode=0, stdout=json.dumps(pr), stderr="")), contextlib.redirect_stdout(output):
+                    self.assertEqual(S.workflow_review_json("repo", 19, "owner/repo", cfg), 0)
+                self.assertEqual(json.loads(output.getvalue())["status"], expected)
+
     def test_round_trip_repository_pr_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             prs = [{"number": 1, "state": "OPEN"}]

@@ -61,6 +61,29 @@ class StatusTests(unittest.TestCase):
         )
         return root, plan_path, head
 
+    def test_workflow_review_sync_accepts_clean_reviewed_state_without_approving_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, head = self._auto_plan_fixture(workspace)
+            manifest = workspace / "product-workflow-plan-1/docs/workflows/plan-1/workflow.json"
+            manifest.write_text(json.dumps({"docs_pr": {"number": 17}}))
+            review = {
+                "github_repo": "owner/repo", "number": 17, "head_sha": head,
+                "status": "reviewed", "pr_state": "OPEN", "expected_reviewers": ["claude", "deepseek"],
+                "missing_reviewers": [], "reviews": {},
+            }
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(review), stderr="")), contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "workflow-review-sync", "--workspace", str(workspace), "--state-root", str(root),
+                    "--plan-id", "plan-1",
+                ]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["review"]["status"], "reviewed")
+            self.assertEqual(result["review"]["reviewed_head"], head)
+            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+
     def test_task_transition_events_are_private_and_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
@@ -1709,6 +1732,30 @@ class StatusTests(unittest.TestCase):
                 "revision-create", "--workspace", tmp, "--source-task-id", "t", "--task-id", "t-r2",
                 "--summary", "Fix2", "--goal", "Fixed2", "--failure-reason", "again",
             ]), 2)
+
+    def test_revision_create_can_replace_task_whose_pr_closed_without_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "p", "--title", "P", "--requirement", "R"]), 0)
+            self.assertEqual(main(["task-create", "--workspace", tmp, "--task-id", "closed", "--plan-id", "p", "--summary", "S", "--goal", "G"]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "p"]), 0)
+            source_path = Path(tmp) / ".agent-workflow/state/tasks/closed.json"
+            source = json.loads(source_path.read_text())
+            source.update({
+                "phase": "done", "state": "done", "task_status": "done",
+                "pr": 42, "pr_outcome": "closed_unmerged", "merge_waiting": False,
+            })
+            atomic_write(source_path, source)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "revision-create", "--workspace", tmp, "--source-task-id", "closed",
+                    "--task-id", "replacement", "--summary", "Replacement", "--goal", "Implement replacement",
+                    "--failure-reason", "source PR closed without merge",
+                ]), 0)
+            replacement = json.loads((source_path.parent / "replacement.json").read_text())
+            updated_source = json.loads(source_path.read_text())
+            self.assertEqual(updated_source["superseded_by"], "replacement")
+            self.assertEqual(replacement["previous_task_id"], "closed")
 
     def test_revision_review_rejects_conflicting_or_unresolved_approval(self):
         with tempfile.TemporaryDirectory() as tmp:

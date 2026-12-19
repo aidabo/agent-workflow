@@ -66,14 +66,18 @@ agentだけでは決められない場合に限る。
 ```yaml
 continue_after_review: true
 review_followup_mode: blocking
-auto_plan_to_assign: true
+max_merge_waiting_prs: 30
+auto_plan_to_assign: false
 max_plan_review_rounds: 3
-auto_continue_after_merge: true
 ```
+
+`continue_after_review: true`では、実装PRの現HEADについて必要なreviewが揃い、状態が`approved`、`reviewed`、`needs_you`または`changes_requested`になった時点で、そのtaskをagentから解放する。PRはOPENのまま人のmergeを待ち、merge前でも依存関係の満たされた独立taskへ進める。`changes_requested`はblocking follow-up taskが作られてから解放する。新規割当と解放は、未mergeでmerge待ちのPRが`max_merge_waiting_prs`件に達すると止める。上限は1〜30で既定30。merge後はmonitorがtaskをmerge済みとして記録する。自動mergeはしない。
+
+これら3項目の既定値は`continue_after_review: true`、`review_followup_mode: blocking`、`max_merge_waiting_prs: 30`。workspaceに`workflow.yaml`がない場合もこの既定値を使う。以前の逐次動作を維持するには、`continue_after_review: false`と`review_followup_mode: none`を明示する。
 
 `auto_plan_to_assign`は既定でfalse、`max_plan_review_rounds`は3。`auto_plan_to_assign: true`の場合、controllerはworkflow docs PRの現HEADが全reviewerに承認され、findingsがなく、PRがOPENまたはMERGEDであることを確認した後にplanを承認して`assign-ready`へ進める。OPENのdocs PRはcross-review済みならmerge待ちにせずplan workの根拠として使うため、docs PR自体は未mergeで残る場合がある。承認時点のdocs PR headをplanの根拠として固定する。後からdocs PRをpush/closeしても既に割り当てたtaskは書き換えず、仕様変更はrevisionとして扱う。自動承認はlow/medium riskだけを対象にし、high/unknown riskや不完全なreviewは`needs_human`で止める。high riskを人が引き受ける場合は、riskを確認して`agent-status plan-review --plan-id <id> --review-status approved --clear-findings`を実行し、docs PRをmergeしてから`agent-status plan-approve --plan-id <id>`で承認する。設定・worker stateの問題は`needs_human`へ記録し、修正後に`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開できる。`auto_plan_to_assign: false`では従来どおり人がplanを承認し、workflow docs PRのmergeも必要である。実装taskのPR mergeは引き続き人が行う。
 
-`max_plan_review_rounds`はplan docs PRのcross-review/revision往復の上限である。上限で指摘が残ると`needs_human`になり、自動再割当を止める。人が追加roundを許可する場合はworkflow.yamlの上限を増やし、対象planだけを`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開する。`auto_continue_after_merge`はnullを既存の`auto_advance`設定の継承値として予約し、明示時はtrue/falseで上書きする予定であり、merge後dispatchを導入するTask 3までは実行時効果がない。
+`max_plan_review_rounds`はplan docs PRのcross-review/revision往復の上限である。上限で指摘が残ると`needs_human`になり、自動再割当を止める。人が追加roundを許可する場合はworkflow.yamlの上限を増やし、対象planだけを`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開する。`auto_continue_after_merge`は現時点では設定値の読み込みだけで、merge後dispatchへの実行時効果はない。
 
 `blocking`はCHANGES_REQUESTED、[高]／[中]指摘、テスト失敗、秘密値検出をfollow-up対象にする。`all`はこれに加えてreviewerの提案も対象にする。既存taskがある場合はtaskを上書きせず、欠けたfollow-up eventだけを補修する。
 
@@ -117,7 +121,7 @@ plan操作待ちは`現在: <label> | plan=<id>`形式で、担当と次操作�
 
 大型端末のFLOW工程図と要件/plan/task表は同じ現在planを表示する。plan-work taskが動いている間は、そのtaskが属するdraft planを優先する。task一覧には選択中planのtaskだけを表示し、別planのtaskは混ぜない。
 
-レビュー後の継続を有効にした場合は、cross-reviewがreviewed HEADを`base_head`としてfollow-up taskを一度だけ作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。
+レビュー指摘のfollow-up taskはreviewed HEADを`base_head`として作成し、通常の`assign-ready`／worker notification経路へ渡す。元のPRへ追加pushはしない。レビュー完了したtaskは元PRのmerge待ちとして記録しつつagentを解放するため、別taskの割当を妨げない。merge待ちPR数が上限に達した場合は通常のtask割当を保留するが、既存PRのblocking指摘を解消するreview follow-upは割り当てる。依存taskは依存元PRのmerge完了まで待機する。`merge_waiting: true`でmerge未確認ならmerge待ち、`merged_at`があればmerge済み、`pr_outcome: closed_unmerged`なら未mergeでclose済みである。close済みPRを依存に持つtaskは人の判断待ちになり、自動再開しない。代替実装が必要なら、`bin/agent-status revision-create --workspace . --source-task-id <closed-task> --task-id <replacement-task> --summary <summary> --goal <goal> --failure-reason <reason>`で置換taskを作り、通常のreview・割当を通す。依存元PRのあるtaskは、そのPRのmergeが確認されるまで依存完了にならない。上限到達時はmergeするか、継続不要なPRをcloseすると枠が空く。`auto_continue_after_merge`はmerge後の自動dispatch互換設定であり、このレビュー後の継続とは別の設定である。
 
 ## task_statusの遷移
 
