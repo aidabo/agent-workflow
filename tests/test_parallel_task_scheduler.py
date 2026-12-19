@@ -37,6 +37,9 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
         task["pr_outcome"] = "closed_unmerged"
         task.pop("merged_at")
         self.assertFalse(dependency_is_done("source", records, set()))
+        records["replacement"] = {"task_status": "done", "state": "done", "merged_at": "later"}
+        task["superseded_by"] = "replacement"
+        self.assertTrue(dependency_is_done("source", records, set()))
 
     def test_assign_ready_waits_for_merge_or_replacement_of_dependency_pr(self):
         with tempfile.TemporaryDirectory() as tmp:

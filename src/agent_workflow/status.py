@@ -32,7 +32,7 @@ PHASES = {
 STATES = {"busy", "waiting_user", "blocked", "stale", "needs_human", "idle", "done"}
 TASK_STATUSES = {"planned", "ready", "in_progress", "ready_for_review", "needs_human", "done"}
 REVIEW_STATUSES = {"pending", "approved", "reviewed", "changes_requested", "needs_you"}
-PLAN_REVIEW_STATUSES = {"pending", "approved", "changes_requested", "needs_human"}
+PLAN_REVIEW_STATUSES = {"pending", "approved", "reviewed", "changes_requested", "needs_human"}
 ALLOWED_PHASE_STATUS = {
     "docs": {"planned", "ready", "in_progress", "ready_for_review"},
     "docs_review": {"in_progress", "ready_for_review"},
@@ -3023,7 +3023,7 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
             "critic_findings": findings if status in {"changes_requested", "needs_human"} else [],
             "verifier_findings": [],
             "head_sha": head,
-            "reviewed_head": head if status in {"approved", "changes_requested"} else previous_head,
+            "reviewed_head": head if status in {"approved", "reviewed", "changes_requested"} else previous_head,
             "expected_reviewers": review.get("expected_reviewers", []),
             "missing_reviewers": review.get("missing_reviewers", []),
             "pr_state": review.get("pr_state"),
