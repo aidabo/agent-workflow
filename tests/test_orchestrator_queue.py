@@ -16,7 +16,7 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.orchestrator_queue import enqueue, execute, process_once, resolve_auto_assign_agents
+from agent_workflow.orchestrator_queue import enqueue, execute, inspect_command, cancel_queued_command, process_once, resolve_auto_assign_agents
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 
@@ -29,6 +29,105 @@ from agent_workflow.status import state_root
 
 
 class OrchestratorQueueTests(unittest.TestCase):
+    def test_command_inspection_is_read_only_and_cancelled_work_is_not_replayed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            self.assertEqual(ADAPTER.normalize("@orch command cmd-1"), ("command", {"command_id": "cmd-1"}))
+            self.assertEqual(ADAPTER.normalize("@orch cancel cmd-1"), ("cancel", {"command_id": "cmd-1"}))
+            self.assertEqual(ADAPTER.normalize('@orch plan "検索結果をCSVでexportする"'),
+                             ("plan", {"title": "検索結果をCSVでexportする"}))
+            queued = enqueue(workspace, root, "codex", "plan", {}, "cancel-key")
+            before = json.loads((root / "orchestrator/commands" / f"{queued['command_id']}.json").read_text())
+            self.assertEqual(inspect_command(root, queued["command_id"])["state"], "queued")
+            self.assertEqual(json.loads((root / "orchestrator/commands" / f"{queued['command_id']}.json").read_text()), before)
+
+            cancelled = cancel_queued_command(root, queued["command_id"], "codex")
+            self.assertEqual(cancelled["state"], "cancelled")
+            self.assertEqual(process_once(root), [])
+            command = json.loads((root / "orchestrator/commands" / f"{queued['command_id']}.json").read_text())
+            index = json.loads((root / "orchestrator/idempotency/cancel-key.json").read_text())
+            self.assertEqual(command["state"], "cancelled")
+            self.assertEqual(index["state"], "cancelled")
+            self.assertFalse((root / "plans").exists())
+            self.assertEqual(enqueue(workspace, root, "codex", "plan", {}, "cancel-key")["state"], "cancelled")
+            with self.assertRaisesRegex(ValueError, "only queued"):
+                cancel_queued_command(root, queued["command_id"], "codex")
+
+    def test_adapter_runs_command_and_cancel_without_controller(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            queued = enqueue(workspace, root, "codex", "plan", {}, "adapter-cancel-key")
+            command_id = queued["command_id"]
+            common = [sys.executable, str(ROOT / "bin/agent-orchestrator-adapter"),
+                      "--workspace", str(workspace), "--actor", "codex", "--idempotency-key", "unused"]
+            cancelled = subprocess.run([*common, "@orch", "cancel", command_id], capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(cancelled.stdout)["state"], "cancelled")
+            inspected = subprocess.run([*common, "@orch", "command", command_id], capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(inspected.stdout)["result"]["command"]["state"], "cancelled")
+
+    def test_command_inspection_reads_result_when_queue_file_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            queued = enqueue(workspace, root, "codex", "status", {}, "result-only-key")
+            self.assertEqual(process_once(root)[0]["state"], "succeeded")
+            (root / "orchestrator/commands" / f"{queued['command_id']}.json").unlink()
+            self.assertEqual(inspect_command(root, queued["command_id"])["state"], "succeeded")
+
+    def test_cancel_rejects_processing_and_completed_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            queued = enqueue(workspace, root, "codex", "status", {}, "state-key")
+            path = root / "orchestrator/commands" / f"{queued['command_id']}.json"
+            command = json.loads(path.read_text())
+            command["state"] = "processing"
+            command["lease_until"] = time.time() - 1
+            command["processing_pid"] = os.getpid()
+            path.write_text(json.dumps(command))
+            with self.assertRaisesRegex(ValueError, "state=processing"):
+                cancel_queued_command(root, queued["command_id"], "codex")
+            self.assertEqual(process_once(root), [])
+            command["state"] = "succeeded"
+            path.write_text(json.dumps(command))
+            with self.assertRaisesRegex(ValueError, "state=succeeded"):
+                cancel_queued_command(root, queued["command_id"], "codex")
+
+    def test_expired_abandoned_processing_command_is_stale_and_cancellable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            queued = enqueue(workspace, root, "codex", "plan", {}, "orphan-key")
+            path = root / "orchestrator/commands" / f"{queued['command_id']}.json"
+            command = json.loads(path.read_text())
+            command.update({"state": "processing", "lease_until": time.time() - 1,
+                           "processing_at": time.time() - 60, "processing_pid": 99999999,
+                           "processing_token": "dead-owner"})
+            path.write_text(json.dumps(command))
+
+            summary = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})["queue_summary"]
+            self.assertEqual(summary["stale_processing"], 1)
+            self.assertEqual(summary["stale_processing_command_ids"], [queued["command_id"]])
+            self.assertEqual(cancel_queued_command(root, queued["command_id"], "codex")["state"], "cancelled")
+            self.assertEqual(process_once(root), [])
+            self.assertFalse((root / "plans").exists())
+
+    def test_status_summarizes_stale_queued_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            queued = enqueue(workspace, root, "codex", "status", {}, "stale-key")
+            path = root / "orchestrator/commands" / f"{queued['command_id']}.json"
+            command = json.loads(path.read_text())
+            command["created_at"] = "2020-01-01T00:00:00+00:00"
+            path.write_text(json.dumps(command))
+            summary = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})["queue_summary"]
+            self.assertEqual(summary["queued"], 1)
+            self.assertEqual(summary["stale_queued"], 1)
+            self.assertEqual(summary["stale_command_ids"], [queued["command_id"]])
+
     def test_auto_assign_provider_resolution_matches_agents_yaml_rules(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

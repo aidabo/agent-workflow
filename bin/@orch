@@ -23,7 +23,11 @@ Worker agents implement tasks. Humans approve plans, merge PRs, deploy, and publ
   @orch status
   @orch tasks [--state STATE]
   @orch task TASK_ID
+  @orch command COMMAND_ID  queue state / result
   @orch summary [--plan-id ID]
+
+即時操作（controller停止中も実行）:
+  @orch cancel COMMAND_ID  queuedまたはabandonedなprocessing commandをcancel
 
 interview（引数なしでinteractive開始。省略時は現在のpaneのprovider）:
   @orch interview
@@ -31,6 +35,7 @@ interview（引数なしでinteractive開始。省略時は現在のpaneのprovi
 controller経由の変更（実行中sessionへqueue）:
   @orch assign TASK_ID AGENT
   @orch adopt --project PROJECT --task-id TASK_ID  承認済みMarkdown taskを採用（再実行は冪等）
+  @orch plan TEXT  task説明・planタイトル（確認済み要件が必要）
   @orch plan [--requirement-id ID] [--plan-id ID] [--title TEXT]
   @orch plan approve PLAN_ID  人が確認したplanを承認
   @orch explain-video [--plan-id ID] [--lang LANG] [--voice VOICE] [--bgm PATH]
@@ -40,9 +45,10 @@ orchestrator session:
   @orch down|stop     停止
   @orch help          この一覧
 
-注意: interview、answer、assign、adopt、plan、explain-videoはworkflow stateを変更します。
+注意: cancel、interview、answer、assign、adopt、plan、explain-videoはworkflow stateを変更します。cancelは利用者が明示的に指示した場合だけ使います。
 interviewの会話操作（質問・回答・履歴保存）はagentが内部処理します。利用者は自然文で回答してください。
 adoptはapproved source planをworkflowへ読み取り専用で反映します。source変更時は`source_changed`を返し、source文書・既存task状態は変更しません。
+cancelはqueued状態、またはlease期限切れで処理ownerが停止したprocessing commandだけを即時cancelします。稼働中ownerがあるcommandと完了済みcommandはcancelできません。5分以上queuedのcommandとlease期限切れのprocessing commandは`@orch status`の`queue_summary`で警告します。
 controller停止中に変更commandを実行するとqueueに残り、起動後に処理されます。出力されたcommand_idを記録してください。
 EOF
 }
