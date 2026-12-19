@@ -12,10 +12,25 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_selected_plan, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_selected_plan, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
+    def test_task_dependency_done_matches_merge_and_closed_unmerged_scheduler_gates(self):
+        records = {
+            "waiting": {"task_id": "waiting", "state": "done", "task_status": "done", "merge_waiting": True},
+            "legacy-pr": {"task_id": "legacy-pr", "state": "done", "task_status": "done", "pr": 42},
+            "closed": {"task_id": "closed", "state": "done", "task_status": "done", "pr_outcome": "closed_unmerged"},
+            "replacement": {"task_id": "replacement", "state": "done", "task_status": "done", "merged_at": "now"},
+        }
+        self.assertFalse(task_dependency_done("waiting", records))
+        self.assertFalse(task_dependency_done("legacy-pr", records))
+        self.assertFalse(task_dependency_done("closed", records))
+        records["closed"]["superseded_by"] = "replacement"
+        self.assertTrue(task_dependency_done("closed", records))
+        records["waiting"]["merged_at"] = "now"
+        self.assertTrue(task_dependency_done("waiting", records))
+
     def test_external_adopted_plan_does_not_replace_active_workflow_plan(self):
         selected = workflow_selected_plan([
             {"plan_id": "workflow-plan", "status": "draft", "updated_at": "2026-12-01"},
@@ -615,6 +630,18 @@ class MonitorDataTests(unittest.TestCase):
             pipeline = workflow_pipeline_lines(root, [], [json.loads((root / "plans/plan.json").read_text())], [], max_rows=4)
             self.assertTrue(any("人のapprove待ち" in line for line in pipeline))
             self.assertFalse(any("COMMENT確認・人のapprove待ち" in line for line in pipeline))
+
+    def test_reviewed_plan_gate_is_visible_while_pipeline_tasks_are_unassigned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "pipeline").mkdir(parents=True)
+            plans = [{"plan_id": "plan", "status": "draft", "ai_review": {
+                "status": "needs_human", "cross_review_status": "reviewed", "round": 1,
+            }}]
+            tasks = [{"task_id": "task", "plan_id": "plan", "pipeline_managed": True,
+                      "task_status": "ready", "state": "idle", "agent": None}]
+            lines = workflow_pipeline_lines(root, [], plans, tasks, max_rows=4)
+            self.assertTrue(any("COMMENT確認・人のapprove待ち" in line for line in lines))
 
     def test_unassigned_next_step_distinguishes_missing_and_invalid_gates(self):
         from agent_workflow.monitor_data import unassigned_next_step

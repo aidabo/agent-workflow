@@ -109,8 +109,15 @@ def task_dependency_done(task_id: str, by_id: dict[str, dict], seen: set[str] | 
     task = by_id.get(task_id)
     if not isinstance(task, dict):
         return False
+    if task.get("pr_outcome") == "closed_unmerged":
+        replacement = task.get("superseded_by")
+        return isinstance(replacement, str) and task_dependency_done(replacement, by_id, seen | {task_id})
     if task.get("state") == "done" or task.get("task_status") == "done":
-        return True
+        has_unmerged_pr = isinstance(task.get("pr"), int) and not task.get("merged_at")
+        if task.get("merge_waiting") is True and not task.get("merged_at"):
+            has_unmerged_pr = True
+        if not has_unmerged_pr:
+            return True
     successor = task.get("superseded_by")
     return isinstance(successor, str) and task_dependency_done(successor, by_id, seen | {task_id})
 
@@ -596,6 +603,12 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             owner = short_text(task.get("agent") or "未割当", 12)
             progress = "作業中" if task.get("state") == "busy" else "割当待ち"
             label = f"{work_stage} {owner} {progress}"
+        elif ai_review.get("status") == "needs_human" and ai_review.get("cross_review_status") == "reviewed":
+            review_events = [event for event in event_history
+                             if event.get("plan_id") == plan_id and event.get("stage") == "plan_review"
+                             and event.get("action") == "plan_review_imported"]
+            round_count = ai_review.get("round") if isinstance(ai_review.get("round"), int) else max(1, len(review_events))
+            label = f"PlanReview {min(round_count, max_review_rounds)}/{max_review_rounds} (COMMENT確認・人のapprove待ち)"
         elif running:
             task = running[0]
             progress = "実行中" if task.get("state") == "busy" or task.get("task_status") == "in_progress" else "開始待ち"
@@ -605,12 +618,6 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             plans = {item.get("plan_id"): item for item in plan_records if isinstance(item.get("plan_id"), str)}
             reason = unassigned_reason(unassigned[0], by_id, plans, records)
             label = f"Queue {len(unassigned)}件 (理由: {short_text(reason, 38)})"
-        elif ai_review.get("status") == "needs_human" and ai_review.get("cross_review_status") == "reviewed":
-            review_events = [event for event in event_history
-                             if event.get("plan_id") == plan_id and event.get("stage") == "plan_review"
-                             and event.get("action") == "plan_review_imported"]
-            round_count = ai_review.get("round") if isinstance(ai_review.get("round"), int) else max(1, len(review_events))
-            label = f"PlanReview {min(round_count, max_review_rounds)}/{max_review_rounds} (COMMENT確認・人のapprove待ち)"
         elif ai_review.get("status") in {"pending", "changes_requested", "needs_human"}:
             review_events = [event for event in event_history
                              if event.get("plan_id") == plan_id and event.get("stage") == "plan_review"

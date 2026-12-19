@@ -323,6 +323,7 @@ class StatusCacheTests(unittest.TestCase):
 
     def test_workflow_review_json_never_treats_blocking_or_unknown_comment_as_clean(self):
         for verdict, finding, expected in (
+            ("CHANGES_REQUESTED", "- [低] `src/file.py:1` — requested change", "changes_requested"),
             ("COMMENT", "- [高] `src/file.py:1` — blocking issue", "changes_requested"),
             ("UNKNOWN", "- [低] `src/file.py:1` — unclear verdict", "needs_human"),
         ):

@@ -43,6 +43,31 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
         task["superseded_by"] = "replacement"
         self.assertTrue(dependency_is_done("source", records, set()))
 
+    def test_advance_reconciles_legacy_done_pr_before_assigning_dependents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            (state / "plans").mkdir(parents=True)
+            (state / "tasks").mkdir(parents=True)
+            (state / "plans/p.json").write_text(json.dumps({"plan_id": "p", "status": "approved"}))
+            source_path = state / "tasks/source.json"
+            source_path.write_text(json.dumps({
+                "task_id": "source", "plan_id": "p", "task_status": "done", "state": "done",
+                "repo": "owner/repo", "pr": 42,
+            }))
+            next_path = state / "tasks/next.json"
+            next_path.write_text(json.dumps({
+                "task_id": "next", "plan_id": "p", "pipeline_managed": True,
+                "task_status": "ready", "state": "idle", "depends_on": ["source"],
+            }))
+            response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "MERGED", "mergedAt": "2026-12-19T00:00:00Z", "mergeCommit": {"oid": "abc"},
+            }), stderr="")
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp, "--assign-agent", "codex"]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(json.loads(source_path.read_text())["merged_at"], "2026-12-19T00:00:00Z")
+            self.assertEqual(result["assignments"], [{"task_id": "next", "agent": "codex"}])
     def test_assign_ready_waits_for_merge_or_replacement_of_dependency_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / ".agent-workflow/state"

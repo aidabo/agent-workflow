@@ -545,7 +545,8 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     missing = sorted(set(expected) - set(reviews))
     limit = Path(cfg["state_dir"]) / f"{repo}-{num}.limit"
     pr_state = pr.get("state")
-    unsupported_verdict = any(review.get("verdict") not in {"APPROVE", "COMMENT"} for review in reviews.values())
+    unsupported_verdict = any(review.get("verdict") not in {"APPROVE", "COMMENT", "CHANGES_REQUESTED"}
+                              for review in reviews.values())
     if pr_state not in {"OPEN", "MERGED"}:
         review_status = "needs_human"
     elif limit.is_file() and missing:

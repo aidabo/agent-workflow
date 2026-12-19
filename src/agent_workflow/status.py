@@ -797,10 +797,10 @@ def _finalize_pr_task(root: Path, workspace: Path, task_path: Path, task_id: str
     with assignment_lock(root):
         current = read_object(task_path, "task")
         already_done = current.get("state") == "done" or current.get("task_status") == "done"
-        if already_done and not current.get("merge_waiting"):
+        if already_done and current.get("merge_waiting") and review_status:
             return None, None
         if review_status:
-            if already_done:
+            if already_done and current.get("merge_waiting"):
                 return None, None
             records = []
             for path in sorted((root / "tasks").glob("*.json")):
@@ -820,8 +820,9 @@ def _finalize_pr_task(root: Path, workspace: Path, task_path: Path, task_id: str
                 "reviewed_head": (current.get("review") or {}).get("head_sha"),
                 "updated_at": completed_at,
             })
-            final_agent = current.get("agent")
-            checkpoint_agent = final_agent
+            checkpoint_agent = current.get("agent")
+            if not already_done:
+                final_agent = checkpoint_agent
         else:
             merged_at = (merged_data or {}).get("mergedAt")
             current.update({
@@ -835,31 +836,31 @@ def _finalize_pr_task(root: Path, workspace: Path, task_path: Path, task_id: str
             if not already_done:
                 final_agent = checkpoint_agent
         write_assignment_record(task_path, current)
-    if isinstance(checkpoint_agent, str):
-        next_action = "continue with the next task; this PR remains open for human merge" if review_status else "task completed after PR merge"
-        resume_note = (f"PR #{pr} reached review state {review_status} and is waiting for human merge; continue with other tasks"
-                       if review_status else f"PR #{pr} merged; this task does not need to be resumed")
-        try:
-            save_checkpoint(
-                path_for(root, "checkpoints", task_id), current,
-                task_id=task_id, agent=checkpoint_agent, workspace=workspace,
-                next_action=next_action, resume_note=resume_note, allow_done=True,
-            )
-        except (OSError, ValueError) as exc:
-            warnings.append(f"{task_id}: final checkpoint failed: {exc}")
-    if isinstance(final_agent, str):
-        agent_path = path_for(root, "agents", final_agent)
-        record = read_json(agent_path)
-        if isinstance(record, dict):
-            ids = [value for value in active_ids(record) if value != task_id]
-            record["active_task_ids"] = ids
-            current_id = current_task_for(record, ids)
-            if current_id is None:
-                record.pop("current_task_id", None)
-            else:
-                record["current_task_id"] = current_id
-            record["updated_at"] = now()
-            write_assignment_record(agent_path, record)
+        if isinstance(checkpoint_agent, str):
+            next_action = "continue with the next task; this PR remains open for human merge" if review_status else "task completed after PR merge"
+            resume_note = (f"PR #{pr} reached review state {review_status} and is waiting for human merge; continue with other tasks"
+                           if review_status else f"PR #{pr} merged; this task does not need to be resumed")
+            try:
+                save_checkpoint(
+                    path_for(root, "checkpoints", task_id), current,
+                    task_id=task_id, agent=checkpoint_agent, workspace=workspace,
+                    next_action=next_action, resume_note=resume_note, allow_done=True,
+                )
+            except (OSError, ValueError) as exc:
+                warnings.append(f"{task_id}: final checkpoint failed: {exc}")
+        if isinstance(final_agent, str):
+            agent_path = path_for(root, "agents", final_agent)
+            record = read_json(agent_path)
+            if isinstance(record, dict):
+                ids = [value for value in active_ids(record) if value != task_id]
+                record["active_task_ids"] = ids
+                current_id = current_task_for(record, ids)
+                if current_id is None:
+                    record.pop("current_task_id", None)
+                else:
+                    record["current_task_id"] = current_id
+                record["updated_at"] = now()
+                write_assignment_record(agent_path, record)
     return {"task_id": task_id, "pr": pr, "agent": final_agent,
             "agent_released": not already_done}, None
 
@@ -868,7 +869,8 @@ def _close_unmerged_pr_task(root: Path, task_path: Path, task_id: str, pr: int,
                             pr_data: dict[str, Any]) -> dict[str, Any] | None:
     with assignment_lock(root):
         current = read_object(task_path, "task")
-        if current.get("merge_waiting") is not True or current.get("merged_at"):
+        already_done = current.get("state") == "done" or current.get("task_status") == "done"
+        if not already_done or current.get("merged_at"):
             return None
         current.update({
             "merge_waiting": False,
@@ -896,7 +898,12 @@ def command_advance(args: argparse.Namespace) -> int:
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             warnings.append(f"{path.name}: {exc}")
             continue
-        if (task.get("state") == "done" or task.get("task_status") == "done") and not task.get("merge_waiting"):
+        already_done = task.get("state") == "done" or task.get("task_status") == "done"
+        needs_pr_reconciliation = (
+            isinstance(task.get("pr"), int) and not task.get("merged_at")
+            and task.get("pr_outcome") != "closed_unmerged"
+        )
+        if already_done and not task.get("merge_waiting") and not needs_pr_reconciliation:
             continue
         pr = task.get("pr")
         repo = task.get("repo")
@@ -939,7 +946,7 @@ def command_advance(args: argparse.Namespace) -> int:
             if finalized:
                 advanced.append(finalized)
             continue
-        if pr_data.get("state") == "CLOSED" and task.get("merge_waiting") is True:
+        if pr_data.get("state") == "CLOSED" and already_done:
             closed_task = _close_unmerged_pr_task(root, path, task_id, pr, pr_data)
             if closed_task:
                 closed.append(closed_task)
