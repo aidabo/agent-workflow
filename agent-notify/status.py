@@ -680,7 +680,7 @@ def review_lines_free() -> int:
 def recent_done_review_count(lines: list[str]) -> int:
     """Read the count from cross-review's Done heading without changing its output contract."""
     for line in lines:
-        match = re.fullmatch(r"\s*Done\s+\(last\s+\d+\s+days\s+·\s*(\d+)\)\s*", ANSI.sub("", line))
+        match = re.fullmatch(r"\s*Done\s+\(last\s+[\d.]+\s+days\s+·\s*(\d+)\)\s*", ANSI.sub("", line))
         if match:
             return int(match.group(1))
     return 0

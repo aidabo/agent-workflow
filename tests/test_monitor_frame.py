@@ -855,6 +855,7 @@ class MonitorFrameTests(unittest.TestCase):
     def test_done_review_count_requires_the_cross_review_heading_line(self):
         self.assertEqual(STATUS.recent_done_review_count(["PR #2 Done (last 3 days · 99)", "Done (last 3 days · 2)"]), 2)
         self.assertEqual(STATUS.recent_done_review_count(["Done (last 3 days · 0)"]), 0)
+        self.assertEqual(STATUS.recent_done_review_count(["Done (last 0.5 days · 5)"]), 5)
 
     def test_medium_pane_keeps_plan_command_and_returns_unused_review_space(self):
         review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(10))])
