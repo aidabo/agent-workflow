@@ -353,9 +353,12 @@ def dependency_is_done(task_id: str, records: dict[str, dict[str, Any]], visitin
         replacement = task.get("superseded_by")
         return (dependency_is_done(replacement, records, visiting | {task_id})
                 if isinstance(replacement, str) else False)
-    if ((task.get("task_status") == "done" or task.get("state") == "done")
-            and not (task.get("merge_waiting") is True and not task.get("merged_at"))):
-        return True
+    if task.get("task_status") == "done" or task.get("state") == "done":
+        has_unmerged_pr = isinstance(task.get("pr"), int) and not task.get("merged_at")
+        if task.get("merge_waiting") is True and not task.get("merged_at"):
+            has_unmerged_pr = True
+        if not has_unmerged_pr:
+            return True
     superseded_by = task.get("superseded_by")
     if isinstance(superseded_by, str):
         return dependency_is_done(superseded_by, records, visiting | {task_id})
@@ -1392,12 +1395,13 @@ def command_revision_create(args: argparse.Namespace) -> int:
     root = state_root(workspace, args.state_root)
     with assignment_lock(root):
         source = read_object(path_for(root, "tasks", source_id), "source task")
-        if source.get("state") == "done" or source.get("task_status") == "done":
+        closed_unmerged = source.get("pr_outcome") == "closed_unmerged"
+        if (source.get("state") == "done" or source.get("task_status") == "done") and not closed_unmerged:
             raise ValueError("cannot create a revision from a completed task")
         if source.get("pipeline_managed") is not True:
             raise ValueError("revision tasks require a pipeline-managed source task")
-        if source.get("task_status") not in {"ready_for_review", "needs_human"}:
-            raise ValueError("revision source must be awaiting review or human verification")
+        if source.get("task_status") not in {"ready_for_review", "needs_human"} and not closed_unmerged:
+            raise ValueError("revision source must be awaiting review, human verification, or a closed unmerged PR")
         if source.get("superseded_by"):
             raise ValueError(f"task {source_id} already has revision {source['superseded_by']}")
         target = path_for(root, "tasks", task_id)
