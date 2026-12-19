@@ -1,0 +1,75 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from agent_workflow.project_artifacts import discover_project_artifacts
+from agent_workflow.orchestrator_queue import execute
+
+
+class ProjectArtifactDiscoveryTests(unittest.TestCase):
+    def test_discovers_plan_and_deduplicates_task_metadata_with_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "social"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            (workspace / "agent-context.json").write_text(json.dumps({"projects": {
+                "30-social-push-relay": {"repo": "aidabo/social-push-relay", "repo_dir": str(repo)},
+            }}))
+            (docs / "plan.md").write_text("# Plan\n- plan: relay-plan-1 (approved)\n")
+            (docs / "security.md").write_text(
+                "# Security\n- Plan: `relay-plan-1`\n- Task: `sns-relay-phase0` (G0)\n- Status: **proposed; pending sandbox**\n")
+            (docs / "provider.md").write_text(
+                "# Providers\n- Plan: `relay-plan-1`\n- Task: `sns-relay-phase0` (G0)\n- Status: **proposed; pending sandbox**\n")
+
+            result = discover_project_artifacts(workspace)
+
+        self.assertEqual(result["plans"][0]["plan_id"], "relay-plan-1")
+        self.assertEqual(result["plans"][0]["status"], "approved")
+        self.assertEqual(len(result["tasks"]), 1)
+        task = result["tasks"][0]
+        self.assertEqual(task["task_id"], "sns-relay-phase0")
+        self.assertEqual(task["plan_id"], "relay-plan-1")
+        self.assertEqual(len(task["source_paths"]), 2)
+        self.assertTrue(task["modified_at"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_skips_registered_project_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as external:
+            workspace = Path(tmp)
+            (workspace / "agent-context.json").write_text(json.dumps({"projects": {
+                "external": {"repo_dir": external},
+            }}))
+            result = discover_project_artifacts(workspace)
+
+        self.assertEqual(result["plans"], [])
+        self.assertEqual(result["tasks"], [])
+        self.assertTrue(any("outside workspace" in warning for warning in result["warnings"]))
+
+    def test_status_and_tasks_expose_project_artifacts_without_importing_them_as_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "project"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            root = workspace / "state"
+            root.mkdir()
+            (workspace / "agent-context.json").write_text(json.dumps({"projects": {
+                "project": {"repo_dir": str(repo)},
+            }}))
+            (docs / "plan.md").write_text("- plan: plan-1 (approved)\n")
+            (docs / "task.md").write_text("- Plan: plan-1\n- Task: task-1\n- Status: ready\n")
+            command = {"workspace": str(workspace), "verb": "tasks", "params": {}}
+
+            result = execute(root, command)
+
+            status = execute(root, {**command, "verb": "status"})
+
+        self.assertEqual(result["project_tasks"][0]["task_id"], "task-1")
+        self.assertEqual(status["project_artifacts"]["plans"][0]["plan_id"], "plan-1")
+        self.assertFalse((root / "tasks" / "task-1.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
