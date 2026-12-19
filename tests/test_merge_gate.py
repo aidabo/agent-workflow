@@ -4,6 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cross-review"))
 from merge_gate import evaluate, review_reports_for_head  # noqa: E402
 

@@ -4,10 +4,13 @@ import os
 import shlex
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
 
 ROOT = Path(__file__).resolve().parents[1]
 OBSERVER = ROOT / "bin" / "agent-merge-observe"
