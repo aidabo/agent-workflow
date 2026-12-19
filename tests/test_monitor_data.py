@@ -157,6 +157,17 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("legacy", "\n".join(lines))
         self.assertEqual(display_width(lines[0].split("│")[0]), display_width(lines[1].split("│")[0]))
 
+    def test_workflow_artifact_rows_hide_completed_tasks(self):
+        from agent_workflow.monitor_data import workflow_artifact_lines
+        lines = workflow_artifact_lines(
+            [{"requirement_id": "req", "desired_outcome": "Current requirement"}],
+            [{"plan_id": "current", "requirement_id": "req", "title": "Current plan", "status": "approved"}],
+            [{"plan_id": "current", "task_id": "done-task", "summary": "Completed work",
+              "state": "done", "task_status": "done"}],
+        )
+        self.assertNotIn("Completed work", "\n".join(lines))
+        self.assertNotIn("done-task", "\n".join(lines))
+
     def test_workflow_artifact_lines_repeat_requirement_and_plan_for_each_task(self):
         lines = workflow_artifact_lines(
             [{"requirement_id": "req", "desired_outcome": "SNS relay"}],
@@ -832,7 +843,7 @@ class MonitorDataTests(unittest.TestCase):
                 (root / "tasks" / f"done-{index}.json").write_text(json.dumps({
                     "task_id": f"done-{index}", "state": "done", "updated_at": f"2025-01-{index + 1:02d}"
                 }))
-            lines = format_task_lines(root, max_rows=3)
+            lines = format_task_lines(root, max_rows=3, include_completed=True)
             self.assertEqual(len(lines), 4)
             self.assertIn("他 9 task", lines[-1])
 
@@ -841,7 +852,7 @@ class MonitorDataTests(unittest.TestCase):
             {"task_id": "old", "state": "done", "updated_at": "2025-01-01", "summary": "Old work"},
             {"task_id": "new", "state": "done", "updated_at": "2026-12-07", "summary": "New work"},
         ]
-        lines = format_task_lines(records=records, max_rows=1)
+        lines = format_task_lines(records=records, max_rows=1, include_completed=True)
         self.assertIn("new", lines[0])
         self.assertIn("完了=2026-12-07", lines[0])
         self.assertNotIn("old", lines[0])
@@ -853,7 +864,7 @@ class MonitorDataTests(unittest.TestCase):
             {"task_id": "older", "state": "done", "completed_at": "2026-12-07T04:00:00+00:00",
              "updated_at": "2026-12-10T04:00:00+00:00"},
         ]
-        lines = format_task_lines(records=records, max_rows=1)
+        lines = format_task_lines(records=records, max_rows=1, include_completed=True)
         self.assertIn("latest", lines[0])
         self.assertIn("完了=2026-12-08", lines[0])
 
@@ -1065,9 +1076,22 @@ class MonitorDataTests(unittest.TestCase):
             {"task_id": "active", "state": "busy", "task_status": "in_progress"},
             {"task_id": "completed", "state": "done", "task_status": "done"},
         ]
-        all_lines = format_task_lines(records=records, max_rows=3, include_unassigned=True, include_pending=True)
+        all_lines = format_task_lines(records=records, max_rows=3, include_unassigned=True, include_pending=True,
+                                      include_completed=True)
         self.assertTrue(any("unassigned" in line for line in all_lines))
         self.assertTrue(any("completed" in line for line in all_lines))
-        offset_lines = format_task_lines(records=records, max_rows=1, include_unassigned=True, include_pending=True, offset=1)
+        offset_lines = format_task_lines(records=records, max_rows=1, include_unassigned=True, include_pending=True,
+                                         include_completed=True, offset=1)
         self.assertTrue(any("active" in line for line in offset_lines))
         self.assertTrue(any("表示 2-2 / 3 task" in line for line in offset_lines))
+
+    def test_default_task_view_hides_completed_but_all_view_can_show_them(self):
+        records = [
+            {"task_id": "active", "state": "busy", "task_status": "in_progress"},
+            {"task_id": "completed", "state": "done", "task_status": "done"},
+        ]
+        current = format_task_lines(records=records)
+        all_tasks = format_task_lines(records=records, include_completed=True)
+        self.assertIn("active", current[0])
+        self.assertNotIn("completed", "\n".join(current))
+        self.assertIn("completed", "\n".join(all_tasks))

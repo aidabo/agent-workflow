@@ -117,8 +117,9 @@ def color_task_line(line: str, record: dict) -> str:
 
 
 def color_task_lines(lines: list[str], records: list[dict], include_unassigned: bool = False,
-                     include_pending: bool = False, offset: int = 0) -> list[str]:
-    visible = iter(task_display_records(records, include_unassigned, include_pending)[offset:])
+                     include_pending: bool = False, offset: int = 0,
+                     include_completed: bool = False) -> list[str]:
+    visible = iter(task_display_records(records, include_unassigned, include_pending, include_completed)[offset:])
     colored = []
     for line in lines:
         record = next(visible, None) if not line.lstrip().startswith(("…", "表示")) else None
@@ -676,10 +677,20 @@ def review_lines_free() -> int:
     return max(MIN_REVIEW_ROWS, rows - FRAME_FIXED_ROWS - AGENT_ROWS[0] - ORCHESTRATOR_ROWS[0] - TASK_ROWS[0])
 
 
-def preferred_review_rows(review_count: int, terminal_rows: int) -> int:
-    """Reserve reviews first without removing plan actions from medium panes."""
+def recent_done_review_count(lines: list[str]) -> int:
+    """Read the count from cross-review's Done heading without changing its output contract."""
+    for line in lines:
+        match = re.fullmatch(r"\s*Done\s+\(last\s+[\d.]+\s+days\s+·\s*(\d+)\)\s*", ANSI.sub("", line))
+        if match:
+            return int(match.group(1))
+    return 0
+
+
+def preferred_review_rows(review_count: int, terminal_rows: int, done_count: int = 0) -> int:
+    """Reserve open PRs and up to two recent merged/closed rows before optional details."""
     ceiling = terminal_rows // 4 if terminal_rows < MEDIUM_PANE_ROWS else MAX_REVIEW_ROWS
-    return min(review_count, max(MIN_REVIEW_ROWS, ceiling))
+    done_reserve = min(2, max(0, done_count))
+    return min(review_count, max(MIN_REVIEW_ROWS, ceiling + done_reserve))
 
 
 def visual_rows(lines: list[str], width: int) -> int:
@@ -779,9 +790,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     notice = PLAN_WORK_NOTICE
     # Cross-review is the primary operator surface: reserve every fetched row
     # (up to the board maximum) before allocating optional task detail rows.
-    review_target = preferred_review_rows(len(review_lines), terminal_rows)
+    review_target = preferred_review_rows(len(review_lines), terminal_rows, recent_done_review_count(review_lines))
     # On tiny panes keep the plan action and PR row before task detail.
-    task_capacity = task_display_count(records, task_view_all, task_view_all)
+    task_capacity = task_display_count(records, task_view_all, task_view_all, task_view_all)
     # Wide panes render task details in the plan artifact table; narrow panes
     # retain the scrollable task fallback so no task disappears.
     task_target = 0 if show_workflow_flow else min(7, max(2, terminal_rows // 5))
@@ -848,14 +859,15 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     # format_task_lines may append one omission row after the visible task rows.
     task_rows = max(0, min(8, task_budget - int(task_capacity > task_budget) - int(terminal_rows <= 24)))
     if not show_workflow_flow:
-        task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all) - max(1, task_rows)))
+        task_offset = min(max(0, task_offset), max(0, task_display_count(records, task_view_all, task_view_all, task_view_all) - max(1, task_rows)))
     LAST_TASK_OFFSET = task_offset
     tasks = [] if show_workflow_flow else format_task_lines(
         max_rows=task_rows, records=records, include_unassigned=task_view_all,
         include_pending=task_view_all, offset=task_offset, include_review_status=False,
+        include_completed=task_view_all,
     )
     if tasks:
-        tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset)
+        tasks = color_task_lines(tasks, records, task_view_all, task_view_all, task_offset, task_view_all)
     review_budget = max(0, terminal_rows - FRAME_FIXED_ROWS - len(agents) - orchestrator_rows - len(tasks))
     # The PR list is the monitor's primary status surface.  On a short pane,
     # drop task detail rows before allowing the cross-review list to vanish.
@@ -907,7 +919,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         *(task_summary_lines if show_workflow_flow else (
             [f"{BOLD}{CYAN}TASK | task / agent / state / 次{RESET}",
              *task_summary_lines, *implementation_details, *tasks]
-            if terminal_rows >= 20 and task_capacity > 0 and task_rows >= 2
+            if terminal_rows >= 20 and (task_capacity > 0 or any(line.startswith("  割当・進行中taskなし") for line in tasks)) and task_rows >= 2
             else [*task_summary_lines, *implementation_details]
         )),
     ]

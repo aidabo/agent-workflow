@@ -101,9 +101,11 @@ bin/agent-workflow agent orch
 @orch stop    # または @orch down
 ```
 
-`agent orch`はorchestratorを先にdetach起動し、その後worker sessionを起動します。orchestratorが起動できない場合もworkerは継続します。`start`/`stop`はqueue commandではなくtmux sessionの起動・停止です。`status`/`tasks`/`task`/`interview`/`answer`/`assign`は従来どおりcontrollerのqueueへ送ります。
+`@orch`の役割と人・orchestrator・workerの境界は[orchestrator role](docs/orchestrator-role.md)、改善順序と進捗は[orchestrator improvement plan](docs/orchestrator-improvement-plan.md)を参照してください。`status`、`tasks`、`task`、`summary`はcontroller sessionが停止中でも即時に読み取れます。interview・plan・assignなどの変更commandはcontrollerへqueueされます。
 
-monitorはrequirement/planの状態、未割当taskと待機理由、割当済み・実行中・完了taskを分けて表示する。
+`agent orch`はorchestratorを先にdetach起動し、その後worker sessionを起動します。orchestratorが起動できない場合もworkerは継続します。`start`/`stop`はqueue commandではなくtmux sessionの起動・停止です。
+
+monitorはrequirement/planの状態、未割当taskと待機理由、割当済み・実行中taskを表示する。完了taskは`a`の全task表示で確認できる。
 
 画面だけを離れる場合は`bin/agent-workflow shutdown --detach`、マシン再起動前などagentを終了する場合は`bin/agent-workflow shutdown --terminate`を使います。terminateはcheckpoint保存に失敗した場合sessionを終了せず、成功時は次回用のresume確認・起動commandを表示し、`<state-root>/shutdown/last-resume.sh`にも保存します。monitorは既定では残し、必要な場合だけ`--include-monitor`を付けます。
 
@@ -316,6 +318,7 @@ bin/agent-workflow cron uninstall
 - [docs/architecture.md](docs/architecture.md)：構成とrepository境界
 - [docs/context-and-references.md](docs/context-and-references.md)：screenshot/reference設定
 - [docs/monitor.md](docs/monitor.md)：monitor設計
+- [docs/orchestrator-improvement-plan.md](docs/orchestrator-improvement-plan.md)：`@orch`改善計画と現在の不足
 - [docs/auto-merge-gate.md](docs/auto-merge-gate.md)：auto-merge dry-run
 - [docs/storage-separation.md](docs/storage-separation.md)：旧runtimeとの分離・rollback
 - [docs/phase5-resume.md](docs/phase5-resume.md)：再起動後のcheckpoint/resume設計

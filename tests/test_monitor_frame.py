@@ -394,7 +394,7 @@ class MonitorFrameTests(unittest.TestCase):
             "  codex  coding  task-1         busy          内容=one  次=-",
             "  claude coding  task-10-busy   waiting_…     内容=two  次=-",
         ]
-        colored = STATUS.color_task_lines(lines, records)
+        colored = STATUS.color_task_lines(lines, records, include_completed=True)
         self.assertTrue(colored[0].startswith(STATUS.CYAN))
         self.assertTrue(colored[1].startswith(STATUS.YELLOW + STATUS.BOLD))
         self.assertEqual(STATUS.ANSI.sub("", colored[1]), lines[1])
@@ -408,7 +408,7 @@ class MonitorFrameTests(unittest.TestCase):
             "  codex  coding task-1-r1  blocked  内容=new  次=-",
             "  codex  done  task-1     done     内容=old  次=- superseded→task-1-r1",
         ]
-        colored = STATUS.color_task_lines(lines, records)
+        colored = STATUS.color_task_lines(lines, records, include_completed=True)
         self.assertTrue(colored[0].startswith(STATUS.RED + STATUS.BOLD))
         self.assertTrue(colored[1].startswith(STATUS.DIM))
 
@@ -798,7 +798,8 @@ class MonitorFrameTests(unittest.TestCase):
                     "task_id": f"done-{index}", "agent": "codex", "state": "done", "task_status": "done",
                     "updated_at": f"2026-12-{index + 1:02d}",
                 }))
-            review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(6)), "Done", "merged"])
+            review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(6)),
+                                                     "Done (last 3 days · 2)", "MERGED PR #7", "MERGED PR #6"])
             with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
                  patch.object(STATUS.sys, "stdout", _TTY()), \
                  patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((180, 34))), \
@@ -807,7 +808,54 @@ class MonitorFrameTests(unittest.TestCase):
                 lines = STATUS.ANSI.sub("", STATUS.frame(review)).splitlines()
             self.assertLessEqual(len(lines), 34)
             self.assertIn("PR #5", "\n".join(lines))
+            self.assertIn("MERGED PR #7", "\n".join(lines))
             self.assertNotIn("done-0", "\n".join(lines))
+
+    def test_frame_keeps_empty_active_task_guidance_when_only_completed_tasks_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "tasks/done.json").write_text(json.dumps({
+                "task_id": "done-task", "summary": "Completed only task", "agent": "codex",
+                "state": "done", "task_status": "done",
+            }))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": str(root)}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+                 patch.object(STATUS, "PLAN_WORK_NOTICE", ""):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews()))
+        self.assertIn("TASK | task / agent / state / 次", rendered)
+        self.assertIn("割当・進行中taskなし（aで全task表示）", rendered)
+        self.assertNotIn("Completed only task", rendered)
+
+    def test_wide_workflow_artifacts_hide_done_tasks_in_default_view(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "status": "approved", "task_ids": ["done-task"],
+            }))
+            (root / "tasks/done.json").write_text(json.dumps({
+                "task_id": "done-task", "plan_id": "plan", "summary": "Completed workflow task",
+                "state": "done", "task_status": "done",
+            }))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": str(root)}), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))), \
+                 patch.object(STATUS, "PLAN_WORK_NOTICE", ""):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_Reviews()))
+        self.assertIn("FLOW interview(要件)", rendered)
+        self.assertIn("対象要件", rendered)
+        self.assertNotIn("Completed workflow task", rendered)
+
+    def test_done_review_count_requires_the_cross_review_heading_line(self):
+        self.assertEqual(STATUS.recent_done_review_count(["PR #2 Done (last 3 days · 99)", "Done (last 3 days · 2)"]), 2)
+        self.assertEqual(STATUS.recent_done_review_count(["Done (last 3 days · 0)"]), 0)
+        self.assertEqual(STATUS.recent_done_review_count(["Done (last 0.5 days · 5)"]), 5)
 
     def test_medium_pane_keeps_plan_command_and_returns_unused_review_space(self):
         review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(10))])

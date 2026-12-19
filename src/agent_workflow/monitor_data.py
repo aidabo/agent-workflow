@@ -455,14 +455,14 @@ def workflow_flow_line(requirements: list[dict], plan_records: list[dict], recor
 
 
 def workflow_artifact_tasks(plan_id: str, records: list[dict]) -> list[dict]:
-    """Return the selected plan's tasks plus legacy tasks without a plan ID."""
+    """Return active selected-plan and legacy tasks for the default artifact view."""
     current_tasks = [item for item in records if item.get("plan_id") == plan_id and item.get("plan_work") is not True]
     legacy_tasks = [item for item in records if not item.get("plan_id") and item.get("plan_work") is not True]
     active_tasks = [item for item in current_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
     active_legacy = [item for item in legacy_tasks if item.get("state") not in {"done", "stale"} and item.get("task_status") != "done" and not item.get("superseded_by")]
-    (active_tasks or current_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    (active_legacy or legacy_tasks).sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
-    return (active_tasks or current_tasks) + (active_legacy or legacy_tasks)
+    active_tasks.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    active_legacy.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    return active_tasks + active_legacy
 
 
 def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], records: list[dict], max_tasks: int = 4, task_offset: int = 0) -> list[str]:
@@ -951,7 +951,8 @@ def completed_date(record: dict) -> str:
         return short_text(value, 10)
 
 
-def task_display_records(records: list[dict], include_unassigned: bool = True, include_pending: bool = False) -> list[dict]:
+def task_display_records(records: list[dict], include_unassigned: bool = True, include_pending: bool = False,
+                         include_completed: bool = False) -> list[dict]:
     pending = [record for record in records if record.get("state") != "done" and is_assignment_pending(record)]
     active = [record for record in records if record.get("state") != "done" and not is_assignment_pending(record)]
     if not include_unassigned:
@@ -962,18 +963,19 @@ def task_display_records(records: list[dict], include_unassigned: bool = True, i
                             short_text(record.get("task_id"), 64)),
         reverse=True,
     )
-    return (pending if include_pending else []) + active + completed
+    return (pending if include_pending else []) + active + (completed if include_completed else [])
 
 
 def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list[dict] | None = None,
                       include_unassigned: bool = True, offset: int = 0, include_pending: bool = False,
-                      include_review_status: bool = True) -> list[str]:
+                      include_review_status: bool = True, include_completed: bool = False) -> list[str]:
     """Format task rows; max_rows limits visible task records and may be zero."""
     records = records if records is not None else task_records(root)
     if not records:
         return ["  現在の作業task未登録（stateなし）"]
     pending = [record for record in records if record.get("state") != "done" and is_assignment_pending(record)]
-    displayable = task_display_records(records, include_unassigned, include_pending)
+    has_completed = any(record.get("state") == "done" and not is_assignment_pending(record) for record in records)
+    displayable = task_display_records(records, include_unassigned, include_pending, include_completed)
     offset = min(max(0, offset), max(0, len(displayable) - max(1, max_rows)))
     if max_rows <= 0 and displayable:
         return [f"  … 他 {len(displayable)} task"]
@@ -1084,6 +1086,8 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         ])
         if unassigned_count and not include_unassigned:
             return [f"  割当済みtaskなし（未割当 {unassigned_count}件）"]
+        if has_completed and not include_completed:
+            return ["  割当・進行中taskなし（aで全task表示）"]
         return [f"  現在の作業task未登録（agentの割当待ち {len(pending)}件）" if pending else "  現在の作業task未登録"]
     if offset:
         lines.append(f"  表示 {offset + 1 if visible else 0}-{offset + len(visible)} / {len(displayable)} task")
@@ -1092,6 +1096,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
     return lines
 
 
-def task_display_count(records: list[dict], include_unassigned: bool = False, include_pending: bool = False) -> int:
+def task_display_count(records: list[dict], include_unassigned: bool = False, include_pending: bool = False,
+                       include_completed: bool = False) -> int:
     """Return the number of records eligible for the selected task view."""
-    return len(task_display_records(records, include_unassigned, include_pending))
+    return len(task_display_records(records, include_unassigned, include_pending, include_completed))
