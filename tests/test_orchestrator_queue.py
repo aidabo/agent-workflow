@@ -704,6 +704,41 @@ agents:
             self.assertIn('"project":null', prompt)
             self.assertNotIn("project=11-agent-workflow", prompt)
 
+            env["AGENT_WORKFLOW_CONTEXT_PROJECT"] = "missing-project"
+            result = subprocess.run([str(ROOT / "bin/agent-orchestrator-provider"), "codex"], env=env,
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            prompt = captured.read_text(encoding="utf-8")
+            self.assertIn("AGENT_WORKFLOW_CONTEXT_PROJECT does not match", prompt)
+            self.assertIn('"project":null', prompt)
+
+    def test_provider_does_not_guess_between_duplicate_project_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            fake_bin = workspace / "bin"
+            fake_bin.mkdir()
+            captured = workspace / "captured-prompt"
+            fake_codex = fake_bin / "codex"
+            fake_codex.write_text("#!/bin/sh\nprintf '%s' \"$1\" > \"$CAPTURE_FILE\"\n", encoding="utf-8")
+            fake_codex.chmod(0o755)
+            (workspace / "agent-context.json").write_text(json.dumps({
+                "workspace_root": str(workspace),
+                "projects": {
+                    "first-project": {"repo_dir": str(ROOT)},
+                    "second-project": {"repo_dir": str(ROOT)},
+                },
+                "allow_external_nonsecret": True,
+            }), encoding="utf-8")
+            env = os.environ.copy()
+            env.update({"AGENT_WORKFLOW_HOME": str(ROOT), "WORKSPACE": str(workspace),
+                        "CAPTURE_FILE": str(captured), "PATH": f"{fake_bin}:{env['PATH']}"})
+            result = subprocess.run([str(ROOT / "bin/agent-orchestrator-provider"), "codex"], env=env,
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            prompt = captured.read_text(encoding="utf-8")
+            self.assertIn("No unique project entry matched", prompt)
+            self.assertIn('"project":null', prompt)
+
     def test_provider_resolves_project_from_a_renamed_git_worktree(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
