@@ -349,6 +349,10 @@ def dependency_is_done(task_id: str, records: dict[str, dict[str, Any]], visitin
     task = records.get(task_id)
     if not isinstance(task, dict) or task.get("_load_error"):
         return False
+    if task.get("pr_outcome") == "closed_unmerged":
+        replacement = task.get("superseded_by")
+        return (dependency_is_done(replacement, records, visiting | {task_id})
+                if isinstance(replacement, str) else False)
     if ((task.get("task_status") == "done" or task.get("state") == "done")
             and not (task.get("merge_waiting") is True and not task.get("merged_at"))):
         return True
@@ -479,7 +483,13 @@ def command_assign_ready(args: argparse.Namespace) -> int:
                 raise ValueError(f"task {task_id} has malformed depends_on")
             incomplete = [dep for dep in dependencies if not dependency_is_done(dep, task_records, set())]
             if incomplete:
-                waiting.append({"task_id": task_id, "reason": "dependencies", "depends_on": incomplete})
+                closed_dependencies = [dep for dep in incomplete
+                                       if task_records.get(dep, {}).get("pr_outcome") == "closed_unmerged"]
+                waiting.append({
+                    "task_id": task_id,
+                    "reason": "dependency_closed_unmerged" if closed_dependencies else "dependencies",
+                    "depends_on": incomplete,
+                })
                 continue
             try:
                 inherit_execution_context(root, task)

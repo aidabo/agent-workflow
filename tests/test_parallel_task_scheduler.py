@@ -34,6 +34,63 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
         task["merge_waiting"] = False
         task["merged_at"] = "2026-12-19T00:00:00Z"
         self.assertTrue(dependency_is_done("source", records, set()))
+        task["pr_outcome"] = "closed_unmerged"
+        task.pop("merged_at")
+        self.assertFalse(dependency_is_done("source", records, set()))
+
+    def test_assign_ready_waits_for_merge_or_replacement_of_dependency_pr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            (state / "plans").mkdir(parents=True)
+            (state / "tasks").mkdir(parents=True)
+            (state / "plans/p.json").write_text(json.dumps({"plan_id": "p", "status": "approved"}))
+            source_path = state / "tasks/source.json"
+            source_path.write_text(json.dumps({
+                "task_id": "source", "plan_id": "p", "task_status": "done", "state": "done",
+                "merge_waiting": True, "repo": "owner/repo", "pr": 1,
+            }))
+            next_path = state / "tasks/next.json"
+            next_path.write_text(json.dumps({
+                "task_id": "next", "plan_id": "p", "pipeline_managed": True,
+                "task_status": "ready", "state": "idle", "depends_on": ["source"],
+            }))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["assign-ready", "--workspace", tmp, "--agent", "codex"]), 0)
+            blocked = json.loads(output.getvalue())
+            self.assertEqual(blocked["assigned"], [])
+            self.assertEqual(blocked["waiting"], [{
+                "task_id": "next", "reason": "dependencies", "depends_on": ["source"],
+            }])
+
+            source = json.loads(source_path.read_text())
+            source.update({"merge_waiting": False, "merged_at": "2026-12-19T00:00:00Z"})
+            source_path.write_text(json.dumps(source))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["assign-ready", "--workspace", tmp, "--agent", "codex"]), 0)
+            self.assertEqual(json.loads(output.getvalue())["assigned"], [{"task_id": "next", "agent": "codex"}])
+
+    def test_assign_ready_explains_dependency_closed_without_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            (state / "plans").mkdir(parents=True)
+            (state / "tasks").mkdir(parents=True)
+            (state / "plans/p.json").write_text(json.dumps({"plan_id": "p", "status": "approved"}))
+            (state / "tasks/source.json").write_text(json.dumps({
+                "task_id": "source", "task_status": "done", "state": "done",
+                "merge_waiting": False, "pr_outcome": "closed_unmerged",
+            }))
+            (state / "tasks/next.json").write_text(json.dumps({
+                "task_id": "next", "plan_id": "p", "pipeline_managed": True,
+                "task_status": "ready", "state": "idle", "depends_on": ["source"],
+            }))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["assign-ready", "--workspace", tmp, "--agent", "codex"]), 0)
+            self.assertEqual(json.loads(output.getvalue())["waiting"], [{
+                "task_id": "next", "reason": "dependency_closed_unmerged", "depends_on": ["source"],
+            }])
 
     def test_assign_ready_holds_at_merge_waiting_pr_cap(self):
         with tempfile.TemporaryDirectory() as tmp:
