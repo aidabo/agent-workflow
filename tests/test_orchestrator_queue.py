@@ -786,6 +786,7 @@ agents:
                                capture_output=True, text=True, check=False)
 
     def test_provider_continues_when_git_project_detection_times_out(self):
+        # A slow git probe must not turn context lookup into provider startup failure under set -e.
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             fake_bin = workspace / "bin"
@@ -815,7 +816,7 @@ agents:
             self.assertIn('"project":null', prompt)
 
     def test_provider_quotes_context_refresh_command_paths_and_project(self):
-        with tempfile.TemporaryDirectory(prefix="agent workflow ") as tmp:
+        with tempfile.TemporaryDirectory(prefix="agent workflow's ") as tmp:
             workspace = Path(tmp)
             fake_bin = workspace / "bin"
             fake_bin.mkdir()
@@ -835,8 +836,56 @@ agents:
                                     capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             prompt = captured.read_text(encoding="utf-8")
-            self.assertIn("--context-file " + str(workspace / "agent-context.json").replace(" ", "\\ "), prompt)
+            context_file = str(workspace / "agent-context.json")
+            shell_quoted_path = subprocess.check_output(
+                ["bash", "-c", "printf '%q' \"$1\"", "bash", context_file], text=True,
+            )
+            self.assertIn("--context-file " + shell_quoted_path, prompt)
             self.assertIn("--project visual\\ project", prompt)
+            self.assertIn("rerun the following shell command exactly:", prompt)
+            refresh_command = prompt.split("rerun the following shell command exactly: ", 1)[1]
+            refresh_command = refresh_command.split(". Context JSON:", 1)[0]
+            refreshed = subprocess.run(["bash", "-c", refresh_command], env=env,
+                                       capture_output=True, text=True, check=False)
+            self.assertEqual(refreshed.returncode, 0, refreshed.stderr)
+            self.assertIn('"project": "visual project"', refreshed.stdout)
+
+    def test_orchestrator_session_passes_context_project_override_to_provider(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            fake_bin = workspace / "bin"
+            fake_bin.mkdir()
+            captured = workspace / "tmux-calls"
+            fake_tmux = fake_bin / "tmux"
+            fake_tmux.write_text(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TMUX_CAPTURE\"\n"
+                "case \"$1\" in\n"
+                "  has-session) exit 1 ;;\n"
+                "  new-session) printf '%%1\\n' ;;\n"
+                "  split-window) printf '%%2\\n' ;;\n"
+                "  list-panes) printf 'pane-1\\npane-2\\n' ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            fake_tmux.chmod(0o755)
+            (workspace / "agents.yaml").write_text(
+                "agents:\n  - name: codex\n    cli: codex\n", encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env.update({
+                "AGENTS_PROJECT_ROOT": str(workspace),
+                "AGENT_WORKFLOW_CONTEXT_PROJECT": "visual project",
+                "TMUX_CAPTURE": str(captured),
+                "PATH": f"{fake_bin}:{env['PATH']}",
+            })
+            result = subprocess.run(
+                [str(ROOT / "bin/agent-orchestrator-session"), "--with-agents", "--detach", "context-test"],
+                cwd=workspace, env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = captured.read_text(encoding="utf-8")
+            self.assertIn("AGENT_WORKFLOW_CONTEXT_PROJECT visual project", calls)
+            self.assertIn("export AGENT_WORKFLOW_CONTEXT_PROJECT=visual\\ project;", calls)
 
     def test_adapter_normalizes_interview_for_multiple_providers(self):
         self.assertEqual(

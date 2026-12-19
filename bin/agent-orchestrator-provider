@@ -98,7 +98,7 @@ PY
       context_project_shell="$(printf '%q' "$context_project")"
       refresh_command+=" --project $context_project_shell"
     fi
-    prompt+=" Workspace context resolved from read-only $context_file; $context_description. Do not edit the config. Use explicit task screenshots first; otherwise choose relevant images from available_images and open their absolute paths. To refresh the image list during a long session, rerun '$refresh_command'. Context JSON: $context_json"
+    prompt+=" Workspace context resolved from read-only $context_file; $context_description. Do not edit the config. Use explicit task screenshots first; otherwise choose relevant images from available_images and open their absolute paths. To refresh the image list during a long session, rerun the following shell command exactly: $refresh_command. Context JSON: $context_json"
     if [[ -n "$context_warnings" ]]; then
       prompt+=" Context warnings: $context_warnings"
     fi
