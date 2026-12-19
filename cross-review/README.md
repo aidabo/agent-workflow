@@ -140,6 +140,7 @@ JWT、`password=` / `api_key=` などへの実値の代入、認証情報入り�
 - 作者への通知は、その pane が手すき（作業中の表示が無く、入力欄が空）のときだけ 1 行送る。
 - テストとレビュアーは `nice`（`REVIEW_NICE`、既定 10）で動かし、pane で動いているエージェントの CPU を先にする。
 - deepseek でレビューするときは思考量を `DEEPSEEK_REVIEW_EFFORT`（既定 high）にする。pane の deepseek（max）は変えない。
+- DeepSeek API model は `DEEPSEEK_MODEL`（既定 `deepseek-flash`）で指定する。各マシンで環境変数または `config.local.sh` から上書きできる。API key は login shell の環境変数として渡し、crontabやrepositoryへ値を書かない。
 - テストで動かすときは `NOTIFY=0` にする（本物の pane に通知を送らないように）。
 
 ## 信頼できる PR だけ
@@ -195,7 +196,7 @@ label値は `claude`、`codex`、`deepseek` のいずれかに限定されます
   deepseek の起動スクリプトは PATH から解決する（固定パスは持たない）。見つからないときは `DEEPSEEK_LAUNCHER` で指定する。
   既存の `config.local.sh` を使っている場合、deepseek を `~/claw` など PATH の外に置いているなら
   `EXTRA_PATH` にそのディレクトリを足すか、`DEEPSEEK_LAUNCHER` を絶対パスで指定する（以前はソースに固定パスがあったため不要だった）。
-  cronの巡回はlogin + interactive shell（`bash -lic`）で起動し、ユーザーの `.profile` / `.bashrc` にあるprovider環境を読み込む。
+  cronの巡回はlogin + interactive shell（`bash -lic`）で起動し、ユーザーの `.profile` / `.bashrc` にあるprovider環境を読み込む。DeepSeek API model は `DEEPSEEK_MODEL` でマシンごとに上書きできます。
   秘密値をcrontabの行へ直接書かない。
 - `claude` / `codex` のログインは確かめられないので、新しいマシンではそれぞれ一度起動してログインしておく。
 

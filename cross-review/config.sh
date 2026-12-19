@@ -44,6 +44,8 @@ TRUSTED_AUTHORS=""
 MAX_ROUNDS=4
 # deepseek でレビューするときの思考量（起動スクリプトの CLAUDE_CODE_EFFORT_LEVEL を上書き。pane の deepseek は変えない）
 DEEPSEEK_REVIEW_EFFORT="high"
+# API model alias can be overridden per host/account with DEEPSEEK_MODEL.
+DEEPSEEK_MODEL="${DEEPSEEK_MODEL:-deepseek-flash}"
 
 # 作者の pane に「レビューが届きました」を送るか（1=送る）。テストでは 0 にする（本物の pane に送らないように）
 NOTIFY=1

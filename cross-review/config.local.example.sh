@@ -37,6 +37,9 @@ test_cmds_for() {
 # deepseek の起動スクリプトが PATH に無いときだけ、絶対パスで指定する（通常は不要）
 # DEEPSEEK_LAUNCHER="$HOME/claw/deepseek"
 
+# DeepSeek API model alias (also configurable as an environment variable).
+# DEEPSEEK_MODEL=deepseek-flash
+
 # GitHub PRへ色付きworkflow review状態labelを同期しない場合だけ0にする。
 # workflow:review-pending / changes-requested / reviewed / approved / needs-you
 # SYNC_GITHUB_LABELS=0
