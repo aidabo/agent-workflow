@@ -416,6 +416,7 @@ def inherit_execution_context(root: Path, task: dict[str, Any]) -> None:
 def command_assign_ready(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
+    max_merge_waiting = load_workspace_workflow_config(workspace)["max_merge_waiting_prs"]
     agents = [safe_id(agent, "agent") for agent in args.agent]
     if len(set(agents)) != len(agents):
         raise ValueError("agents must be unique")
@@ -433,6 +434,12 @@ def command_assign_ready(args: argparse.Namespace) -> int:
                 task_records[path.stem] = {"task_id": path.stem, "_load_error": "invalid task_id"}
                 continue
             task_records[task_id] = record
+        merge_waiting_count = count_merge_waiting_prs(task_records.values())
+        if merge_waiting_count >= max_merge_waiting:
+            waiting = [{"reason": "merge_waiting_cap", "count": merge_waiting_count,
+                        "limit": max_merge_waiting}]
+            print(json.dumps({"assigned": [], "waiting": waiting}, ensure_ascii=False, indent=2))
+            return 0
         agent_records: dict[str, dict[str, Any]] = {}
         free_agents: list[str] = []
         for agent in agents:
@@ -516,6 +523,18 @@ def command_assign_ready(args: argparse.Namespace) -> int:
         })
     print(json.dumps({"assigned": assigned, "waiting": waiting}, ensure_ascii=False, indent=2))
     return 0
+
+
+def count_merge_waiting_prs(tasks: Any) -> int:
+    """Count unique unmerged PRs whose tasks are released pending human merge."""
+    keys = set()
+    for task in tasks:
+        if not isinstance(task, dict) or task.get("merge_waiting") is not True or task.get("merged_at"):
+            continue
+        repo, pr = task.get("repo"), task.get("pr")
+        if isinstance(repo, str) and isinstance(pr, int):
+            keys.add((repo, pr))
+    return len(keys)
 
 
 def command_assign_plan_work(args: argparse.Namespace) -> int:
@@ -737,10 +756,97 @@ def link_pr_by_branch(task: dict[str, Any]) -> tuple[int | None, str | None]:
     return matches[0], None
 
 
+def _merge_waiting_followup_exists(root: Path, repo: str, pr: int, head: str) -> bool:
+    for path in sorted((root / "tasks").glob("*.json")):
+        try:
+            task = read_object(path, "task")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        followup = task.get("review_followup")
+        if (task.get("repo") == repo and isinstance(followup, dict)
+                and followup.get("pr") == pr and followup.get("head") == head):
+            return True
+    return False
+
+
+def _finalize_pr_task(root: Path, workspace: Path, task_path: Path, task_id: str, pr: int,
+                      warnings: list[str], merged_data: dict[str, Any] | None = None,
+                      review_status: str | None = None, merge_waiting_limit: int = 30) -> tuple[dict[str, Any] | None, str | None]:
+    """Finish task work after review while retaining the PR until merge is observed."""
+    final_agent = None
+    with assignment_lock(root):
+        current = read_object(task_path, "task")
+        already_done = current.get("state") == "done" or current.get("task_status") == "done"
+        if already_done and not current.get("merge_waiting"):
+            return None, None
+        if review_status:
+            if already_done:
+                return None, None
+            records = []
+            for path in sorted((root / "tasks").glob("*.json")):
+                try:
+                    records.append(read_object(path, "task"))
+                except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                    continue
+            waiting_count = count_merge_waiting_prs(records)
+            if waiting_count >= merge_waiting_limit:
+                return None, f"merge-waiting PR cap reached ({waiting_count}/{merge_waiting_limit})"
+            completed_at = now()
+            current.update({
+                "phase": "done", "state": "done", "task_status": "done",
+                "completed_at": current.get("completed_at") or completed_at,
+                "merge_waiting": True, "review_completed_at": completed_at,
+                "review_status_at_completion": review_status,
+                "reviewed_head": (current.get("review") or {}).get("head_sha"),
+                "updated_at": completed_at,
+            })
+            final_agent = current.get("agent")
+        else:
+            merged_at = (merged_data or {}).get("mergedAt")
+            current.update({
+                "phase": "done", "state": "done", "task_status": "done",
+                "completed_at": current.get("completed_at") or merged_at or now(),
+                "merged_at": merged_at,
+                "merge_commit": ((merged_data or {}).get("mergeCommit") or {}).get("oid"),
+                "merge_waiting": False, "updated_at": now(),
+            })
+            if not already_done:
+                final_agent = current.get("agent")
+        write_assignment_record(task_path, current)
+    if isinstance(final_agent, str):
+        next_action = "continue with the next task; this PR remains open for human merge" if review_status else "task completed after PR merge"
+        resume_note = (f"PR #{pr} reached review state {review_status} and is waiting for human merge; continue with other tasks"
+                       if review_status else f"PR #{pr} merged; this task does not need to be resumed")
+        try:
+            save_checkpoint(
+                path_for(root, "checkpoints", task_id), current,
+                task_id=task_id, agent=final_agent, workspace=workspace,
+                next_action=next_action, resume_note=resume_note, allow_done=True,
+            )
+        except (OSError, ValueError) as exc:
+            warnings.append(f"{task_id}: final checkpoint failed: {exc}")
+        agent_path = path_for(root, "agents", final_agent)
+        record = read_json(agent_path)
+        if isinstance(record, dict):
+            ids = [value for value in active_ids(record) if value != task_id]
+            record["active_task_ids"] = ids
+            current_id = current_task_for(record, ids)
+            if current_id is None:
+                record.pop("current_task_id", None)
+            else:
+                record["current_task_id"] = current_id
+            record["updated_at"] = now()
+            write_assignment_record(agent_path, record)
+    return {"task_id": task_id, "pr": pr, "agent": final_agent}, None
+
+
 def command_advance(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
+    config = load_workspace_workflow_config(workspace)
+    merge_waiting_limit = config["max_merge_waiting_prs"]
     advanced = []
+    released = []
     linked = []
     warnings = []
     for path in sorted((root / "tasks").glob("*.json")):
@@ -749,7 +855,7 @@ def command_advance(args: argparse.Namespace) -> int:
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             warnings.append(f"{path.name}: {exc}")
             continue
-        if task.get("state") == "done" or task.get("task_status") == "done":
+        if (task.get("state") == "done" or task.get("task_status") == "done") and not task.get("merge_waiting"):
             continue
         pr = task.get("pr")
         repo = task.get("repo")
@@ -773,7 +879,7 @@ def command_advance(args: argparse.Namespace) -> int:
                     linked.append({"task_id": task.get("task_id", path.stem), "pr": pr})
         try:
             result = subprocess.run(
-                ["gh", "pr", "view", str(pr), "-R", repo, "--json", "state,mergedAt,mergeCommit"],
+                ["gh", "pr", "view", str(pr), "-R", repo, "--json", "state,mergedAt,mergeCommit,headRefOid"],
                 capture_output=True, text=True, check=False,
             )
             if result.returncode != 0:
@@ -783,54 +889,36 @@ def command_advance(args: argparse.Namespace) -> int:
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             warnings.append(f"{task.get('task_id', path.stem)}: invalid GitHub PR response")
             continue
-        if pr_data.get("state") != "MERGED" or not pr_data.get("mergedAt"):
-            continue
         task_id = task.get("task_id", path.stem)
-        with assignment_lock(root):
-            current = read_object(path, "task")
-            if current.get("state") == "done" or current.get("task_status") == "done":
-                continue
-            current.update({
-                "phase": "done", "state": "done", "task_status": "done",
-                "completed_at": current.get("completed_at") or pr_data.get("mergedAt"),
-                "merged_at": pr_data.get("mergedAt"),
-                "merge_commit": (pr_data.get("mergeCommit") or {}).get("oid"),
-                "updated_at": now(),
-            })
-            write_assignment_record(path, current)
-            final_agent = current.get("agent")
-            if isinstance(final_agent, str):
-                try:
-                    save_checkpoint(
-                        path_for(root, "checkpoints", task_id), current,
-                        task_id=task_id, agent=final_agent, workspace=workspace,
-                        next_action="task completed after PR merge",
-                        resume_note=f"PR #{pr} merged; this task does not need to be resumed",
-                        allow_done=True,
-                    )
-                except (OSError, ValueError) as exc:
-                    warnings.append(f"{task_id}: final checkpoint failed: {exc}")
-            else:
+        if pr_data.get("state") == "MERGED" and pr_data.get("mergedAt"):
+            finalized, reason = _finalize_pr_task(root, workspace, path, task_id, pr, warnings, merged_data=pr_data,
+                                                  merge_waiting_limit=merge_waiting_limit)
+            if finalized and finalized.get("agent") is None:
                 warnings.append(f"{task_id}: final checkpoint skipped: task has no assigned agent")
-            if isinstance(final_agent, str):
-                agent_path = path_for(root, "agents", final_agent)
-                record = read_json(agent_path)
-                if isinstance(record, dict):
-                    ids = [value for value in active_ids(record) if value != task_id]
-                    record["active_task_ids"] = ids
-                    current_id = current_task_for(record, ids)
-                    if current_id is None:
-                        record.pop("current_task_id", None)
-                    else:
-                        record["current_task_id"] = current_id
-                    record["updated_at"] = now()
-                    write_assignment_record(agent_path, record)
-            advanced.append({"task_id": task_id, "pr": pr, "agent": final_agent})
+            if finalized:
+                advanced.append(finalized)
+            continue
+        if pr_data.get("state") != "OPEN" or not config["continue_after_review"]:
+            continue
+        review = task.get("review") if isinstance(task.get("review"), dict) else {}
+        review_status = review.get("status")
+        terminal = review_status in {"approved", "reviewed", "needs_you", "changes_requested"}
+        if (not terminal or review.get("head_sha") != pr_data.get("headRefOid")
+                or review.get("pr_state") != "OPEN" or review.get("missing_reviewers")):
+            continue
+        if review_status == "changes_requested" and not _merge_waiting_followup_exists(root, repo, pr, str(pr_data.get("headRefOid") or "")):
+            continue
+        finalized, reason = _finalize_pr_task(root, workspace, path, task_id, pr, warnings,
+                                              review_status=review_status, merge_waiting_limit=merge_waiting_limit)
+        if reason:
+            warnings.append(f"{task_id}: {reason}")
+        if finalized:
+            released.append({**finalized, "review_status": review_status})
     # Keep retrying dependency-ready assignments on every monitor pass. A PR
     # may have been marked done before GitHub reports MERGED, or every worker
     # may have been busy on the first merged tick. assign-ready is idempotent
     # and applies the approved-plan/dependency/free-worker gates each time.
-    assigned = bool(args.assign_agent and advanced)
+    assigned = bool(args.assign_agent and (advanced or released))
     assignments = []
     waiting = []
     if args.assign_agent:
@@ -857,7 +945,17 @@ def command_advance(args: argparse.Namespace) -> int:
             "task_id": task_id, "pr": completed_task.get("pr"),
             "reason": "implementation PR merged", "source": "advance",
         })
-    print(json.dumps({"advanced": advanced, "linked": linked, "assigned": assigned,
+    for completed_task in released:
+        task_id = completed_task.get("task_id")
+        task = read_json(path_for(root, "tasks", safe_id(str(task_id), "task_id"))) if isinstance(task_id, str) else {}
+        record_pipeline_event(root, {
+            "actor": "monitor", "stage": "done", "action": "task_review_complete",
+            "status": "done", "plan_id": task.get("plan_id") if isinstance(task, dict) else None,
+            "task_id": task_id, "pr": completed_task.get("pr"),
+            "reason": f"review reached {completed_task.get('review_status')}; PR remains open for human merge",
+            "source": "advance",
+        })
+    print(json.dumps({"advanced": advanced, "released": released, "linked": linked, "assigned": assigned,
                       "assignments": assignments, "waiting": waiting, "warnings": warnings},
                      ensure_ascii=False, indent=2))
     return 0
@@ -2947,7 +3045,8 @@ def sync_workflow_task_reviews(workspace: Path, root: Path, task_records: list[d
     synced = []
     considered = 0
     for task in sorted(task_records, key=lambda item: str(item.get("updated_at") or ""), reverse=True):
-        if task.get("task_status") == "done" or task.get("state") == "done":
+        if ((task.get("task_status") == "done" or task.get("state") == "done")
+                and not task.get("merge_waiting")):
             continue
         if task.get("phase") not in {"code_review", "code_human_review"} and task.get("task_status") != "ready_for_review":
             continue
@@ -2974,7 +3073,8 @@ def sync_workflow_task_reviews(workspace: Path, root: Path, task_records: list[d
         if not isinstance(payload, dict) or payload.get("github_repo") != repo or payload.get("number") != pr:
             continue
         head = payload.get("head_sha")
-        statuses = {"pending": "pending", "approved": "approved", "changes_requested": "changes_requested", "needs_human": "needs_you"}
+        statuses = {"pending": "pending", "approved": "approved", "reviewed": "reviewed",
+                    "changes_requested": "changes_requested", "needs_human": "needs_you"}
         status = statuses.get(payload.get("status"))
         if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head) or not status:
             continue

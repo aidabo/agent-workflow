@@ -14,10 +14,72 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.status import main
+from agent_workflow.status import count_merge_waiting_prs, main
 
 
 class ParallelTaskSchedulerTests(unittest.TestCase):
+    def test_merge_waiting_count_is_unique_per_unmerged_pr(self):
+        self.assertEqual(count_merge_waiting_prs([
+            {"merge_waiting": True, "repo": "owner/repo", "pr": 1},
+            {"merge_waiting": True, "repo": "owner/repo", "pr": 1},
+            {"merge_waiting": True, "repo": "owner/repo", "pr": 2},
+            {"merge_waiting": True, "repo": "owner/repo", "pr": 3, "merged_at": "now"},
+            {"merge_waiting": False, "repo": "owner/repo", "pr": 4},
+        ]), 2)
+
+    def test_assign_ready_holds_at_merge_waiting_pr_cap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task_dir = Path(tmp) / ".agent-workflow/state/tasks"
+            task_dir.mkdir(parents=True)
+            for pr in range(1, 31):
+                (task_dir / f"waiting-{pr}.json").write_text(json.dumps({
+                    "task_id": f"waiting-{pr}", "merge_waiting": True,
+                    "repo": "owner/repo", "pr": pr,
+                }))
+            (task_dir / "next.json").write_text(json.dumps({
+                "task_id": "next", "task_status": "ready", "state": "idle",
+                "pipeline_managed": False, "depends_on": [],
+            }))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["assign-ready", "--workspace", tmp, "--agent", "codex"]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["assigned"], [])
+            self.assertEqual(result["waiting"], [{
+                "reason": "merge_waiting_cap", "count": 30, "limit": 30,
+            }])
+
+    def test_advance_releases_agent_after_current_head_review_without_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main([
+                "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                "--repo", "owner/repo", "--pr", "42", "--phase", "code_human_review",
+                "--state", "waiting_user", "--task-status", "ready_for_review",
+            ]), 0)
+            task_path = Path(tmp) / ".agent-workflow/state/tasks/task-1.json"
+            task = json.loads(task_path.read_text())
+            task["review"] = {
+                "status": "approved", "head_sha": "a" * 40, "pr_state": "OPEN",
+                "missing_reviewers": [],
+            }
+            task_path.write_text(json.dumps(task))
+            response = SimpleNamespace(returncode=0, stdout=json.dumps({
+                "state": "OPEN", "headRefOid": "a" * 40,
+            }), stderr="")
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
+                self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+
+            result = json.loads(output.getvalue())
+            updated = json.loads(task_path.read_text())
+            self.assertEqual(result["released"][0]["review_status"], "approved")
+            self.assertEqual(updated["task_status"], "done")
+            self.assertTrue(updated["merge_waiting"])
+            self.assertEqual(updated["pr"], 42)
+            self.assertEqual(updated["agent"], "codex")  # retain ownership for attribution
+            agent_record = json.loads((Path(tmp) / ".agent-workflow/state/agents/codex.json").read_text())
+            self.assertEqual(agent_record["active_task_ids"], [])
+
     def test_assign_ready_assigns_independent_tasks_in_parallel(self):
         with tempfile.TemporaryDirectory() as tmp:
             for task_id, dependencies in (("task-a", []), ("task-b", []), ("task-c", ["task-a"])):
