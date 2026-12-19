@@ -35,6 +35,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from agent_workflow.context import resolve_context
 from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_pipeline_lines, workflow_selected_plan
 
 HERE = Path(__file__).resolve().parent
@@ -237,7 +238,59 @@ def idle_delivery_target(rows: list[tuple[str, str, str]], workspace: str, repo_
     return matches[0] if len(matches) == 1 else None
 
 
-def assignment_prompt(event: dict) -> str:
+def assignment_context(workspace: str, state_root_dir: str, event: dict) -> dict:
+    context_file = Path(workspace).expanduser() / "agent-context.json"
+    if not context_file.is_file():
+        return {"error": f"agent-context.json not found: {context_file}"}
+
+    try:
+        config = json.loads(context_file.read_text(encoding="utf-8"))
+        projects = config.get("projects") or {}
+        project = event.get("project")
+        if project not in projects:
+            repo = event.get("repo")
+            matches = [name for name, value in projects.items()
+                       if isinstance(value, dict) and repo and value.get("repo") == repo]
+            if len(matches) == 1:
+                project = matches[0]
+            else:
+                repo_dir = event.get("repo_dir")
+                matches = [name for name, value in projects.items()
+                           if isinstance(value, dict) and repo_dir
+                           and value.get("repo_dir")
+                           and Path(value["repo_dir"]).expanduser().resolve() == Path(repo_dir).expanduser().resolve()]
+                project = matches[0] if len(matches) == 1 else None
+
+        task_file = None
+        task_id = event.get("task_id")
+        if isinstance(task_id, str) and re.fullmatch(r"[A-Za-z0-9._-]+", task_id):
+            root = Path(state_root_dir).expanduser() if state_root_dir else Path(workspace) / ".agent-workflow" / "state"
+            candidate = (root / "tasks" / f"{task_id}.json").resolve()
+            if root.resolve() in candidate.parents and candidate.is_file():
+                task_file = str(candidate)
+        result = resolve_context(context_file, project, task_file)
+        image_extensions = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+        images = {}
+        for directory in result.get("screenshot_dirs", []):
+            folder = Path(directory)
+            try:
+                for path in folder.iterdir():
+                    if path.suffix.lower() not in image_extensions or path.is_symlink() or not path.is_file():
+                        continue
+                    stat = path.stat()
+                    images[str(path.resolve())] = stat.st_mtime
+            except OSError:
+                continue
+        result["available_images"] = [
+            {"path": path, "modified": datetime.fromtimestamp(mtime).astimezone().isoformat(timespec="seconds")}
+            for path, mtime in sorted(images.items(), key=lambda item: item[1], reverse=True)[:20]
+        ]
+        return result
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return {"error": f"could not resolve agent context: {type(exc).__name__}: {exc}"}
+
+
+def assignment_prompt(event: dict, workspace: str | None = None, state_root_dir: str = "") -> str:
     lines = [
         "これはagent-workflowから自動割当されたtaskです。内容を確認して作業を開始してください。",
         f"task_id: {event.get('task_id') or '(unknown)'}",
@@ -273,9 +326,20 @@ def assignment_prompt(event: dict) -> str:
                 "plan内で対象repositoryが複数になる場合や特定できない場合は、推測せずneeds_humanとして理由を記録してください。",
                 "docs artifactのmaterialize、docs PR作成、cross-review結果の取込はcontroller/monitorが行います。通常repositoryへworkflow docsを書かないでください。",
             ])
+    if workspace:
+        resolved = assignment_context(workspace, state_root_dir, event)
+        lines.extend([
+            "解決済み agent-context.json（read-only）:",
+            json.dumps(resolved, ensure_ascii=False, indent=2),
+            "screenshots がある場合はその絶対パスの画像を開いて確認してください。available_images は screenshot_dirs 内の最近の画像です。",
+        ])
+    cross_review_protocol = HERE.parent / "cross-review" / "PROTOCOL.md"
     lines.extend([
+        f"PR/reviewを扱う前にこのルールを読み、従ってください: {cross_review_protocol}",
+        '`CROSS_REVIEW_ROLE=reviewer` の場合は inbox を見ず、PROTOCOL.md の reviewer 規則に従って依頼されたレビューだけを返してください。',
+        '通常taskでは作業開始時と区切りに `ls "$CROSS_REVIEW_HOME/inbox/$CROSS_REVIEW_AGENT"` で通知を確認してください。',
         "agent-context.json は workspace の read-only context 設定です。product data や task の正本ではありません。",
-        "存在する場合は agent-status context --context-file <workspace>/agent-context.json で screenshot/reference/repo の解決結果を確認し、agent-context.json 自体は編集しないでください。",
+        "agent-context.json 自体は編集しないでください。解決エラーがあれば設定を変更せず、missing/unreadable pathを報告してください。",
         "作業開始前に既存checkpointやtask履歴があれば前セッションの内容、対象repositoryのdocs/**、AGENTS.mdなどのルール文書、task JSONを確認してください。",
         "git status、現在のbranch、HEAD、既存PR・review結果・未push変更を確認してください。",
         "plan approve、task assign、merge、未merge・未push・未確認・他task利用中・remote保持方針不明のbranch/worktree削除は勝手に実行せず、矛盾や不明点はneeds_humanとして報告してください。",
@@ -376,7 +440,7 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         if not pane_id:
             continue
         buffer_name = f"agent-workflow-{assignment_id}"
-        prompt = assignment_prompt(event)
+        prompt = assignment_prompt(event, workspace, state_root)
         loaded = subprocess.run(
             ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
             capture_output=True, text=True, timeout=5, check=False,

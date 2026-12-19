@@ -449,6 +449,41 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("plan approve、task assign、merge", prompt)
         self.assertIn("needs_humanとして報告", prompt)
 
+    def test_assignment_prompt_includes_resolved_context_images_and_cross_review_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "repo"
+            worktree = workspace / "task-worktree"
+            images = workspace / "images"
+            refs = workspace / "references"
+            state = workspace / ".agent-workflow" / "state"
+            for path in (repo, worktree, images, refs, state / "tasks"):
+                path.mkdir(parents=True, exist_ok=True)
+            screenshot = images / "Screenshot_5.png"
+            screenshot.write_bytes(b"image placeholder")
+            (workspace / "agent-context.json").write_text(json.dumps({
+                "workspace_root": str(workspace),
+                "default_screenshot_dirs": [str(images)],
+                "default_reference_dirs": [str(refs)],
+                "projects": {"sample-project": {
+                    "repo": "owner/repo", "repo_dir": str(repo),
+                }},
+            }))
+            (state / "tasks" / "task-1.json").write_text(json.dumps({
+                "repo_dir": str(worktree), "screenshots": [str(screenshot)],
+            }))
+
+            prompt = STATUS.assignment_prompt({
+                "task_id": "task-1", "repo": "owner/repo", "repo_dir": str(worktree),
+            }, str(workspace), str(state))
+
+        self.assertIn(str(screenshot), prompt)
+        self.assertIn(str(images), prompt)
+        self.assertIn("Screenshot_5.png", prompt)
+        self.assertIn(str(ROOT / "cross-review/PROTOCOL.md"), prompt)
+        self.assertIn('ls "$CROSS_REVIEW_HOME/inbox/$CROSS_REVIEW_AGENT"', prompt)
+        self.assertIn("絶対パス", prompt)
+
     def test_plan_work_prompt_keeps_implementation_branch_out_of_scope(self):
         prompt = STATUS.assignment_prompt({"task_id": "plan-work-review-p", "plan_id": "p", "plan_work": True})
         self.assertIn("計画・レビュー用task", prompt)
