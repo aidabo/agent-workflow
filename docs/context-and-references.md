@@ -78,6 +78,20 @@ different directories are merged and deduplicated by normalized path.
 Phase 1のresolverはJSON（`agent-context.json`とtask JSON）を読む。YAML依存は追加しない。
 ```
 
+## 割当 prompt への context 注入
+
+agent-workflow はtask割当時にresolverを実行し、`repo_dir`、`screenshots`、`screenshot_dirs`、
+`reference_dirs`、警告、`available_images` をpromptへ渡す。`available_images` は各screenshot directory
+にある通常ファイルのうち、画像拡張子（png/jpg/jpeg/webp/gif/bmp/tif/tiff）の更新日時が新しい20件までを
+絶対pathで示す。symlinkと画像以外のファイルは含めない。
+
+task JSONに `screenshots` があれば、それらを明示された画像として優先する。`available_images` は
+候補一覧なので、taskの目的に合う場合だけ開く。`agent-context.json` がないworkspaceではcontext blockを
+省略し、未設定だけを理由にtaskを止めない。設定が壊れている場合はpromptに解決エラーを載せるが、
+monitorの割当処理自体は継続する。
+
+割当promptは `cross-review/PROTOCOL.md` を案内し、cross-reviewを主taskのpaneから分離する規則も含む。
+
 monitorに表示するのは次のmetadataだけにする。
 
 - screenshot folder

@@ -966,7 +966,8 @@ def task_display_records(records: list[dict], include_unassigned: bool = True, i
 
 
 def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list[dict] | None = None,
-                      include_unassigned: bool = True, offset: int = 0, include_pending: bool = False) -> list[str]:
+                      include_unassigned: bool = True, offset: int = 0, include_pending: bool = False,
+                      include_review_status: bool = True) -> list[str]:
     """Format task rows; max_rows limits visible task records and may be zero."""
     records = records if records is not None else task_records(root)
     if not records:
@@ -1002,7 +1003,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         if isinstance(test, dict) and test.get("status"):
             parts.append(f"test={short_text(test['status'], 24)}")
         review = record.get("review")
-        if isinstance(review, dict) and review.get("status"):
+        if include_review_status and isinstance(review, dict) and review.get("status"):
             parts.append(f"review={short_text(review['status'], 20)}")
         if record.get("error"):
             parts.append("ERROR")
@@ -1047,7 +1048,7 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         if record.get("error"):
             detail += " ERROR"
         review = record.get("review")
-        if isinstance(review, dict) and review.get("status"):
+        if include_review_status and isinstance(review, dict) and review.get("status"):
             detail += f" review={short_text(review.get('status'), 20)}"
         if record.get("superseded_by"):
             detail += f" superseded→{short_text(record.get('superseded_by'), 24)}"
