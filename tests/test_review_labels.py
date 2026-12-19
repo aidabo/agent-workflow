@@ -1,4 +1,5 @@
 import sys
+import json
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -21,10 +22,8 @@ class ReviewLabelTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append(command)
-            if command[:4] == ["gh", "pr", "view", "17"] and "baseRefName,labels" in command:
-                return SimpleNamespace(stdout='{"baseRefName":"develop","labels":[]}', returncode=0)
             if command[:4] == ["gh", "pr", "view", "17"]:
-                return SimpleNamespace(stdout='{"labels":[]}', returncode=0)
+                return SimpleNamespace(stdout='{"baseRefName":"develop","labels":[]}', returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
 
         with patch("sync_labels.subprocess.run", side_effect=run):
@@ -35,6 +34,47 @@ class ReviewLabelTests(unittest.TestCase):
                  for index, value in enumerate(command[:-1])
                  if value == "--add-label"}
         self.assertTrue({"author:deepseek", "provider:deepseek", "base:develop"}.issubset(added))
+        self.assertEqual(sum(command[:4] == ["gh", "pr", "view", "17"] for command in calls), 1)
+
+    def test_sync_removes_conflicting_author_and_provider_labels(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+                    {"name": "author:codex"}, {"name": "provider:codex"},
+                ]}), returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run):
+            sync_labels("owner/repo", 17, "approved", "deepseek")
+
+        edit_commands = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+        removed = {command[index + 1] for command in edit_commands
+                   for index, value in enumerate(command[:-1]) if value == "--remove-label"}
+        added = {command[index + 1] for command in edit_commands
+                 for index, value in enumerate(command[:-1]) if value == "--add-label"}
+        self.assertEqual(removed, {"author:codex", "provider:codex"})
+        self.assertTrue({"author:deepseek", "provider:deepseek"}.issubset(added))
+
+    def test_unknown_provider_does_not_add_identity_labels(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout='{"baseRefName":"main","labels":[]}', returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        for provider in ("unknown", ""):
+            calls.clear()
+            with patch("sync_labels.subprocess.run", side_effect=run):
+                sync_labels("owner/repo", 17, "approved", provider)
+
+            edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+            self.assertFalse(any(value in {"author:unknown", "provider:unknown"}
+                                 for command in edits for value in command))
 
     def test_each_review_state_has_a_distinct_color(self):
         colors = [color for _label, color in LABELS.values()]

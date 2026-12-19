@@ -57,17 +57,12 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
         ["gh", "label", "create", label, "-R", repo, "--color", color, "--force"],
         capture_output=True, text=True, timeout=15, check=True,
     )
-    current = subprocess.run(
-        ["gh", "pr", "view", str(pr), "-R", repo, "--json", "labels"],
-        capture_output=True, text=True, timeout=15, check=True,
-    )
-    values = json.loads(current.stdout)
-    existing = {item.get("name") for item in values.get("labels", []) if isinstance(item, dict)}
     metadata = subprocess.run(
         ["gh", "pr", "view", str(pr), "-R", repo, "--json", "baseRefName,labels"],
         capture_output=True, text=True, timeout=15, check=True,
     )
     metadata_values = json.loads(metadata.stdout)
+    existing = {item.get("name") for item in metadata_values.get("labels", []) if isinstance(item, dict)}
     base_branch = metadata_values.get("baseRefName") or "main"
     provider = provider or next((name.split(":", 1)[1] for name in existing if name.startswith("author:")), "")
     metadata_labels = [f"base:{base_branch}"]
@@ -85,6 +80,11 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
             command = ["gh", "pr", "edit", str(pr), "-R", repo, "--add-label", metadata_label]
             subprocess.run(command, capture_output=True, text=True, timeout=15, check=True)
     command = ["gh", "pr", "edit", str(pr), "-R", repo]
+    if provider in {"claude", "codex", "deepseek"}:
+        for prefix in ("author:", "provider:"):
+            for old_label in existing:
+                if old_label.startswith(prefix) and old_label != f"{prefix}{provider}":
+                    command.extend(("--remove-label", old_label))
     if state in REVIEW_STATES:
         for key in REVIEW_STATES:
             other = LABELS[key][0]
