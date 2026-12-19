@@ -1,0 +1,43 @@
+"""Detach the test process from a live agent-workflow session.
+
+Agent panes started by ``bin/agent-orchestrator-session`` / ``agent-notify/start-agents.sh``
+export variables that point at the real workspace, state root and tmux session.
+``status.state_root()`` prefers ``AGENT_WORKFLOW_STATE_ROOT`` over ``--workspace``, so a
+test that passes only ``--workspace <tmp>`` would write fixture tasks into the live state
+and the orchestrator would deliver them to real agents.
+
+Every test module imports this module before anything else, so the variables are removed
+from ``os.environ`` (and from every subprocess the tests spawn) however the suite is run:
+``make test``, ``python3 -m unittest tests.test_x``, ``python3 -m unittest tests/test_x.py``,
+``python3 -m unittest discover [-s tests]``, ``python3 tests/test_x.py`` or
+``cross-review/test_status.py``. Tests that need one of these variables set it themselves
+with ``patch.dict(os.environ, ...)``.
+"""
+import os
+
+LIVE_WORKFLOW_ENV = (
+    "AGENT_WORKFLOW_STATE_ROOT",
+    "AGENT_WORKFLOW_WORKSPACE",
+    "AGENT_WORKFLOW_HOME",
+    "AGENT_WORKFLOW_CONFIG",
+    "AGENT_WORKFLOW_MONITOR_PANE_ID",
+    "AGENT_ORCHESTRATOR_SESSION",
+    "AGENT_ORCHESTRATOR_INITIAL_COMMAND",
+    "AGENTS_YAML",
+    "WORKSPACE",
+    "CROSS_REVIEW_CONFIG",
+    "CROSS_REVIEW_STATE_DIR",
+    "CLAWHIP_NOTIFY_STATE_ROOT",
+    "CLAWHIP_NOTIFY_PROJECT_ROOT",
+)
+
+
+def scrub_live_workflow_env(environ=os.environ) -> list[str]:
+    """Remove live-session variables; return the names that were present."""
+    removed = [name for name in LIVE_WORKFLOW_ENV if name in environ]
+    for name in removed:
+        del environ[name]
+    return removed
+
+
+scrub_live_workflow_env()
