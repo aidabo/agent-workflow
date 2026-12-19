@@ -20,11 +20,12 @@ DEFAULTS: dict[str, Any] = {
     "auto_notify_assignments": True,
     "auto_plan_to_assign": False,
     "max_plan_review_rounds": 3,
+    "max_merge_waiting_prs": 30,
     # None preserves the existing auto_advance behavior until explicitly configured.
     "auto_continue_after_merge": None,
     "assignment_send_delay": 0.3,
-    "review_followup_mode": "none",
-    "continue_after_review": False,
+    "review_followup_mode": "blocking",
+    "continue_after_review": True,
     "continue_base": "reviewed_head",
     "delete_remote_branch": False,
 }
@@ -87,6 +88,9 @@ def load_workflow_config(path: Path) -> dict[str, Any]:
     rounds = values["max_plan_review_rounds"]
     if isinstance(rounds, bool) or not isinstance(rounds, int) or not 1 <= rounds <= 10:
         raise ValueError("max_plan_review_rounds must be an integer from 1 to 10")
+    merge_waiting_limit = values["max_merge_waiting_prs"]
+    if isinstance(merge_waiting_limit, bool) or not isinstance(merge_waiting_limit, int) or not 1 <= merge_waiting_limit <= 30:
+        raise ValueError("max_merge_waiting_prs must be an integer from 1 to 30")
     if not isinstance(values["assignment_send_delay"], (int, float)) or values["assignment_send_delay"] < 0:
         raise ValueError("assignment_send_delay must be zero or greater")
     return values
