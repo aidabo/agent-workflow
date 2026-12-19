@@ -188,6 +188,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
     params = command.get("params") if isinstance(command.get("params"), dict) else {}
     if verb == "status":
         from .monitor_data import state_records, workflow_warning_line
+        from .project_artifacts import discover_project_artifacts
         records = _task_records(root)
         counts: dict[str, int] = {}
         for task in records:
@@ -205,8 +206,11 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             if isinstance(event, dict) and event.get("event") == "review_result" and not event.get("consumed_at"):
                 returns.append(event)
         returns = returns[:20]
+        workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
+        project_artifacts = discover_project_artifacts(workspace)
         return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts,
-                "workflow_warning": workflow_warning_line(plans), "review_returns": returns}
+                "workflow_warning": workflow_warning_line(plans), "review_returns": returns,
+                "project_artifacts": project_artifacts}
     if verb == "review-ack":
         event_id = safe_id(str(params.get("event_id") or ""), "event_id")
         directory = root / "returns" / "orchestrator"
@@ -219,9 +223,15 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             atomic_write(matches[0], event)
         return {"event_id": event_id, "consumed": True}
     if verb == "tasks":
+        from .project_artifacts import discover_project_artifacts
         records = _task_records(root)
         state = params.get("state")
-        return {"tasks": [task for task in records if not state or task.get("state") == state]}
+        workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
+        project_artifacts = discover_project_artifacts(workspace)
+        return {"tasks": [task for task in records if not state or task.get("state") == state],
+                "project_tasks": project_artifacts["tasks"],
+                "project_artifacts_warnings": project_artifacts["warnings"],
+                "project_tasks_filter": "not_applied" if state else None}
     if verb == "task":
         records = _task_records(root)
         task_id = safe_id(str(params.get("task_id") or ""), "task_id")
