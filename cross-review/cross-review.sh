@@ -31,6 +31,7 @@ while [[ $# -gt 0 ]]; do
     *) die "unknown option: $1" ;;
   esac
 done
+[[ -z "$author" || "$author" =~ ^(claude|codex|deepseek|unknown)$ ]] || die "invalid --author '$author' (expected claude, codex, deepseek, or unknown)"
 
 gh_repo=""; src=""; wt=""
 for entry in "${REPOS[@]}"; do
