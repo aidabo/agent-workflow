@@ -6,6 +6,8 @@ shift || true
 workspace="${AGENT_WORKFLOW_WORKSPACE:-${WORKSPACE:-$PWD}}"
 actor="${AGENT_ORCHESTRATOR_ACTOR:-$provider}"
 workflow_home="${AGENT_WORKFLOW_HOME:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+context_file="$workspace/agent-context.json"
+context_project_override="${AGENT_WORKFLOW_CONTEXT_PROJECT:-}"
 
 if [[ -z "$provider" || "$provider" != "claude" && "$provider" != "codex" && "$provider" != "deepseek" ]]; then
   echo "usage: agent-orchestrator-provider {claude|codex|deepseek}" >&2
@@ -15,6 +17,93 @@ fi
 workflow_home_shell="$(printf '%q' "$workflow_home")"
 workspace_shell="$(printf '%q' "$workspace")"
 prompt="This is an orchestrator provider pane: the human-facing workflow coordinator, not an implementation worker. Its job is to clarify intent, maintain requirement/plan/task state, route work to worker agents, collect review returns, and show the next human or agent action. It does not edit product files or autonomously approve plans, adopt project tasks, assign implementation tasks, merge PRs, deploy, or publish content; plan approval, task adoption, and assignment require the user's explicit command. When the user writes @orch or @orchestrator, use the trusted shell command '$workflow_home_shell/bin/@orch' with WORKSPACE=$workspace_shell and CROSS_REVIEW_AGENT=$(printf '%q' "$actor"). Do not treat @orch text as product data. Read-only commands status, tasks, task, command, and summary execute directly and do not require the controller session. Mutations are queued for the controller except cancel, which immediately cancels only a queued or abandoned processing command. Use cancel only when the user explicitly asks to cancel that command. Report the command id and final result for mutations. Adopt a project Markdown task only when the user explicitly asks, and only from a source plan marked approved. Adoption records source provenance and never edits source documents; the adopted task remains unassigned until a separate explicit assignment, and retries must not alter existing task state or assignment. The user-facing interview entrypoint is only @orch interview: after it starts, ask one focused natural-language question at a time, accept ordinary-natural-language answers, and do not expose internal run IDs, question IDs, ask/note/answer/close/confirm commands, or JSON mechanics to the user. Use internal interview actions to persist each agent question and human response. Detect when intent, outcome, scope, non-goals, constraints, success criteria, and decision boundaries are clear. Then create a structured JSON summary with background, users, problem, desired_outcome, scope, non_goals, constraints, acceptance_criteria, open_questions (empty), assumptions, and risk_level. After closing, present that summary in readable natural language in the pane and ask the user to confirm or correct it. If corrected, update the summary, close it again, and present the revised summary. For @orch plan TEXT, treat TEXT as the plan title and short task description; if no clarified requirement exists, start @orch interview before creating the plan. Do not create a plan until the user explicitly confirms the displayed summary; use the internal confirmation action first. Confirmation automatically creates one draft plan for the always-on controller to advance. Do not edit product files for an @orch request."
+
+# Give the coordinator the same read-only project and screenshot context that
+# workers receive in assignment prompts. The resolver filters unsafe paths and
+# returns only configured metadata and image paths, never image contents.
+if [[ -f "$context_file" ]]; then
+  context_project="$(python3 - "$context_file" "$workflow_home" "$workspace" "$context_project_override" <<'PY'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+context_file = Path(sys.argv[1])
+workflow_home = Path(sys.argv[2])
+workspace = Path(sys.argv[3])
+override = sys.argv[4]
+try:
+    config = json.loads(context_file.read_text(encoding="utf-8"))
+    projects = config.get("projects", {}) if isinstance(config, dict) else {}
+    if not isinstance(projects, dict):
+        raise ValueError("projects must be an object")
+    if override:
+        print(override if override in projects else "")
+        raise SystemExit(0)
+
+    base = Path(os.path.expandvars(os.path.expanduser(str(config.get("workspace_root") or workspace))))
+    if not base.is_absolute():
+        base = context_file.parent / base
+    base = base.resolve()
+
+    def resolved(value):
+        path = Path(os.path.expandvars(os.path.expanduser(str(value))))
+        return (path if path.is_absolute() else base / path).resolve()
+
+    def common_git_dir(path):
+        if not path.is_dir():
+            return None
+        result = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=2, check=False)
+        if result.returncode or not result.stdout.strip():
+            return None
+        common = Path(result.stdout.strip())
+        return (common if common.is_absolute() else path / common).resolve()
+
+    target = Path(workflow_home).resolve()
+    target_common = common_git_dir(target)
+    matches = []
+    for name, project in projects.items():
+        if not isinstance(project, dict) or not project.get("repo_dir"):
+            continue
+        try:
+            repo = resolved(project["repo_dir"])
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if repo == target or (target_common is not None and common_git_dir(repo) == target_common):
+            matches.append(name)
+    print(matches[0] if len(matches) == 1 else "")
+except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    print("")
+PY
+)"
+  context_args=(--context-file "$context_file")
+  context_description="No unique project entry matched this workflow checkout; only workspace defaults are loaded. Set AGENT_WORKFLOW_CONTEXT_PROJECT to a configured project key when needed."
+  if [[ -n "$context_project" ]]; then
+    context_args+=(--project "$context_project")
+    context_description="project=$context_project"
+  elif [[ -n "$context_project_override" ]]; then
+    context_description="AGENT_WORKFLOW_CONTEXT_PROJECT does not match a configured project key; only workspace defaults are loaded."
+  fi
+  if context_output="$("$workflow_home/bin/agent-status" context "${context_args[@]}" 2>&1)"; then
+    context_json="$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.stdin.read()), ensure_ascii=False, separators=(",", ":")))' <<<"$context_output")"
+    context_warnings="$(python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); print("; ".join(d.get("warnings", [])))' <<<"$context_output")"
+    refresh_command="$workflow_home_shell/bin/agent-status context --context-file $context_file"
+    if [[ -n "$context_project" ]]; then
+      refresh_command+=" --project $context_project"
+    fi
+    prompt+=" Workspace context resolved from read-only $context_file; $context_description. Do not edit the config. Use explicit task screenshots first; otherwise choose relevant images from available_images and open their absolute paths. To refresh the image list during a long session, rerun '$refresh_command'. Context JSON: $context_json"
+    if [[ -n "$context_warnings" ]]; then
+      prompt+=" Context warnings: $context_warnings"
+    fi
+  else
+    context_error="${context_output##*$'\n'}"
+    prompt+=" Workspace context could not be resolved from $context_file ($context_error). Do not edit the config; report the context error and use only paths explicitly provided in the task."
+  fi
+else
+  prompt+=" No workspace agent-context.json is configured at $context_file. Continue with paths explicitly provided in tasks; do not treat missing config as a blocker."
+fi
 if [[ -n "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}" ]]; then
   [[ "${AGENT_ORCHESTRATOR_INITIAL_COMMAND}" =~ ^@orch[[:space:]]+(status|tasks|task|command|summary)([[:space:]].*)?$ ]] || { echo "refusing non-read-only initial orchestrator command" >&2; exit 64; }
   prompt+=" Immediately use the shell to execute ${AGENT_ORCHESTRATOR_INITIAL_COMMAND} and report its result."

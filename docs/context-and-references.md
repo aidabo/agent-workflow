@@ -5,6 +5,7 @@
 `agent-context.json` は agent が作業対象と参照資料を見つけるための read-only 設定です。product
 data、taskの正本、秘密情報の保管場所ではありません。agentはこのファイルを編集せず、resolverの
 結果に含まれる既存の `repo_dir`、`screenshot_dirs`、`reference_dirs`、`screenshots` を参照します。
+orchestrator provider は起動時にworkspace defaultsと、workflow checkoutが登録repoまたは同じgit worktree群に一致した場合のproject設定をpromptへ受け取ります。一意に特定できない場合はproject固有設定を使わず、その旨を表示します。必要な場合は `AGENT_WORKFLOW_CONTEXT_PROJECT` に `projects` のkeyを指定して選択できます。
 
 ```bash
 bin/agent-status context \
