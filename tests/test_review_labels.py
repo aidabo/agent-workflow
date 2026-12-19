@@ -123,7 +123,30 @@ class ReviewLabelTests(unittest.TestCase):
         identity_args = {value for command in edits for value in command
                          if value.startswith(("author:", "provider:"))}
         self.assertEqual(identity_args, set())
-        self.assertIn("multiple or invalid author labels", warnings.getvalue())
+        self.assertIn("found: codex, deepseek", warnings.getvalue())
+
+    def test_invalid_author_label_does_not_trigger_identity_changes(self):
+        calls = []
+        warnings = StringIO()
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:4] == ["gh", "pr", "view", "17"]:
+                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+                    {"name": "author:foo"}, {"name": "provider:codex"},
+                ]}), returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run), redirect_stderr(warnings):
+            sync_labels("owner/repo", 17, "approved", "")
+
+        edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
+        identity_ops = [(command[index], command[index + 1]) for command in edits
+                        for index, value in enumerate(command[:-1])
+                        if value in {"--add-label", "--remove-label"}
+                        and command[index + 1].startswith(("author:", "provider:"))]
+        self.assertEqual(identity_ops, [])
+        self.assertIn("found: foo", warnings.getvalue())
 
     def test_author_inference_requires_one_recognized_label(self):
         self.assertEqual(resolve_author([{"name": "author:codex"}]), "codex")

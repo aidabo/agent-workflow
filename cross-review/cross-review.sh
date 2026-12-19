@@ -94,6 +94,7 @@ fi
 
 # ── 作者の判定（明示引数 > 明示label。providerの推測はしない）──────────
 if [[ -z "$author" ]]; then
+  # Resolver/import errors intentionally fail closed under set -e; do not guess an author.
   author="$(python3 - "$here" "$pr_json" <<'PY'
 import json, sys
 sys.path.insert(0, sys.argv[1])

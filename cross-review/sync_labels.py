@@ -36,7 +36,8 @@ def resolve_author(labels: list[dict]) -> str:
     if len(authors) == 1 and authors <= PROVIDERS:
         return next(iter(authors))
     if authors:
-        print("[cross-review] warning: multiple or invalid author labels; pass --author to select the PR author", file=sys.stderr)
+        found = ", ".join(sorted(authors))
+        print(f"[cross-review] warning: ambiguous author labels (found: {found}); pass --author to select the PR author", file=sys.stderr)
     return "unknown"
 
 
