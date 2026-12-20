@@ -65,7 +65,8 @@ gh pr list --label workflow:needs-you
 monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で保存する。GitHub取得がtimeoutするか失敗した場合だけstale cacheを使用し、黄色い`GitHub stale cache`行を表示する。timeoutは既定12秒で`CR_GH_TIMEOUT`、cache期限は既定24時間で`CROSS_REVIEW_CACHE_MAX_AGE_SECONDS`から変更できる。
 
 最後に同期した値は`$STATE_DIR/<repo>-<pr>.workflow-review-label`へ`<head> <state>`形式で保存する。cacheを削除すると次回巡回でGitHub labelを再同期できる。
-レビュアーの後ろの `tests✓` は、試験を走らせて全部が exit=0 だったこと、`tests✗` はどれかが 0 以外だったこと（試験の設定が無い・走らせていないときは何も出ない）。
+PR番号の直後に現行HEADのテスト状態を表示する。`tests✓` は実行した全テストが exit=0、`tests✗` は失敗あり、`tests設定なし` は `test_cmds_for` にコマンドが無い、`tests未実行` は `--no-test`、`tests一部省略` は一部だけ実行、`tests対象なし` は対象ファイルが無く全コマンドをスキップ、`tests未確認` は現行HEADの結果がまだ無い場合。狭いmonitorでもテスト状態が見えるよう、タイトルより前に置く。レビュアーごとの `tests✓` / `tests✗` も残す。
+このマシンの `config.local.sh` で `test_cmds_for() { :; }` のままなら、レビューはテストを実行せず `tests設定なし` になる。実際のテスト結果を得るには、各リポジトリのテストコマンドを同関数に設定する。
 テストが失敗した PR は CHANGES REQUESTED。そのときでもレビュアー全員が APPROVE なら、行の後ろに `→ APPROVED`（最後の判定）が付く。
 tests✗ が今回の変更のせいか（main で前から落ちているだけか）は、レポートを見て決める。NEEDS YOU の行の `→ APPROVED @<sha> (head … not reviewed)` は、
 その前の head での判定で、いまの head は誰も見ていない。

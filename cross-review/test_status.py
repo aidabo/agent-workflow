@@ -93,10 +93,27 @@ class Classify(unittest.TestCase):
         self.assertEqual(cell, "codex ✓ tests✗")
 
     def test_no_mark_without_tests(self):
-        for line in ("(このリポジトリにテスト設定なし) ", "(テストは実行していない)"):
+        for line, expected in (("(このリポジトリにテスト設定なし) ", "tests設定なし"),
+                               ("(テストは実行していない)", "tests未実行")):
             s, cell = self.report(line)
             self.assertEqual((s["tests_ran"], s["tests_failed"]), (False, False))
             self.assertEqual(cell, "codex ✓")
+            self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": s})), expected)
+
+    def test_tests_badge_stays_visible_with_medium_and_low_findings_in_narrow_monitor(self):
+        self.round("aaaaaaaa", "APPROVE")
+        report = self.reports / "x-pr9-aaaaaaaa-codex.md"
+        report.write_text(report.read_text(encoding="utf-8") + "\n## 指摘\n- [中] note\n- [低] note\n", encoding="utf-8")
+        it, _ = self.classify("aaaaaaaa")
+        line = PLAIN.sub("", S.render_line(it, 4, max_width=70))
+        self.assertRegex(line, r"#9\s+tests✓\s+t")
+        self.assertEqual(it["reviews"]["codex"]["sev"]["中"], 1)
+        self.assertEqual(it["reviews"]["codex"]["sev"]["低"], 1)
+
+    def test_mixed_pass_and_skip_does_not_claim_all_tests_passed(self):
+        passed, _ = self.report("- exit=0: yarn test")
+        skipped, _ = self.report("- skip: host tests (no host files)")
+        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": passed, "deepseek": skipped})), "tests一部省略")
 
     def test_comment_mark_explains_that_review_is_not_an_approval(self):
         path = self.reports / "one.md"
