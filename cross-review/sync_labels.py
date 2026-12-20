@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 from status import summarize_report
 
@@ -84,6 +85,7 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
     if provider in {"claude", "codex", "deepseek"}:
         metadata_labels.append(f"author:{provider}")
         metadata_labels.append(f"provider:{provider}")
+    labels_to_add = set()
     for metadata_label in metadata_labels:
         color = METADATA_LABEL_COLORS.get(metadata_label, "8E44AD")
         subprocess.run(
@@ -92,23 +94,32 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
             capture_output=True, text=True, timeout=15, check=True,
         )
         if metadata_label not in existing:
-            command = ["gh", "pr", "edit", str(pr), "-R", repo, "--add-label", metadata_label]
-            subprocess.run(command, capture_output=True, text=True, timeout=15, check=True)
-    command = ["gh", "pr", "edit", str(pr), "-R", repo]
+            labels_to_add.add(metadata_label)
+    labels_to_remove = set()
     if provider in {"claude", "codex", "deepseek"}:
         for prefix in ("author:", "provider:"):
             for old_label in existing:
                 if old_label.startswith(prefix) and old_label != f"{prefix}{provider}":
-                    command.extend(("--remove-label", old_label))
+                    labels_to_remove.add(old_label)
     if state in REVIEW_STATES:
         for key in REVIEW_STATES:
             other = LABELS[key][0]
             if other != label and other in existing:
-                command.extend(("--remove-label", other))
+                labels_to_remove.add(other)
     if label not in existing:
-        command.extend(("--add-label", label))
-    if len(command) > 7:
-        subprocess.run(command, capture_output=True, text=True, timeout=15, check=True)
+        labels_to_add.add(label)
+    issue_labels_url = f"repos/{repo}/issues/{pr}/labels"
+    if labels_to_add:
+        subprocess.run(
+            ["gh", "api", "-X", "POST", issue_labels_url, "--input", "-"],
+            input=json.dumps({"labels": sorted(labels_to_add)}),
+            capture_output=True, text=True, timeout=15, check=True,
+        )
+    for old_label in sorted(labels_to_remove):
+        subprocess.run(
+            ["gh", "api", "-X", "DELETE", f"{issue_labels_url}/{quote(old_label, safe='')}"],
+            capture_output=True, text=True, timeout=15, check=True,
+        )
 
 
 def main() -> int:
@@ -132,7 +143,11 @@ def main() -> int:
     # Do not short-circuit on the review cache: workflow labels can be removed
     # manually, and metadata labels may have been introduced after this head
     # was first reviewed. sync_labels() verifies and repairs them idempotently.
-    sync_labels(args.repo, args.pr, state, args.provider)
+    try:
+        sync_labels(args.repo, args.pr, state, args.provider)
+    except subprocess.CalledProcessError as exc:
+        print(f"[cross-review] label sync failed: {(exc.stderr or str(exc)).strip()}", file=sys.stderr)
+        return 1
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(cache_value + "\n", encoding="utf-8")
     print(state)

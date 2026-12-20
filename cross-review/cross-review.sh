@@ -137,7 +137,8 @@ sync_review_label() {
     --head "$short" --provider "$author" --report-dir "$REPORT_DIR" --state-dir "$STATE_DIR")
   for reviewer in "${label_reviewers[@]}"; do command+=(--reviewer "$reviewer"); done
   [[ -z "$state" ]] || command+=(--state "$state")
-  "${command[@]}" >/dev/null 2>&1 || log "warning: failed to sync workflow review label"
+  local output
+  output="$("${command[@]}" 2>&1)" || log "warning: failed to sync workflow review label: ${output##*$'\n'}"
 }
 
 run_workflow_followup() {
