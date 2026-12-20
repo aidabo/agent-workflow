@@ -9,6 +9,7 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
+from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
@@ -24,11 +25,22 @@ def report(verdict: str, tests: str = "- exit=0: make test", secrets: str = "non
 
 
 class ReviewLabelTests(unittest.TestCase):
+    @staticmethod
+    def label_changes(calls):
+        added = set()
+        removed = set()
+        for command, kwargs in calls:
+            if command[:4] == ["gh", "api", "-X", "POST"]:
+                added.update(json.loads(kwargs["input"])["labels"])
+            if command[:4] == ["gh", "api", "-X", "DELETE"]:
+                removed.add(unquote(command[-1].rsplit("/", 1)[-1]))
+        return added, removed
+
     def test_sync_repairs_provider_and_author_labels_from_runtime_identity(self):
         calls = []
 
         def run(command, **kwargs):
-            calls.append(command)
+            calls.append((command, kwargs))
             if command[:4] == ["gh", "pr", "view", "17"]:
                 return SimpleNamespace(stdout='{"baseRefName":"develop","labels":[]}', returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
@@ -36,18 +48,16 @@ class ReviewLabelTests(unittest.TestCase):
         with patch("sync_labels.subprocess.run", side_effect=run):
             sync_labels("owner/repo", 17, "approved", "deepseek")
 
-        edit_commands = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
-        added = {command[index + 1] for command in edit_commands
-                 for index, value in enumerate(command[:-1])
-                 if value == "--add-label"}
+        added, removed = self.label_changes(calls)
         self.assertTrue({"author:deepseek", "provider:deepseek", "base:develop"}.issubset(added))
-        self.assertEqual(sum(command[:4] == ["gh", "pr", "view", "17"] for command in calls), 1)
+        self.assertEqual(removed, set())
+        self.assertEqual(sum(command[:4] == ["gh", "pr", "view", "17"] for command, _ in calls), 1)
 
     def test_sync_removes_conflicting_author_and_provider_labels(self):
         calls = []
 
         def run(command, **kwargs):
-            calls.append(command)
+            calls.append((command, kwargs))
             if command[:4] == ["gh", "pr", "view", "17"]:
                 return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
                     {"name": "author:codex"}, {"name": "provider:codex"},
@@ -57,11 +67,7 @@ class ReviewLabelTests(unittest.TestCase):
         with patch("sync_labels.subprocess.run", side_effect=run):
             sync_labels("owner/repo", 17, "approved", "deepseek")
 
-        edit_commands = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
-        removed = {command[index + 1] for command in edit_commands
-                   for index, value in enumerate(command[:-1]) if value == "--remove-label"}
-        added = {command[index + 1] for command in edit_commands
-                 for index, value in enumerate(command[:-1]) if value == "--add-label"}
+        added, removed = self.label_changes(calls)
         self.assertEqual(removed, {"author:codex", "provider:codex"})
         self.assertTrue({"author:deepseek", "provider:deepseek"}.issubset(added))
 
@@ -69,7 +75,7 @@ class ReviewLabelTests(unittest.TestCase):
         calls = []
 
         def run(command, **kwargs):
-            calls.append(command)
+            calls.append((command, kwargs))
             if command[:4] == ["gh", "pr", "view", "17"]:
                 return SimpleNamespace(stdout='{"baseRefName":"main","labels":[]}', returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
@@ -79,15 +85,14 @@ class ReviewLabelTests(unittest.TestCase):
             with patch("sync_labels.subprocess.run", side_effect=run):
                 sync_labels("owner/repo", 17, "approved", provider)
 
-            edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
-            self.assertFalse(any(value in {"author:unknown", "provider:unknown"}
-                                 for command in edits for value in command))
+            added, removed = self.label_changes(calls)
+            self.assertFalse({"author:unknown", "provider:unknown"} & (added | removed))
 
     def test_empty_provider_infers_one_author_and_repairs_provider_label(self):
         calls = []
 
         def run(command, **kwargs):
-            calls.append(command)
+            calls.append((command, kwargs))
             if command[:4] == ["gh", "pr", "view", "17"]:
                 return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
                     {"name": "author:codex"}, {"name": "provider:deepseek"},
@@ -97,11 +102,7 @@ class ReviewLabelTests(unittest.TestCase):
         with patch("sync_labels.subprocess.run", side_effect=run):
             sync_labels("owner/repo", 17, "approved", "")
 
-        edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
-        removed = {command[index + 1] for command in edits
-                   for index, value in enumerate(command[:-1]) if value == "--remove-label"}
-        added = {command[index + 1] for command in edits
-                 for index, value in enumerate(command[:-1]) if value == "--add-label"}
+        added, removed = self.label_changes(calls)
         self.assertEqual(removed, {"provider:deepseek"})
         self.assertIn("provider:codex", added)
         self.assertNotIn("author:codex", removed)
@@ -111,7 +112,7 @@ class ReviewLabelTests(unittest.TestCase):
         warnings = StringIO()
 
         def run(command, **kwargs):
-            calls.append(command)
+            calls.append((command, kwargs))
             if command[:4] == ["gh", "pr", "view", "17"]:
                 return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
                     {"name": "author:codex"}, {"name": "author:deepseek"},
@@ -122,9 +123,8 @@ class ReviewLabelTests(unittest.TestCase):
         with patch("sync_labels.subprocess.run", side_effect=run), redirect_stderr(warnings):
             sync_labels("owner/repo", 17, "approved", "")
 
-        edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
-        identity_args = {value for command in edits for value in command
-                         if value.startswith(("author:", "provider:"))}
+        added, removed = self.label_changes(calls)
+        identity_args = {value for value in added | removed if value.startswith(("author:", "provider:"))}
         self.assertEqual(identity_args, set())
         self.assertIn("found: codex, deepseek", warnings.getvalue())
 
@@ -133,7 +133,7 @@ class ReviewLabelTests(unittest.TestCase):
         warnings = StringIO()
 
         def run(command, **kwargs):
-            calls.append(command)
+            calls.append((command, kwargs))
             if command[:4] == ["gh", "pr", "view", "17"]:
                 return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
                     {"name": "author:foo"}, {"name": "provider:codex"},
@@ -143,12 +143,8 @@ class ReviewLabelTests(unittest.TestCase):
         with patch("sync_labels.subprocess.run", side_effect=run), redirect_stderr(warnings):
             sync_labels("owner/repo", 17, "approved", "")
 
-        edits = [command for command in calls if command[:3] == ["gh", "pr", "edit"]]
-        identity_ops = [(command[index], command[index + 1]) for command in edits
-                        for index, value in enumerate(command[:-1])
-                        if value in {"--add-label", "--remove-label"}
-                        and command[index + 1].startswith(("author:", "provider:"))]
-        self.assertEqual(identity_ops, [])
+        added, removed = self.label_changes(calls)
+        self.assertFalse({value for value in added | removed if value.startswith(("author:", "provider:"))})
         self.assertIn("found: foo", warnings.getvalue())
 
     def test_author_inference_requires_one_recognized_label(self):
