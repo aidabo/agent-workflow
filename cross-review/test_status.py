@@ -115,6 +115,25 @@ class Classify(unittest.TestCase):
         skipped, _ = self.report("- skip: host tests (no host files)")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": passed, "deepseek": skipped})), "tests一部省略")
 
+    def test_report_test_states_cover_failed_partial_and_skipped(self):
+        for line, expected in (
+            ("- exit=2: yarn test", "failed"),
+            ("- exit=0: yarn test - skip: host tests (no host files)", "partial"),
+            ("- skip: host tests (no host files)", "skipped"),
+        ):
+            with self.subTest(line=line):
+                summary, _ = self.report(line)
+                self.assertEqual(summary["tests_status"], expected)
+
+    def test_running_row_keeps_active_reviewer_marker_in_narrow_monitor(self):
+        item = {
+            "key": "running", "repo": "repo", "num": 9, "title": "review running",
+            "when": 0, "agent": "claude", "reviews": {}, "base": "main", "final": "",
+            "note": "active reviewers: codex · remaining: deepseek waiting",
+        }
+        line = PLAIN.sub("", S.render_line(item, 4, max_width=63))
+        self.assertIn("active reviewers: codex", line)
+
     def test_comment_mark_explains_that_review_is_not_an_approval(self):
         path = self.reports / "one.md"
         path.write_text(
@@ -143,6 +162,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(it["key"], "needs_you")
         self.assertEqual(it["final"], "APPROVED @aaaaaaaa (head cccccccc not reviewed)")
         self.assertIn("never all approved", line)
+        self.assertIn("tests未確認", line)
 
     def test_needs_you_after_changes_has_no_final(self):
         self.round("aaaaaaaa", "CHANGES_REQUESTED")

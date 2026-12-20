@@ -507,7 +507,9 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     early_note = f"  {it['note']}  " if it.get("note") and it["key"] == "running" else ""
     trailing_note = "" if early_note else note
     test = tests_badge(it["reviews"])
-    line = f"{head}{test}  {early_note}{title}  {when}  {who}{base}{final}{trailing_note}"
+    # Keep the active-reviewer marker ahead of the badge: monitor reads it even
+    # when a narrow pane truncates the rest of a running review row.
+    line = f"{head}{early_note}{test}  {title}  {when}  {who}{base}{final}{trailing_note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
 

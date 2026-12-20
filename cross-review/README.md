@@ -33,9 +33,9 @@ GitHub の課金は発生しない（gh API は無料）。レビューは各エ
 
 ```
  Open
-  ● CHANGES REQUESTED business-libs  #16  Harden estate ViewModel …   3m ago  codex → claude ✗ 高1 中1  → codex fixing
-  ● APPROVED          jibunsee-react #390 Connect editor …            8m ago  claude → codex ✓ 低1  → merge on GitHub
-  ● CHANGES REQUESTED jibunsee-react #470 docs(mcp): 元データの …     2m ago  claude → codex ✓ tests✗  deepseek ✓ tests✗  → APPROVED  → claude fixing · tests✗: see the reports
+  ● CHANGES REQUESTED business-libs  #16  tests設定なし  Harden estate ViewModel …   3m ago  codex → claude ✗ 高1 中1  → codex fixing
+  ● APPROVED          jibunsee-react #390 tests✓        Connect editor …            8m ago  claude → codex ✓ 低1  → merge on GitHub
+  ● CHANGES REQUESTED jibunsee-react #470 tests✗       docs(mcp): 元データの …     2m ago  claude → codex ✓ tests✗  deepseek ✓ tests✗  → APPROVED  → claude fixing · tests✗: see the reports
  Done (last 24h)
   ✓ MERGED            business-libs  #15  Expose hazard metadata …   20m ago  codex → claude ✓ 低3
 ```
@@ -66,7 +66,7 @@ monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で�
 
 最後に同期した値は`$STATE_DIR/<repo>-<pr>.workflow-review-label`へ`<head> <state>`形式で保存する。cacheを削除すると次回巡回でGitHub labelを再同期できる。
 PR番号の直後に現行HEADのテスト状態を表示する。`tests✓` は実行した全テストが exit=0、`tests✗` は失敗あり、`tests設定なし` は `test_cmds_for` にコマンドが無い、`tests未実行` は `--no-test`、`tests一部省略` は一部だけ実行、`tests対象なし` は対象ファイルが無く全コマンドをスキップ、`tests未確認` は現行HEADの結果がまだ無い場合。狭いmonitorでもテスト状態が見えるよう、タイトルより前に置く。レビュアーごとの `tests✓` / `tests✗` も残す。
-このマシンの `config.local.sh` で `test_cmds_for() { :; }` のままなら、レビューはテストを実行せず `tests設定なし` になる。実際のテスト結果を得るには、各リポジトリのテストコマンドを同関数に設定する。
+`config.local.sh` で `test_cmds_for() { :; }` のままなら、レビューはテストを実行せず `tests設定なし` になる。実際のテスト結果を得るには、各リポジトリのテストコマンドを同関数に設定する。
 テストが失敗した PR は CHANGES REQUESTED。そのときでもレビュアー全員が APPROVE なら、行の後ろに `→ APPROVED`（最後の判定）が付く。
 tests✗ が今回の変更のせいか（main で前から落ちているだけか）は、レポートを見て決める。NEEDS YOU の行の `→ APPROVED @<sha> (head … not reviewed)` は、
 その前の head での判定で、いまの head は誰も見ていない。
