@@ -1,8 +1,15 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 
 from agent_workflow.project_artifacts import discover_project_artifacts
 from agent_workflow.orchestrator_queue import execute

@@ -205,6 +205,7 @@ def summarize_report(path: Path) -> dict:
     """
     verdict, sev, tests_failed, sec, author, secrets = "", {"高": 0, "中": 0, "低": 0}, False, "", "", False
     tests_ran = False
+    tests_status = "unknown"
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         m = re.search(r"/ author: ([\w-]+) /", line)              # "- head: `…` / author: codex / reviewed: …"
         if m and not author:
@@ -213,9 +214,18 @@ def summarize_report(path: Path) -> dict:
             sec = line[3:].strip()
             continue
         if not sec and line.startswith("- tests:"):
-            codes = [int(c) for c in TEST_EXIT.findall(line[len("- tests:"):])]
+            test_summary = line[len("- tests:"):]
+            codes = [int(c) for c in TEST_EXIT.findall(test_summary)]
             tests_ran = tests_ran or bool(codes)
             tests_failed = tests_failed or any(codes)
+            if codes:
+                tests_status = "failed" if tests_failed else "partial" if "- skip:" in test_summary else "passed"
+            elif "テスト設定なし" in test_summary:
+                tests_status = "not_configured"
+            elif "テストは実行していない" in test_summary:
+                tests_status = "not_run"
+            elif "- skip:" in test_summary:
+                tests_status = "skipped"
         if re.match(r"- secrets: [1-9]\d* found", line):
             secrets = True
         if sec == "判定" and not verdict and line.strip():
@@ -225,7 +235,7 @@ def summarize_report(path: Path) -> dict:
         if sec == "指摘" and m:
             sev[m.group(1)] += 1
     return {"verdict": verdict or "?", "sev": sev, "tests_failed": tests_failed, "tests_ran": tests_ran,
-            "author": author, "secrets": secrets}
+            "tests_status": tests_status, "author": author, "secrets": secrets}
 
 
 def mmss(sec: float) -> str:
@@ -324,13 +334,33 @@ def reviewer_cells(reviews: dict[str, dict]) -> str:
         mark, col = {"APPROVE": ("✓", GREEN), "CHANGES_REQUESTED": ("✗", RED)}.get(v, ("~", MAGENTA))
         verdict_note = " コメント" if v == "COMMENT" else " 判定不明" if v not in {"APPROVE", "CHANGES_REQUESTED"} else ""
         sev = " ".join(f"{k}{n}" for k, n in s["sev"].items() if n)
-        # tests✗: a test command failed. tests✓: they ran and all passed. Nothing: no tests for this repo.
+        # Keep the result beside each reviewer; render_line also shows an early summary in narrow panes.
         test = (f" {RED}tests✗{RESET}" if s["tests_failed"]
                 else f" {GREEN}tests✓{RESET}" if s.get("tests_ran") else "")
         test += f" {RED}{BOLD}secrets✗{RESET}" if s.get("secrets") else ""
         provider = PROVIDER_COLORS.get(r, DIM)
         cells.append(f"{provider}{r}{RESET} {col}{mark}{RESET}{MAGENTA + verdict_note + RESET}{(' ' + DIM + sev + RESET) if sev else ''}{test}")
     return "  ".join(cells)
+
+
+def tests_badge(reviews: dict[str, dict]) -> str:
+    """Test status for the current PR head, placed before the title to survive truncation."""
+    if not reviews:
+        return f"{DIM}tests未確認{RESET}"
+    states = {s.get("tests_status", "unknown") for s in reviews.values()}
+    if "failed" in states or any(s.get("tests_failed") for s in reviews.values()):
+        return f"{RED}tests✗{RESET}"
+    if states == {"passed"}:
+        return f"{GREEN}tests✓{RESET}"
+    if states == {"not_configured"}:
+        return f"{YELLOW}tests設定なし{RESET}"
+    if states == {"skipped"}:
+        return f"{YELLOW}tests対象なし{RESET}"
+    if "unknown" in states:
+        return f"{DIM}tests未確認{RESET}"
+    if "partial" in states or "passed" in states:
+        return f"{YELLOW}tests一部省略{RESET}"
+    return f"{YELLOW}tests未実行{RESET}"
 
 
 def review_rounds(cfg: dict, repo: str, num: int) -> list[tuple[str, float, dict[str, dict]]]:
@@ -476,7 +506,10 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     # monitor can still see it after narrow-width truncation.
     early_note = f"  {it['note']}  " if it.get("note") and it["key"] == "running" else ""
     trailing_note = "" if early_note else note
-    line = f"{head}{early_note}{title}  {when}  {who}{base}{final}{trailing_note}"
+    test = tests_badge(it["reviews"])
+    # Keep the active-reviewer marker ahead of the badge: monitor reads it even
+    # when a narrow pane truncates the rest of a running review row.
+    line = f"{head}{early_note}{test}  {title}  {when}  {who}{base}{final}{trailing_note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
 
