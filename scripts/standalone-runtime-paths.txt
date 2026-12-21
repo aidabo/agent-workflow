@@ -3,4 +3,5 @@
 cross-review/merge_gate.py
 cross-review/sync_labels.py
 cross-review/followup.py
+cross-review/profiles/legacy-workspace.sh
 agent-notify/monitor-supervisor.sh

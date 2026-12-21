@@ -31,6 +31,9 @@ test_cmds_for() {
   esac
 }
 
+# legacy workspace の共有テスト設定を使う場合は、上の test_cmds_for より後で読み込む。
+# source "$CROSS_REVIEW_HOME/profiles/legacy-workspace.sh"
+
 # cron で node / gh / deepseek が見つからないとき（PATH に置き場所を足す）
 # EXTRA_PATH="$HOME/.nvm/versions/node/v20.19.0/bin:$HOME/claw"
 
