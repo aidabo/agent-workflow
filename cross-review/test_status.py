@@ -61,6 +61,15 @@ class Classify(unittest.TestCase):
         self.assertEqual((it["key"], it["final"]), ("approved", ""))
         self.assertNotIn("→ APPROVED", line)
 
+    def test_machine_label_is_visible_in_status_row(self):
+        pr = {"number": 9, "title": "t", "state": "OPEN", "headRefOid": "aaaaaaaa00", "updatedAt": "",
+              "labels": [{"name": "author:claude"}, {"name": "machine:devbox"}],
+              "author": {"login": "me"}}
+        item = S.classify(pr, self.cfg, set())
+        line = PLAIN.sub("", S.render_line(item, 4))
+        self.assertEqual(item["machine"], "devbox")
+        self.assertIn("[machine:devbox]", line)
+
     def test_changes_requested_by_a_reviewer_has_no_final(self):
         self.round("aaaaaaaa", "CHANGES_REQUESTED")
         it, line = self.classify("aaaaaaaa")

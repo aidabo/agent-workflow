@@ -417,6 +417,7 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
     repo, num = cfg["name"], pr["number"]
     sha = (pr.get("headRefOid") or "")[:8]
     labels = [l["name"] for l in pr.get("labels") or []]
+    machine = next((l.split(":", 1)[1] for l in labels if l.startswith("machine:")), "")
     author_login = (pr.get("author") or {}).get("login", "")
     agent = next((l.split(":", 1)[1] for l in labels if l.startswith("author:")), "")
     rounds = review_rounds_with_legacy_fallback(cfg, repo, num, pr["state"])
@@ -478,7 +479,8 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
         extra = f"{len(rounds)} rounds" + (f", all approved at {approved}" if approved else ", never all approved")
         note = f"{note} · {extra}" if note else extra
     return {"key": key, "when": when, "repo": repo, "num": num, "title": pr.get("title", ""),
-            "base": pr.get("baseRefName") or "main", "agent": agent, "reviews": reviews, "note": note, "final": final,
+            "base": pr.get("baseRefName") or "main", "agent": agent, "machine": machine,
+            "reviews": reviews, "note": note, "final": final,
             "last": last if not reviews and key not in ("running",) else None}
 
 
@@ -500,6 +502,7 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     who = f"{author_color}{author}{RESET} → " + cells
     base_branch = it.get("base", "main")
     base = f"  {base_color(base_branch)}[base:{base_branch}]{RESET}"
+    machine = f"  {DIM}[machine:{it['machine']}]{RESET}" if it.get("machine") else ""
     note = (f"  {it['note']}" if it["key"] == "running" else f"  {DIM}{it['note']}{RESET}") if it["note"] else ""
     when = f"{DIM}{ago(it['when']):>7}{RESET}" if it["when"] else " " * 7
     # Put the machine-readable active-reviewer marker before the long title so
@@ -509,7 +512,7 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     test = tests_badge(it["reviews"])
     # Keep the active-reviewer marker ahead of the badge: monitor reads it even
     # when a narrow pane truncates the rest of a running review row.
-    line = f"{head}{early_note}{test}  {title}  {when}  {who}{base}{final}{trailing_note}"
+    line = f"{head}{early_note}{test}  {title}  {when}  {who}{base}{machine}{final}{trailing_note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
 
