@@ -492,15 +492,19 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
     if not tasks:
         return [header, f"  -        {table_cell(requirement_name, requirement_width)}│ {table_cell(plan_name, plan_width)}│ {table_cell('', task_width)}"]
     lines = [header]
-    for task in tasks[task_offset:task_offset + max_tasks]:
+    previous_group = None
+    for row_index, task in enumerate(tasks[task_offset:task_offset + max_tasks]):
         task_name = task.get("summary") or task.get("task_id") or "未作成"
         task_state = task.get("task_status") or task.get("state") or ""
         task_agent = task.get("agent") or "未割当"
         task_detail = f"{task_name} [{task_state}] {task_agent}".strip()
         task_plan_id = task.get("plan_id")
-        row_requirement = requirement_name if task_plan_id == plan_id else ""
-        row_plan = plan_name if task_plan_id == plan_id else "legacy"
+        group = "current" if task_plan_id == plan_id else "legacy"
+        group_changed = group != previous_group
+        row_requirement = requirement_name if row_index == 0 and group == "current" else ""
+        row_plan = (plan_name if group == "current" else "legacy") if group_changed else ""
         lines.append(f"  -        {table_cell(row_requirement, requirement_width)}│ {table_cell(row_plan, plan_width)}│ {table_cell(task_detail, task_width)}")
+        previous_group = group
     remaining = max(0, len(tasks) - task_offset - max_tasks)
     if remaining > 0:
         lines.append(f"  -        {table_cell('', requirement_width)}│ {table_cell('', plan_width)}│ {table_cell(f'… 他 {remaining} task（j/kで表示）', task_width)}")
