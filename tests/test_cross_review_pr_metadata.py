@@ -6,8 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "cross-review"))
 
+import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
 from pr_metadata import pull_request_metadata
 
 
