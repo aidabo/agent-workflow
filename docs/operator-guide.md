@@ -23,7 +23,7 @@ bin/agent-workflow tmux install
 bin/agent-workflow check
 ```
 
-tmux設定だけを確認する場合は`bin/agent-workflow tmux check`を使います。`check`全体もtmux 3.2以上、設定ファイルのリンク、動いているtmuxの`Prefix + L`を確認します。設定が足りないときは`tmux install`を案内しますが、確認commandはホームのファイルを変更しません。
+tmux設定だけを確認する場合は`bin/agent-workflow tmux check`を使います。`check`全体もtmux 3.2以上、設定ファイルのリンク、動いているtmuxの`Prefix + L`を確認します。設定が足りないときは`tmux install`を案内しますが、確認commandはホームのファイルを変更しません。tmuxの補助ツール（`fzf`・`perl`・`lsof`、WSL以外では`wl-clipboard`）が無い場合も終了コード1になり、出力に不足分の導入commandが表示されます。
 
 DeepSeekを使う場合は、漏えいしていない新しいキーをshell環境へ設定します。キーをdocsやlauncherへ書きません。
 

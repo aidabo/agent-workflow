@@ -54,7 +54,7 @@ bin/agent-workflow tmux check
 bin/agent-workflow check
 ```
 
-`bin/agent-workflow check`はtmuxのバージョン、設定ファイルのリンク、動作中のtmuxの`Prefix + L`も確認します。未設定なら`bin/agent-workflow tmux install`を案内します。`check`はホームのファイルを変更しません。
+`bin/agent-workflow check`はtmuxのバージョン、設定ファイルのリンク、動作中のtmuxの`Prefix + L`も確認します。未設定なら`bin/agent-workflow tmux install`を案内します。`check`はホームのファイルを変更しません。tmuxの補助ツール（`fzf`・`perl`・`lsof`、WSL以外では`wl-clipboard`）が無い場合も終了コード1になります。出力に表示される`apt install` commandで不足分を入れてください。
 
 `REPOS`は次の形式です。
 

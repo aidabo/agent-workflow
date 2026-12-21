@@ -38,7 +38,7 @@ REPOS=(
 "$WORKFLOW" tmux install
 ```
 
-設定だけの確認は`"$WORKFLOW" tmux check`。`check`はtmux 3.2以上、設定リンク、動作中tmuxの`Prefix + L`を確認し、ホームを変更しない。
+設定だけの確認は`"$WORKFLOW" tmux check`。`check`はtmux 3.2以上、設定リンク、動作中tmuxの`Prefix + L`を確認し、ホームを変更しない。tmuxの補助ツール（`fzf`・`perl`・`lsof`、WSL以外では`wl-clipboard`）が無い場合も終了コード1になり、出力に不足分の導入commandが表示される。
 
 ## プロジェクトからの起動
 

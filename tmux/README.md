@@ -22,11 +22,11 @@ agent-workflow は、エージェントを tmux のペインで動かします�
 
 ```bash
 # 足りないものを見るだけ（何も変えない）
-bash tmux/install.sh --check
+bin/agent-workflow tmux check
 
 # 入れる
 sudo apt install tmux fzf perl lsof
-bash tmux/install.sh
+bin/agent-workflow tmux install
 ```
 
 - `~/.tmux.conf` が Oh my tmux でなければ、`~/.local/share/oh-my-tmux` に clone し、`~/.tmux.conf` からリンクを張ります。
@@ -150,7 +150,7 @@ Windows のバージョンによって、項目の名前や場所が少し違う
 ## 確かめ方
 
 ```bash
-bash tmux/install.sh --check                         # 足りないもの
+bin/agent-workflow tmux check                        # 足りないもの
 tmux show-messages | grep -iE 'error|unknown'        # 設定のエラー
 tmux list-keys -T prefix v                           # キーの割り当て
 ```
