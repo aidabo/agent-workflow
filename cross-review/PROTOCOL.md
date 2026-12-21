@@ -17,7 +17,9 @@
 
 - `bin/agent-pr-create` を使う。`CROSS_REVIEW_AGENT`から`author:<provider>` labelを付け、
   `provider:<provider>` labelと、`AGENT_WORKFLOW_BASE_BRANCH`から`base:<branch>` labelを付ける。
-  レビュアーの振り分けとmerge対象の区別に使う。
+  さらに `machine:<name>` label（マシン名は英小文字・数字・ハイフンに正規化して先頭8文字）を付ける。
+  `AGENT_WORKFLOW_MACHINE` があればその値、なければ `hostname -s` を使う。空なら `machine:unknown`。
+  provider labelはレビュアーの振り分け、base labelはmerge対象、machine labelは作成マシンの識別に使う。
   （claude の PR → codex と deepseek、codex の PR → claude と deepseek、deepseek の PR → codex と claude）。
   `Co-Authored-By` や実行CLI名（DeepSeek wrapperの内部はClaude Code）はprovider判定に使わない。
   作者を特定できた場合は同じエージェントをレビュアーから外す。labelが無いと作者を特定できず、3 provider候補から
