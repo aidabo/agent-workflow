@@ -189,7 +189,7 @@ class MonitorDataTests(unittest.TestCase):
         self.assertNotIn("Completed work", "\n".join(lines))
         self.assertNotIn("done-task", "\n".join(lines))
 
-    def test_workflow_artifact_lines_repeat_requirement_and_plan_for_each_task(self):
+    def test_workflow_artifact_lines_show_requirement_and_plan_once_for_task_group(self):
         lines = workflow_artifact_lines(
             [{"requirement_id": "req", "desired_outcome": "SNS relay"}],
             [{"plan_id": "plan", "requirement_id": "req", "title": "Relay plan", "status": "draft"}],
@@ -201,6 +201,9 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("plan", lines[0])
         self.assertIn("Runner", lines[1])
         self.assertIn("Consumer", lines[2])
+        self.assertIn("SNS relay", lines[1])
+        self.assertNotIn("SNS relay", lines[2])
+        self.assertNotIn("Relay plan", lines[2])
 
     def test_workflow_flow_line_does_not_mix_unrelated_requirement_or_task(self):
         line = workflow_flow_line(

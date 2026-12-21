@@ -73,12 +73,12 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
         capture_output=True, text=True, timeout=15, check=True,
     )
     metadata = subprocess.run(
-        ["gh", "pr", "view", str(pr), "-R", repo, "--json", "baseRefName,labels"],
+        ["gh", "api", f"repos/{repo}/pulls/{pr}"],
         capture_output=True, text=True, timeout=15, check=True,
     )
     metadata_values = json.loads(metadata.stdout)
     existing = {item.get("name") for item in metadata_values.get("labels", []) if isinstance(item, dict)}
-    base_branch = metadata_values.get("baseRefName") or "main"
+    base_branch = (metadata_values.get("base") or {}).get("ref") or "main"
     if not provider:
         provider = resolve_author([{"name": name} for name in existing])
     metadata_labels = [f"base:{base_branch}"]

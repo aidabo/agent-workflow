@@ -41,8 +41,8 @@ class ReviewLabelTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append((command, kwargs))
-            if command[:4] == ["gh", "pr", "view", "17"]:
-                return SimpleNamespace(stdout='{"baseRefName":"develop","labels":[]}', returncode=0)
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout='{"base":{"ref":"develop"},"labels":[]}', returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
 
         with patch("sync_labels.subprocess.run", side_effect=run):
@@ -51,15 +51,15 @@ class ReviewLabelTests(unittest.TestCase):
         added, removed = self.label_changes(calls)
         self.assertTrue({"author:deepseek", "provider:deepseek", "base:develop"}.issubset(added))
         self.assertEqual(removed, set())
-        self.assertEqual(sum(command[:4] == ["gh", "pr", "view", "17"] for command, _ in calls), 1)
+        self.assertEqual(sum(command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"] for command, _ in calls), 1)
 
     def test_sync_removes_conflicting_author_and_provider_labels(self):
         calls = []
 
         def run(command, **kwargs):
             calls.append((command, kwargs))
-            if command[:4] == ["gh", "pr", "view", "17"]:
-                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout=json.dumps({"base": {"ref": "main"}, "labels": [
                     {"name": "author:codex"}, {"name": "provider:codex"},
                 ]}), returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
@@ -76,8 +76,8 @@ class ReviewLabelTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append((command, kwargs))
-            if command[:4] == ["gh", "pr", "view", "17"]:
-                return SimpleNamespace(stdout='{"baseRefName":"main","labels":[]}', returncode=0)
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout='{"base":{"ref":"main"},"labels":[]}', returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
 
         for provider in ("unknown", ""):
@@ -93,8 +93,8 @@ class ReviewLabelTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append((command, kwargs))
-            if command[:4] == ["gh", "pr", "view", "17"]:
-                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout=json.dumps({"base": {"ref": "main"}, "labels": [
                     {"name": "author:codex"}, {"name": "provider:deepseek"},
                 ]}), returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
@@ -113,8 +113,8 @@ class ReviewLabelTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append((command, kwargs))
-            if command[:4] == ["gh", "pr", "view", "17"]:
-                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout=json.dumps({"base": {"ref": "main"}, "labels": [
                     {"name": "author:codex"}, {"name": "author:deepseek"},
                     {"name": "provider:codex"},
                 ]}), returncode=0)
@@ -134,8 +134,8 @@ class ReviewLabelTests(unittest.TestCase):
 
         def run(command, **kwargs):
             calls.append((command, kwargs))
-            if command[:4] == ["gh", "pr", "view", "17"]:
-                return SimpleNamespace(stdout=json.dumps({"baseRefName": "main", "labels": [
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout=json.dumps({"base": {"ref": "main"}, "labels": [
                     {"name": "author:foo"}, {"name": "provider:codex"},
                 ]}), returncode=0)
             return SimpleNamespace(stdout="", returncode=0)
