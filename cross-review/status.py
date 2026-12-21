@@ -370,8 +370,12 @@ def tests_badge(reviews: dict[str, dict]) -> str:
     author_statuses = {s.get("author_tests_status", "not-reported") for s in reviews.values()}
     if "current" in author_statuses:
         badge += f" {DIM}作者申告あり{RESET}"
-    elif "stale" in author_statuses or "missing-head" in author_statuses:
-        badge += f" {YELLOW}作者申告head不明/旧{RESET}"
+    elif "stale" in author_statuses:
+        badge += f" {YELLOW}作者申告head旧{RESET}"
+    elif "missing-head" in author_statuses:
+        badge += f" {YELLOW}作者申告head未記載{RESET}"
+    elif "missing-current-head" in author_statuses:
+        badge += f" {YELLOW}作者申告head照合不可{RESET}"
     return badge
 
 
