@@ -47,9 +47,8 @@ class TmuxWorkflowTests(unittest.TestCase):
             [str(COMMAND), *args], env=env, text=True, capture_output=True
         )
 
-    def run_with_isolated_path(self, excluded=(), *args, **extra_env):
-        isolated_bin = self.base / ("isolated-" + "-".join(sorted(excluded or {"default"})))
-        isolated_bin.mkdir()
+    def run_with_isolated_path(self, excluded, *args, **extra_env):
+        isolated_bin = Path(tempfile.mkdtemp(prefix="isolated-", dir=self.base))
         for executable in self.bin.iterdir():
             if executable.name not in excluded:
                 (isolated_bin / executable.name).symlink_to(executable)
