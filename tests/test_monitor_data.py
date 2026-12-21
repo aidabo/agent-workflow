@@ -175,8 +175,20 @@ class MonitorDataTests(unittest.TestCase):
              {"task_id": "legacy", "summary": "legacy task", "state": "busy", "task_status": "in_progress"}],
         )
         self.assertIn("legacy task", "\n".join(lines))
-        self.assertIn("legacy", "\n".join(lines))
+        self.assertEqual(lines[1].split("│")[1].strip(), "Current plan")
+        self.assertEqual(lines[2].split("│")[1].strip(), "legacy")
         self.assertEqual(display_width(lines[0].split("│")[0]), display_width(lines[1].split("│")[0]))
+
+    def test_workflow_artifact_rows_repeat_group_marker_after_page_offset(self):
+        from agent_workflow.monitor_data import workflow_artifact_lines
+        lines = workflow_artifact_lines(
+            [{"requirement_id": "req", "desired_outcome": "Current requirement"}],
+            [{"plan_id": "current", "requirement_id": "req", "title": "Current plan", "status": "draft"}],
+            [{"plan_id": "current", "task_id": "planned-1", "summary": "First", "task_status": "ready"},
+             {"plan_id": "current", "task_id": "planned-2", "summary": "Second", "task_status": "ready"}],
+            max_tasks=1, task_offset=1,
+        )
+        self.assertEqual(lines[1].split("│")[1].strip(), "Current plan")
 
     def test_workflow_artifact_rows_hide_completed_tasks(self):
         from agent_workflow.monitor_data import workflow_artifact_lines
