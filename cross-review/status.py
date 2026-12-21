@@ -511,8 +511,9 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     early_note = f"  {it['note']}  " if it.get("note") and it["key"] == "running" else ""
     trailing_note = "" if early_note else note
     test = tests_badge(it["reviews"])
-    # Keep the machine hint compact so it does not crowd out the running marker.
-    line = f"{head}{machine}{early_note}{test}  {title}  {when}  {who}{base}{final}{trailing_note}"
+    # The reviewer names in early_note drive monitor state, so keep that marker
+    # ahead of the optional machine hint when the row is truncated.
+    line = f"{head}{early_note}{machine}{test}  {title}  {when}  {who}{base}{final}{trailing_note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
 

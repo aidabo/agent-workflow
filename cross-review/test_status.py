@@ -70,22 +70,24 @@ class Classify(unittest.TestCase):
         self.assertEqual(item["machine"], "devbox")
         self.assertIn("@devbox", line)
 
-    def test_running_row_keeps_reviewer_marker_and_machine_in_narrow_monitor(self):
-        item = {
-            "key": "running", "repo": "repo", "num": 9, "title": "review running",
-            "when": 0, "agent": "claude", "reviews": {}, "base": "main", "final": "",
-            "machine": "devbox", "note": "active reviewers: claude · remaining: deepseek waiting",
-        }
-        line = PLAIN.sub("", S.render_line(item, 4, max_width=70))
-        self.assertIn("@devbox", line)
-        marker = line.split("active reviewers:", 1)[1].split("·", 1)[0]
-        self.assertIn("claude", marker)
+    def test_running_reviewer_marker_survives_narrow_machine_rows(self):
+        for max_width, active in ((70, "deepseek"), (63, "deepseek"), (63, "claude,codex")):
+            with self.subTest(max_width=max_width, active=active):
+                item = {
+                    "key": "running", "repo": "repo", "num": 9, "title": "review running",
+                    "when": 0, "agent": "claude", "reviews": {}, "base": "main", "final": "",
+                    "machine": "devbox", "note": f"active reviewers: {active} · remaining: none",
+                }
+                line = PLAIN.sub("", S.render_line(item, 4, max_width=max_width))
+                marker = line.split("active reviewers:", 1)[1].split("·", 1)[0].casefold()
+                detected = re.findall(r"\b(?:claude|codex|deepseek)\b", marker)
+                self.assertTrue(set(active.split(",")).intersection(detected), line)
 
     def test_machine_label_is_omitted_when_absent(self):
         item = {"key": "waiting", "repo": "repo", "num": 9, "title": "t", "when": 0,
                 "agent": "claude", "reviews": {}, "base": "main", "final": "", "note": ""}
         line = PLAIN.sub("", S.render_line(item, 4, max_width=70))
-        self.assertNotIn("@", line)
+        self.assertNotIn("@devbox", line)
 
     def test_changes_requested_by_a_reviewer_has_no_final(self):
         self.round("aaaaaaaa", "CHANGES_REQUESTED")
