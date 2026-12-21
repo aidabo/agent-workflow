@@ -12,9 +12,9 @@
     "reviews": []
   },
   "docs_pr": {
-    "number": null,
-    "url": null,
-    "state": "draft"
+    "number": 199,
+    "url": "https://github.com/aidabo/agent-workflow/pull/199",
+    "state": "open"
   },
   "implementation_tasks": [
     "task-design-gate-state",

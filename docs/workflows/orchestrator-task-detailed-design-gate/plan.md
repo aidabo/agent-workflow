@@ -14,7 +14,7 @@
 - `src/agent_workflow/status.py` の `PHASES` に `detailed_design` / `design_review` はなく、taskは`assigned`から`coding`へ進める。
 - `docs/orchestrator-role.md` はworkerの「調査・設計・実装・test・PR作成」を一連の責務として記述するが、task stateで分けていない。
 - assignment、task JSON、checkpoint、notification、monitor、dependency-aware assign、stale recoveryは既に存在し、stateの正本はtask JSONである。
-- Ghost PR #211 は既にproject共有チャットAPIを実装済みでcross-review approved、人のmerge待ち。レビュー済みPRをretroactiveに分割・変更しない。
+- Ghost repository の [PR #211](https://github.com/aidabo/Ghost/pull/211) はproject共有チャットAPIを実装済みでcross-review approved、人のmerge待ち。レビュー済みPRをretroactiveに分割・変更しない。
 
 ## 要件から実装までのworkflow
 
@@ -36,10 +36,12 @@ Plan-level designは対象システムと公開API/画面の契約まで定め�
 
 ## State contract
 
-- task creation/adoption時にeligibleな新規pipeline taskへ `design_required: true` を明示して保存する。taskの作成日時やplan stateから推測しない。
+- rollout後に `task-create` / `adopt` で作る `pipeline_managed: true` taskをすべてeligibleとし、作成時に `design_required: true` を明示して保存する。rollout前の既存recordと `pipeline_managed` でないlegacy taskは対象外。taskの作成日時やplan stateから推測しない。
 - task phaseに `detailed_design` と `design_review` を追加する。
+- 両phaseでは `task_status: in_progress` を使い、workflow stageはそれぞれ `task_design` / `task_design_review` とする。既存の `ready_for_review -> implementation_review` の推論を再利用せず、`_workflow_stage` とlifecycle docsに明示的なmappingを追加する。
 - gateが有効なtaskの遷移は `ready → assigned → detailed_design → design_review → coding`。設計の差し戻しは `design_review → detailed_design`、未解決scope/decisionは `needs_human`。
 - task JSONのversioned `design` objectに `status`、workspace-relative `artifact_path`、artifact `sha256`、`reviewed_sha256`、review status、findings、更新時刻を保存する。
+- SHA-256は作業ツリーではなく提出commitのGit blob（`git show <submitted_head>:<artifact_path>`）のbytesから計算する。reviewerは同じcommit/blobを見ており、uncommitted editがapprovalを変えたり、gateをすり抜けたりしない。
 - artifact pathはtask workspace内に限定し、secret scanと通常のsafe-path validationを適用する。
 - Critic/Verifierのapprovalは `reviewed_sha256 == current sha256` のときだけ有効。artifact変更でapprovalを無効化し、coding開始時にもhashを再検証する。
 - 既存taskで `design_required` がない場合はlegacy pathを維持する。bulk migrationはしない。
@@ -47,13 +49,15 @@ Plan-level designは対象システムと公開API/画面の契約まで定め�
 
 ## Detailed design artifact
 
-割当workerはtask branch内のworkflow docsにtask ID別の `design.md` を作成する。最低限、goal/acceptance criteria、scope/non-goals、対象module、API/data contract、認可境界、concurrency/idempotency、error/retry/rollback、test/evidence、risks/assumptions/open questionsを記録する。低risk taskは簡潔なtemplate、高risk taskはmigration/security/API failure modesまで記載する。
+割当workerは `docs/workflows/<workflow-id>/tasks/<task-id>/design.md` をtask branchに作成する。最低限、goal/acceptance criteria、scope/non-goals、対象module、API/data contract、認可境界、concurrency/idempotency、error/retry/rollback、test/evidence、risks/assumptions/open questionsを記録する。T4でlow-risk用の簡潔なtemplateとhigh-risk用の追加項目（migration/security/API failure modes）を提供する。
 
 workerは設計完了後にartifact pathとcommit/headをorchestratorへ提出する。orchestratorはCritic/Verifier reviewを追跡し、承認後は同じtask・同じbranchでcodingへ進める。再assignmentやstale recoveryでtaskまたはartifactを重複作成しない。
 
 ## Acceptance criteria
 
 - `design_required: true` の新規pipeline taskは、詳細設計がmissing/pending/rejected/stale/hash mismatchのいずれかならcodingに進めない。
+- rollout後の `pipeline_managed: true` task-create/adopt recordには `design_required: true` が設定され、legacy/non-pipeline recordにはgateを付けない。
+- `detailed_design` / `design_review` のphaseは `task_status: in_progress` とし、workflow stageを`task_design` / `task_design_review`と表示する。implementation PR review表示と混同しない。
 - 設計artifact pathがworkspace外、secretを含む、またはtask ID/hashと不一致なら提出を拒否する。
 - Critic/Verifierがin-scope設計をapproveし、reviewed hashがcurrent hashと一致すると同じtaskでcodingを再開できる。
 - artifact編集後はapprovalが無効になり、再reviewが必要。
@@ -73,6 +77,7 @@ workerは設計完了後にartifact pathとcommit/headをorchestratorへ提出�
 ## Verification
 
 - unit: phase/status遷移、design metadata schema、path/hash、安全検証、approval invalidation、coding gate。
+- unit: `_workflow_stage` が新phaseを`task_design` / `task_design_review`へ写し、既存`implementation_review`を変えないこと。
 - integration: assignment prompt、artifact submit、review approve/reject、human escalation、通知、retry、reassignment、stale recovery。
 - monitor: 各design state、次担当、stale approvalをframe/data testで確認。
 - compatibility:既存pipeline taskとlegacy taskのstate/assign regression。

@@ -10,3 +10,5 @@
 | AC-06 | monitor/status show design state and next actor | monitor data/frame tests | rendered-state assertions |
 | AC-07 | existing and legacy tasks preserve current behavior | compatibility tests | existing assignment/phase suite |
 | AC-08 | docs match lifecycle implementation | review checklist | docs PR cross-review |
+| AC-09 | detailed-design phases map to distinct workflow stages without reusing implementation review | status/monitor projection test | `task_design` / `task_design_review` assertions |
+| AC-10 | task eligibility is explicit and backward-compatible | task-create/adopt regression tests | new pipeline records true; legacy records unchanged |

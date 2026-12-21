@@ -9,6 +9,9 @@
 - depends_on: []
 - acceptance_criteria:
   - missing/pending/rejected/hash-mismatched designを持つeligible taskはcodingに進めない
+  - eligibleはrollout後の`pipeline_managed: true` task-create/adoptで、既存record/non-pipeline taskは対象外
+  - `detailed_design` / `design_review` はtask_status=`in_progress`、workflow stage=`task_design` / `task_design_review`
+  - hashは提出commitのGit blob bytesで検証される
   - approved exact-hash designはcodingへ進める
   - artifact変更でapprovalがinvalidになる
   - pathはworkspace内に限定される
@@ -26,6 +29,7 @@
   - 提出・review・修正・承認がtask identityとartifact hashに紐づく
   - stale recovery/retry/reassignmentで同じartifactを再利用する
   - 未解決scope/decisionは人へ理由付きで通知する
+  - design artifact pathは`docs/workflows/<workflow-id>/tasks/<task-id>/design.md`
 
 ## task-design-monitor
 
@@ -38,6 +42,7 @@
   - detailed_design、design_review、changes_requested、needs_human、codingを区別する
   - 次に動くworker/reviewer/humanとnext actionを表示する
   - artifact hashが変わったapprovalを有効表示しない
+  - design review状態をimplementation PR review状態と混同しない
 
 ## task-design-integration-tests-docs
 
@@ -51,3 +56,4 @@
   - rejection/human stop/retry/reassignment/stale recoveryを確認する
   - existing taskとlegacy taskにregressionがない
   - docsの遷移・human boundary・通知説明が実装と一致する
+  - low-risk/high-riskのdetailed design template例が含まれる
