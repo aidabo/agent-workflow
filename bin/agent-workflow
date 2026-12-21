@@ -100,7 +100,7 @@ case "$command_name" in
   help|-h|--help) usage ;;
   check)
     check_config full
-    echo "== tmux setup"
+    echo "== tmux setup (bin/agent-workflow tmux check)"
     "$root/tmux/install.sh" --check
     ;;
   tmux)

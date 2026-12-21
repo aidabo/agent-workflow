@@ -47,6 +47,26 @@ class TmuxWorkflowTests(unittest.TestCase):
             [str(COMMAND), *args], env=env, text=True, capture_output=True
         )
 
+    def run_with_isolated_path(self, excluded=(), *args, **extra_env):
+        isolated_bin = self.base / ("isolated-" + "-".join(sorted(excluded or {"default"})))
+        isolated_bin.mkdir()
+        for executable in self.bin.iterdir():
+            if executable.name not in excluded:
+                (isolated_bin / executable.name).symlink_to(executable)
+        for name in ("env", "bash", "dirname", "readlink", "sed", "grep", "date", "mkdir", "ln", "mv"):
+            target = shutil.which(name)
+            if target and not (isolated_bin / name).exists():
+                (isolated_bin / name).symlink_to(target)
+        env = os.environ.copy()
+        env.pop("TMUX", None)
+        for name in ("HELPER_BIN_DIR", "OH_MY_TMUX_DIR", "OH_MY_TMUX_REPO"):
+            env.pop(name, None)
+        env.update({"HOME": str(self.home), "PATH": str(isolated_bin)})
+        env.update(extra_env)
+        return subprocess.run(
+            [str(COMMAND), *args], env=env, text=True, capture_output=True
+        )
+
     def test_tmux_check_reports_missing_links_without_creating_them(self):
         result = self.run_workflow("tmux", "check")
         self.assertEqual(result.returncode, 1)
@@ -59,18 +79,7 @@ class TmuxWorkflowTests(unittest.TestCase):
         self.assertIn("3.2", result.stdout)
 
     def test_tmux_check_reports_missing_tmux(self):
-        isolated_bin = self.base / "no-tmux-bin"
-        isolated_bin.mkdir()
-        for name in ("bash", "dirname", "readlink", "sed", "grep", "date", "mkdir", "ln", "mv"):
-            target = shutil.which(name)
-            if target:
-                (isolated_bin / name).symlink_to(target)
-        env = os.environ.copy()
-        env.pop("TMUX", None)
-        env.update({"HOME": str(self.home), "PATH": str(isolated_bin)})
-        result = subprocess.run(
-            [str(COMMAND), "tmux", "check"], env=env, text=True, capture_output=True
-        )
+        result = self.run_with_isolated_path({"tmux"}, "tmux", "check")
         self.assertEqual(result.returncode, 1)
         self.assertIn("tmux がありません", result.stdout)
 
@@ -89,21 +98,7 @@ class TmuxWorkflowTests(unittest.TestCase):
 
     def test_tmux_check_fails_when_required_helper_is_missing(self):
         self.prepare_valid_install(without={"fzf"})
-        isolated_bin = self.base / "check-bin"
-        isolated_bin.mkdir()
-        for executable in self.bin.iterdir():
-            if executable.name != "fzf":
-                (isolated_bin / executable.name).symlink_to(executable)
-        for name in ("env", "bash", "dirname", "readlink", "sed", "grep", "date", "mkdir", "ln", "mv"):
-            target = shutil.which(name)
-            if target:
-                (isolated_bin / name).symlink_to(target)
-        env = os.environ.copy()
-        env.pop("TMUX", None)
-        env.update({"HOME": str(self.home), "PATH": str(isolated_bin)})
-        result = subprocess.run(
-            [str(COMMAND), "tmux", "check"], env=env, text=True, capture_output=True
-        )
+        result = self.run_with_isolated_path({"fzf"}, "tmux", "check")
         self.assertEqual(result.returncode, 1)
         self.assertIn("fzf がありません", result.stdout)
 
@@ -145,6 +140,7 @@ class TmuxWorkflowTests(unittest.TestCase):
         gh.chmod(0o755)
         result = self.run_workflow("check", CROSS_REVIEW_CONFIG=str(config))
         self.assertEqual(result.returncode, 1)
+        self.assertIn("== tmux setup (bin/agent-workflow tmux check)", result.stdout)
         self.assertIn(".tmux.conf.local がリポジトリ", result.stdout)
 
     def test_unknown_tmux_action_is_usage_error(self):
