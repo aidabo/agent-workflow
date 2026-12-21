@@ -1,4 +1,5 @@
 import os
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -9,9 +10,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
 
 ROOT = Path(__file__).resolve().parents[1]
+STATUS_SPEC = importlib.util.spec_from_file_location("agent_notify_status", ROOT / "agent-notify/status.py")
+AGENT_NOTIFY_STATUS = importlib.util.module_from_spec(STATUS_SPEC)
+STATUS_SPEC.loader.exec_module(AGENT_NOTIFY_STATUS)
 
 
 class NotifyTests(unittest.TestCase):
+    def test_status_codex_detection_matches_notify_commands(self):
+        for command in ("codex", "/usr/local/bin/codex", "node /x/bin/codex.js", "bash /x/bin/codex"):
+            with self.subTest(command=command):
+                self.assertTrue(AGENT_NOTIFY_STATUS._is_codex(command))
+        self.assertFalse(AGENT_NOTIFY_STATUS._is_codex("node /x/bin/codex-helper"))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -24,7 +34,7 @@ class NotifyTests(unittest.TestCase):
         (fake_bin / "tmux").write_text(
             "#!/bin/sh\n"
             "case \"$1\" in\n"
-            "  list-panes) printf '%s\\n' '%1 111 provider' '%2 222';;\n"
+            "  list-panes) printf '%s\\n' '%1 111 provider' '%2 222' '%3 333 orchestrator' '%4 444 monitor';;\n"
             "  capture-pane) printf '› \\n';;\n"
             "  send-keys) printf '%s\\n' \"$*\" >> \"$TMUX_LOG\";;\n"
             "esac\n", encoding="utf-8",
@@ -34,6 +44,8 @@ class NotifyTests(unittest.TestCase):
             "case \"$4\" in\n"
             "  111) printf '%s\\n' '411 codex orchestrator';;\n"
             "  222) printf '%s\\n' '422 codex';;\n"
+            "  333) printf '%s\\n' '433 codex';;\n"
+            "  444) printf '%s\\n' '4444 codex';;\n"
             "esac\n", encoding="utf-8",
         )
         for executable in ("tmux", "ps"):
@@ -74,6 +86,26 @@ class NotifyTests(unittest.TestCase):
         self.assertNotIn("pane が見つからない", self.run_notify().stderr)
         self.add_pointer("deepseek", "repo-pr2-bbbbbbbb-codex.txt")
         self.assertIn("保留 2 件", self.run_notify().stderr)
+
+    def test_codex_interpreter_launches_are_found(self):
+        fake_ps = Path(self.env["PATH"].split(":", 1)[0]) / "ps"
+        fake_ps.write_text(
+            '#!/bin/sh\ncase "$4" in\n'
+            "  111) printf '%s\\n' '411 codex orchestrator';;\n"
+            '  222) printf \'%s\\n\' "422 $CODEX_ARGS";;\n'
+            "esac\n", encoding="utf-8",
+        )
+        fake_ps.chmod(0o755)
+        for command in ("node /x/bin/codex.js", "bash /x/bin/codex", "/usr/local/bin/codex"):
+            with self.subTest(command=command):
+                self.add_pointer("codex", f"repo-pr{len(command)}-aaaaaaaa-claude.txt")
+                result = self.run_notify_with_codex_args(command)
+                self.assertIn("codex (%2): 通知しました", result.stderr)
+
+    def run_notify_with_codex_args(self, command):
+        env = dict(self.env, CODEX_ARGS=command)
+        return subprocess.run(["bash", str(ROOT / "cross-review/notify.sh")], env=env,
+                              capture_output=True, text=True, check=True)
 
 
 if __name__ == "__main__":

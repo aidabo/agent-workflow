@@ -160,6 +160,15 @@ def _is_deepseek(args: str) -> bool:
     return os.path.basename(toks[0]) == "deepseek"
 
 
+def _is_codex(args: str) -> bool:
+    toks = args.split()
+    if not toks:
+        return False
+    if os.path.basename(toks[0]) in _INTERPRETERS and len(toks) > 1:
+        toks = toks[1:]
+    return os.path.basename(toks[0]) in {"codex", "codex.js"}
+
+
 def agent_of(shell_pid: int, children: dict[int, list[str]], title: str = "") -> str:
     """Which AI CLI runs in the pane (same rules as cross-review/notify.sh)."""
     # DeepSeek's launcher intentionally execs Claude Code against the DeepSeek
@@ -170,7 +179,7 @@ def agent_of(shell_pid: int, children: dict[int, list[str]], title: str = "") ->
     for args in children.get(shell_pid, []):
         if _is_deepseek(args):
             return "deepseek"
-        if "bin/codex" in args:
+        if _is_codex(args):
             return "codex"
         if args == "claude" or args.startswith("claude "):
             return "claude"

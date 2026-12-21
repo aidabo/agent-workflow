@@ -26,6 +26,15 @@ is_deepseek_cmd() {
   [[ "${first##*/}" == deepseek ]]
 }
 
+is_codex_cmd() {
+  local args="${1:-}" first rest
+  read -r first rest <<<"$args"
+  case "${first##*/}" in
+    bash|sh|dash|zsh|node|python|python3|perl|ruby) read -r first rest <<<"${rest:-}" ;;
+  esac
+  [[ "${first##*/}" == codex || "${first##*/}" == codex.js ]]
+}
+
 # エージェントのプロセス（pane のシェルの子）を探し、"pane_id agent_pid" を出す
 panes_of() {
   local want="$1"
@@ -34,7 +43,7 @@ panes_of() {
     [[ "$role" == provider || "$role" == orchestrator || "$role" == monitor ]] && continue
     ps -o pid=,args= --ppid "$spid" 2>/dev/null | while read -r cpid args; do
       case "$want" in
-        codex)    first="${args%% *}"; [[ "${first##*/}" == codex ]] && echo "$id $cpid" ;;
+        codex)    is_codex_cmd "$args" && echo "$id $cpid" ;;
         deepseek) is_deepseek_cmd "$args" && echo "$id $(ps -o pid= --ppid "$cpid" | head -1 | tr -d ' ')" ;;
         claude)   [[ "$args" == claude* ]] && echo "$id $cpid" ;;
       esac

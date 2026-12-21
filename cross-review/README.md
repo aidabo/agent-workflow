@@ -109,7 +109,7 @@ IN REVIEW の行には、いま何をしているかが出る: `running tests 0:
    cron の次の巡回で再試行する。送ったポインタには `.notified`（中身は送った先のエージェントの PID）が付く。
    そのエージェントのセッションが閉じた・再起動したら、新しいセッションに送り直す。作者は `PROTOCOL.md` に従って直す。
    作業用 pane が無い間はポインタを保持し、保留件数が変わるか30分経つまで同じ警告を繰り返さない。
-   orchestrator 専用の provider pane は通知先に使わない。
+   `@aw_role` が `provider` / `orchestrator` / `monitor` の pane は通知先に使わない（設定元: `bin/agent-orchestrator-session`）。
 
 同じ PR head × レビュアーは二度レビューしない（`~/.cache/agent-workflow/cross-review/state/`）。push で head が変われば再レビュー。
 
