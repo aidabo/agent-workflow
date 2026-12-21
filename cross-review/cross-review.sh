@@ -68,7 +68,7 @@ trap 'release_slot; release_test_lock' EXIT
 exec 7>"$STATE_DIR/$repo_name.git.lock"
 
 # ── PR 情報 ────────────────────────────────────────────────
-pr_json="$(gh pr view "$pr" -R "$gh_repo" --json number,title,state,headRefOid,baseRefName,headRefName,body,labels,commits,isCrossRepository,author)"
+pr_json="$(python3 "$here/pr_metadata.py" "$gh_repo" "$pr")"
 field() { python3 -c "import json,sys; print(json.load(sys.stdin)[sys.argv[1]])" "$1" <<<"$pr_json"; }
 head_sha="$(field headRefOid)"
 base_ref="$(field baseRefName)"
