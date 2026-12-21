@@ -66,7 +66,7 @@ class Classify(unittest.TestCase):
               "labels": [{"name": "author:claude"}, {"name": "machine:devbox"}],
               "author": {"login": "me"}}
         item = S.classify(pr, self.cfg, set())
-        line = PLAIN.sub("", S.render_line(item, 4))
+        line = PLAIN.sub("", S.render_line(item, 4, max_width=70))
         self.assertEqual(item["machine"], "devbox")
         self.assertIn("[machine:devbox]", line)
 
