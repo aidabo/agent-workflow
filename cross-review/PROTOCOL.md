@@ -24,10 +24,23 @@
   `Co-Authored-By` や実行CLI名（DeepSeek wrapperの内部はClaude Code）はprovider判定に使わない。
   作者を特定できた場合は同じエージェントをレビュアーから外す。labelが無いと作者を特定できず、3 provider候補から
   自己reviewを除外できないため、labelは必ず付ける。
+- PR 本文には、必ず `## Author test report` を置く。現在の PR head SHA、実行したコマンドと結果（成功／失敗）、
+  未実行なら理由を書く。例:
+  ```markdown
+  ## Author test report
+  - Head: `0123456789abcdef...`
+  - `make check` — PASS
+  - `npm test` — NOT RUN（依存関係未導入）
+  ```
+  headが変わったらこの欄も更新する。既存PRの `## Verification` / `## Validation` / `## テスト` / `## 確認結果` も受け付ける。
+  cross-reviewは申告内容をレビューの参考にし、head SHAが一致するかを記録する。
+  作者の申告とcross-reviewが実行したテストは別々に扱い、申告したコマンドをPR本文から自動実行しない。
 - レビューは自動で始まる（cron が毎分、未レビューの PR を探す）。急ぐときだけ自分で
   `<clone>/cross-review.sh <repo> <PR番号>` を実行してよい。
   repo は `cross-review/config.local.sh` の `REPOS` にある名前（ボードに出ている名前）。
   テストを走らせるかは `config.local.sh` の `test_cmds_for` で決まる（無ければレビューだけ）。
+  設定されたコマンドは変更内容に合う範囲で実行し、各終了コードと対象外にしたコマンドを記録する。
+  `tests✓` / `tests✗` はcross-reviewが実行したテストだけを表し、作者の申告結果はmonitorに「作者申告あり」と別表示する。
 - draft の PR と `no-cross-review` label の PR はレビューされない。
 
 ## 2. レビューを受け取る

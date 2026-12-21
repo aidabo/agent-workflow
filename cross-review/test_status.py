@@ -75,9 +75,10 @@ class Classify(unittest.TestCase):
         self.assertIn("claude fixing · tests✗: see the reports", line)
         self.assertNotIn("secrets✗", line)
 
-    def report(self, tests_line: str, body: str = "") -> dict:
+    def report(self, tests_line: str, body: str = "", author_tests: str = "not-reported") -> dict:
         path = self.reports / "one.md"
-        path.write_text(f"- head: `aaaaaaaa` / author: claude / reviewed: x\n- tests: {tests_line}\n- secrets: none\n\n## 判定\nAPPROVE\n{body}",
+        path.write_text(f"- head: `aaaaaaaa` / author: claude / reviewed: x\n- tests: {tests_line}\n"
+                        f"- author-tests: {author_tests}\n- secrets: none\n\n## 判定\nAPPROVE\n{body}",
                         encoding="utf-8")
         s = S.summarize_report(path)
         return s, PLAIN.sub("", S.reviewer_cells({"codex": s}))
@@ -99,6 +100,12 @@ class Classify(unittest.TestCase):
             self.assertEqual((s["tests_ran"], s["tests_failed"]), (False, False))
             self.assertEqual(cell, "codex ✓")
             self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": s})), expected)
+
+    def test_monitor_distinguishes_current_author_test_report_from_executed_tests(self):
+        current, _ = self.report("- exit=0: make test", author_tests="current")
+        stale, _ = self.report("- このリポジトリにテスト設定なし", author_tests="stale")
+        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": current})), "tests✓ 作者申告あり")
+        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": stale})), "tests設定なし 作者申告head不明/旧")
 
     def test_tests_badge_stays_visible_with_medium_and_low_findings_in_narrow_monitor(self):
         self.round("aaaaaaaa", "APPROVE")
