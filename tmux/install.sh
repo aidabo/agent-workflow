@@ -39,7 +39,7 @@ link() {
     return
   fi
   if [ "$check_only" = 1 ]; then
-    warn "$dst がリポジトリのファイルを指していません（install.sh でリンクを張ります）"
+    warn "$dst がリポジトリのファイルを指していません（bin/agent-workflow tmux install でリンクを張ります）"
     return
   fi
   mkdir -p "$(dirname "$dst")"
@@ -67,11 +67,24 @@ else
   missing_pkgs+=(tmux)
 fi
 
+if [ "$check_only" = 1 ]; then
+  if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then
+    active_binding="$(tmux list-keys -T prefix L 2>/dev/null || true)"
+    if [[ "$active_binding" =~ (^|[[:space:]])switch-client[[:space:]]+-l([[:space:]]|$) ]]; then
+      ok "動いている tmux の Prefix + L は switch-client -l です"
+    else
+      warn "動いている tmux の Prefix + L が switch-client -l ではありません（Prefix + r で設定を読み直してください）"
+    fi
+  else
+    info "動いている tmux がないため Prefix + L は確認できません"
+  fi
+fi
+
 echo "== Oh my tmux (~/.tmux.conf)"
 if [ -f "$HOME/.tmux.conf" ] && grep -q 'Oh my tmux' "$HOME/.tmux.conf"; then
   ok "~/.tmux.conf は Oh my tmux です（そのまま使います）"
 elif [ "$check_only" = 1 ]; then
-  warn "~/.tmux.conf が Oh my tmux ではありません（install.sh で入れます）"
+  warn "~/.tmux.conf が Oh my tmux ではありません（bin/agent-workflow tmux install で入れます）"
 else
   if [ -d "$omt_dir/.git" ]; then
     info "$omt_dir はもうあります"
