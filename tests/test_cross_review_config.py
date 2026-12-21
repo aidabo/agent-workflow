@@ -13,6 +13,40 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class CrossReviewConfigTests(unittest.TestCase):
+    def test_legacy_profile_overrides_example_test_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            local_config = Path(tmp) / "config.local.sh"
+            local_config.write_text(
+                'test_cmds_for() { echo "old command"; }\n'
+                'source "$CROSS_REVIEW_HOME/profiles/legacy-workspace.sh"\n',
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env["CROSS_REVIEW_CONFIG"] = str(local_config)
+            result = subprocess.run(
+                ["bash", "-c", (
+                    f'source "{ROOT / "cross-review/config.sh"}"; '
+                    'for repo in 01-ghost-front 07-ghost-content 11-business '
+                    '12-family-history-chart 13-agent-workflow 70_cw110; do '
+                    'printf "%s\\n" "[$repo]"; test_cmds_for "$repo"; done'
+                )],
+                env=env, check=True, capture_output=True, text=True,
+            )
+            self.assertEqual(result.stdout.splitlines(), [
+                "[01-ghost-front]",
+                "yarn --cwd apps/host typecheck",
+                "cd apps/host && ./node_modules/.bin/vitest related {HOST_FILES} --run --maxWorkers=2",
+                "[07-ghost-content]",
+                "cd adapters/storage/s3 && node --test test/*.js",
+                "[11-business]",
+                "yarn --cwd estate test:estate-contracts",
+                "[12-family-history-chart]",
+                "yarn test",
+                "[13-agent-workflow]",
+                "make check",
+                "[70_cw110]",
+            ])
+
     def run_model(self, launcher_model, *, environment_model=None, local_model=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

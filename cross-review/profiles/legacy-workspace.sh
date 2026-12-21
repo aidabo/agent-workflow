@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test commands for repositories in the legacy workspace. Source this from
-# config.local.sh after REPOS is defined. Commands run in a detached PR worktree.
+# config.local.sh after any local test_cmds_for definition. The case names must
+# match REPOS names. Commands run in a detached PR worktree.
 # Repositories without a verified local test command are intentionally omitted.
 test_cmds_for() {
   case "$1" in
