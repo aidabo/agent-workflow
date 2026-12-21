@@ -376,6 +376,8 @@ def tests_badge(reviews: dict[str, dict]) -> str:
         badge += f" {YELLOW}作者申告head未記載{RESET}"
     elif "missing-current-head" in author_statuses:
         badge += f" {YELLOW}作者申告head照合不可{RESET}"
+    elif "error" in author_statuses:
+        badge += f" {YELLOW}作者申告解析エラー{RESET}"
     return badge
 
 
