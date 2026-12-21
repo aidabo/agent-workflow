@@ -487,7 +487,8 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
 def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     label, color, icon = STATES[it["key"]]
     head = f"  {color}{icon} {label:<17}{RESET} {DIM}{fit(it['repo'], repo_w)}{RESET} {('#' + str(it['num'])):<5} "
-    machine = f"{DIM}[machine:{it['machine']}]{RESET} " if it.get("machine") else ""
+    machine_name = fit(it["machine"], 8) if it.get("machine") else ""
+    machine = f"{DIM}@{machine_name}{RESET} " if machine_name else ""
     final = f"  {GREEN}{BOLD}→ {it['final']}{RESET}" if it.get("final") else ""
     title = fit(it["title"], 44)
     # who wrote it → who reviewed it, e.g. "codex → claude ✓ 低2"
@@ -505,13 +506,12 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     base = f"  {base_color(base_branch)}[base:{base_branch}]{RESET}"
     note = (f"  {it['note']}" if it["key"] == "running" else f"  {DIM}{it['note']}{RESET}") if it["note"] else ""
     when = f"{DIM}{ago(it['when']):>7}{RESET}" if it["when"] else " " * 7
-    # Put the machine-readable active-reviewer marker before the long title so
-    # monitor can still see it after narrow-width truncation.
+    # Keep the human-facing running marker early; monitor reads active reviewers
+    # from this note, not from the rendered reviewer cells.
     early_note = f"  {it['note']}  " if it.get("note") and it["key"] == "running" else ""
     trailing_note = "" if early_note else note
     test = tests_badge(it["reviews"])
-    # Keep the active-reviewer marker ahead of the badge: monitor reads it even
-    # when a narrow pane truncates the rest of a running review row.
+    # Keep the machine hint compact so it does not crowd out the running marker.
     line = f"{head}{machine}{early_note}{test}  {title}  {when}  {who}{base}{final}{trailing_note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
