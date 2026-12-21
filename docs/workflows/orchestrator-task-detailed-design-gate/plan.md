@@ -36,9 +36,9 @@ Plan-level designは対象システムと公開API/画面の契約まで定め�
 
 ## State contract
 
-- rollout後に `task-create` / `adopt` で作る `pipeline_managed: true` taskをすべてeligibleとし、作成時に `design_required: true` を明示して保存する。rollout前の既存recordと `pipeline_managed` でないlegacy taskは対象外。taskの作成日時やplan stateから推測しない。
+- rollout後に `pipeline_managed: true` で作成されるtaskをすべてeligibleとし、作成時に `design_required: true` を明示して保存する。対象経路は `task-create`、`adopt`、`command_revision_create`、`command_planner_fixture` とする。rollout前の既存recordと `pipeline_managed` でないlegacy taskは対象外。taskの作成日時やplan stateから推測しない。
 - task phaseに `detailed_design` と `design_review` を追加する。
-- 両phaseでは `task_status: in_progress` を使い、workflow stageはそれぞれ `task_design` / `task_design_review` とする。既存の `ready_for_review -> implementation_review` の推論を再利用せず、`_workflow_stage` とlifecycle docsに明示的なmappingを追加する。
+- 両phaseでは `task_status: in_progress` を使い、workflow stageはそれぞれ `task_design` / `task_design_review` とする。全task生成経路で同じmappingを適用する。既存の `ready_for_review -> implementation_review` の推論を再利用せず、`_workflow_stage` とlifecycle docsに明示的なmappingを追加する。
 - gateが有効なtaskの遷移は `ready → assigned → detailed_design → design_review → coding`。設計の差し戻しは `design_review → detailed_design`、未解決scope/decisionは `needs_human`。
 - task JSONのversioned `design` objectに `status`、workspace-relative `artifact_path`、artifact `sha256`、`reviewed_sha256`、review status、findings、更新時刻を保存する。
 - SHA-256は作業ツリーではなく提出commitのGit blob（`git show <submitted_head>:<artifact_path>`）のbytesから計算する。reviewerは同じcommit/blobを見ており、uncommitted editがapprovalを変えたり、gateをすり抜けたりしない。
