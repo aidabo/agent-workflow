@@ -83,11 +83,13 @@ Oh my tmux のキーのうち、よく使うものは次のとおりです。
 | 変数 | 既定 | 意味 |
 |---|---|---|
 | `TMUX_SHOT_DIR` | WSL: `/mnt/c/temp/images`、それ以外: `~/.cache/tmux-shots` | 貼った画像を置くフォルダ |
-| `TMUX_SHOT_KEEP_DAYS` | `3` | この日数より古い画像を、`TMUX_SHOT_DIR` から消す。`0` で消さない |
+| `TMUX_SHOT_KEEP_DAYS` | `3` | この日数より古いファイルを、`TMUX_SHOT_DIR` の直下から消す（画像以外も対象）。`0` で消さない |
 | `TMUX_WIN_SCREENSHOTS` | 自動で探す | Windows の Screenshots フォルダ（WSL のパス）。見つからないときに指定する |
 | `OH_MY_TMUX_DIR` | `~/.local/share/oh-my-tmux` | install.sh が Oh my tmux を clone する場所 |
 | `OH_MY_TMUX_REPO` | `https://github.com/gpakosz/.tmux.git` | Oh my tmux の clone 元 |
 | `HELPER_BIN_DIR` | `~/.local/bin` | install.sh がヘルパーのリンクを置く場所。`tmux.conf.local` は `~/.local/bin` を呼ぶので、変えたときはそちらも直す |
+
+`TMUX_SHOT_DIR` には、画像だけを置く専用のフォルダを使ってください。保持期間の削除は種類を問わず、`TMUX_SHOT_DIR` の直下にあるファイルが対象です。
 
 Screenshots フォルダは、`TMUX_WIN_SCREENSHOTS`、Windows の「ピクチャ」の下（OneDrive に移したときも含む）、`C:\Users\<名前>\...` の順に探します。
 
@@ -100,7 +102,7 @@ export TMUX_SHOT_DIR="$HOME/work/legacy/22-temp/images"
 export TMUX_SHOT_KEEP_DAYS=0   # タスクの画像を消さないように
 ```
 
-`TMUX_SHOT_KEEP_DAYS` を `0` にしないと、3 日より古い画像がそのフォルダから消えます。
+`TMUX_SHOT_KEEP_DAYS` を `0` にしないと、3 日より古いファイルがそのフォルダから消えます（画像以外も含みます）。
 
 ## 画像の貼り付けの仕組み（WSL）
 

@@ -8,7 +8,7 @@
 #
 # 環境変数（すべて省略できる）
 #   TMUX_SHOT_DIR        画像を置くフォルダ（既定 /mnt/c/temp/images、WSL でなければ ~/.cache/tmux-shots）
-#   TMUX_SHOT_KEEP_DAYS  この日数より古い画像を消す（既定 3、0 で消さない）
+#   TMUX_SHOT_KEEP_DAYS  この日数より古いファイルを TMUX_SHOT_DIR の直下から消す（既定 3、0 で消さない。画像以外も対象）
 #   TMUX_WIN_SCREENSHOTS Windows の Screenshots フォルダ（WSL のパス。既定は自動で探す）
 set -uo pipefail
 
@@ -102,7 +102,7 @@ save_clip_powershell() {
 
 paste_clipboard_image() {
   prepare_shot_dir
-  local file="$SHOT_DIR/shot_$(date +%Y%m%d_%H%M%S).png"
+  local file="$SHOT_DIR/shot_$(date +%Y%m%d_%H%M%S_%N).png"
   if save_clip_wayland "$file" || save_clip_powershell "$file"; then
     notify_and_paste "$file"
   else
