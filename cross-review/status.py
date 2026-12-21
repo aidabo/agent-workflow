@@ -206,6 +206,7 @@ def summarize_report(path: Path) -> dict:
     verdict, sev, tests_failed, sec, author, secrets = "", {"高": 0, "中": 0, "低": 0}, False, "", "", False
     tests_ran = False
     tests_status = "unknown"
+    author_tests_status = "not-reported"
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         m = re.search(r"/ author: ([\w-]+) /", line)              # "- head: `…` / author: codex / reviewed: …"
         if m and not author:
@@ -226,6 +227,8 @@ def summarize_report(path: Path) -> dict:
                 tests_status = "not_run"
             elif "- skip:" in test_summary:
                 tests_status = "skipped"
+        if not sec and line.startswith("- author-tests:"):
+            author_tests_status = line.split(":", 1)[1].strip()
         if re.match(r"- secrets: [1-9]\d* found", line):
             secrets = True
         if sec == "判定" and not verdict and line.strip():
@@ -235,7 +238,8 @@ def summarize_report(path: Path) -> dict:
         if sec == "指摘" and m:
             sev[m.group(1)] += 1
     return {"verdict": verdict or "?", "sev": sev, "tests_failed": tests_failed, "tests_ran": tests_ran,
-            "tests_status": tests_status, "author": author, "secrets": secrets}
+            "tests_status": tests_status, "author_tests_status": author_tests_status,
+            "author": author, "secrets": secrets}
 
 
 def mmss(sec: float) -> str:
@@ -349,18 +353,32 @@ def tests_badge(reviews: dict[str, dict]) -> str:
         return f"{DIM}tests未確認{RESET}"
     states = {s.get("tests_status", "unknown") for s in reviews.values()}
     if "failed" in states or any(s.get("tests_failed") for s in reviews.values()):
-        return f"{RED}tests✗{RESET}"
-    if states == {"passed"}:
-        return f"{GREEN}tests✓{RESET}"
-    if states == {"not_configured"}:
-        return f"{YELLOW}tests設定なし{RESET}"
-    if states == {"skipped"}:
-        return f"{YELLOW}tests対象なし{RESET}"
-    if "unknown" in states:
-        return f"{DIM}tests未確認{RESET}"
-    if "partial" in states or "passed" in states:
-        return f"{YELLOW}tests一部省略{RESET}"
-    return f"{YELLOW}tests未実行{RESET}"
+        badge = f"{RED}tests✗{RESET}"
+    elif states == {"passed"}:
+        badge = f"{GREEN}tests✓{RESET}"
+    elif states == {"not_configured"}:
+        badge = f"{YELLOW}tests設定なし{RESET}"
+    elif states == {"skipped"}:
+        badge = f"{YELLOW}tests対象なし{RESET}"
+    elif "unknown" in states:
+        badge = f"{DIM}tests未確認{RESET}"
+    elif "partial" in states or "passed" in states:
+        badge = f"{YELLOW}tests一部省略{RESET}"
+    else:
+        badge = f"{YELLOW}tests未実行{RESET}"
+
+    author_statuses = {s.get("author_tests_status", "not-reported") for s in reviews.values()}
+    if "current" in author_statuses:
+        badge += f" {DIM}作者申告あり{RESET}"
+    elif "stale" in author_statuses:
+        badge += f" {YELLOW}作者申告head旧{RESET}"
+    elif "missing-head" in author_statuses:
+        badge += f" {YELLOW}作者申告head未記載{RESET}"
+    elif "missing-current-head" in author_statuses:
+        badge += f" {YELLOW}作者申告head照合不可{RESET}"
+    elif "error" in author_statuses:
+        badge += f" {YELLOW}作者申告解析エラー{RESET}"
+    return badge
 
 
 def review_rounds(cfg: dict, repo: str, num: int) -> list[tuple[str, float, dict[str, dict]]]:

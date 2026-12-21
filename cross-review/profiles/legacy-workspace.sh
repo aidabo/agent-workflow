@@ -12,6 +12,6 @@ test_cmds_for() {
     07-ghost-content) echo "cd adapters/storage/s3 && node --test test/*.js" ;;
     11-business) echo "yarn --cwd estate test:estate-contracts" ;;
     12-family-history-chart) echo "yarn test" ;;
-    13-agent-workflow) echo "make check" ;;
+    11-agent-workflow|13-agent-workflow) echo "make check" ;;
   esac
 }

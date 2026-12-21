@@ -27,7 +27,7 @@ class CrossReviewConfigTests(unittest.TestCase):
                 ["bash", "-c", (
                     f'source "{ROOT / "cross-review/config.sh"}"; '
                     'for repo in 01-ghost-front 07-ghost-content 11-business '
-                    '12-family-history-chart 13-agent-workflow 70_cw110; do '
+                    '12-family-history-chart 11-agent-workflow 13-agent-workflow 70_cw110; do '
                     'printf "%s\\n" "[$repo]"; test_cmds_for "$repo"; done'
                 )],
                 env=env, check=True, capture_output=True, text=True,
@@ -42,6 +42,8 @@ class CrossReviewConfigTests(unittest.TestCase):
                 "yarn --cwd estate test:estate-contracts",
                 "[12-family-history-chart]",
                 "yarn test",
+                "[11-agent-workflow]",
+                "make check",
                 "[13-agent-workflow]",
                 "make check",
                 "[70_cw110]",
