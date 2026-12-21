@@ -435,6 +435,7 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
     repo, num = cfg["name"], pr["number"]
     sha = (pr.get("headRefOid") or "")[:8]
     labels = [l["name"] for l in pr.get("labels") or []]
+    machine = next((l.split(":", 1)[1] for l in labels if l.startswith("machine:")), "")
     author_login = (pr.get("author") or {}).get("login", "")
     agent = next((l.split(":", 1)[1] for l in labels if l.startswith("author:")), "")
     rounds = review_rounds_with_legacy_fallback(cfg, repo, num, pr["state"])
@@ -496,13 +497,16 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
         extra = f"{len(rounds)} rounds" + (f", all approved at {approved}" if approved else ", never all approved")
         note = f"{note} · {extra}" if note else extra
     return {"key": key, "when": when, "repo": repo, "num": num, "title": pr.get("title", ""),
-            "base": pr.get("baseRefName") or "main", "agent": agent, "reviews": reviews, "note": note, "final": final,
+            "base": pr.get("baseRefName") or "main", "agent": agent, "machine": machine,
+            "reviews": reviews, "note": note, "final": final,
             "last": last if not reviews and key not in ("running",) else None}
 
 
 def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     label, color, icon = STATES[it["key"]]
     head = f"  {color}{icon} {label:<17}{RESET} {DIM}{fit(it['repo'], repo_w)}{RESET} {('#' + str(it['num'])):<5} "
+    machine_name = fit(it["machine"], 8) if it.get("machine") else ""
+    machine = f"{DIM}@{machine_name}{RESET} " if machine_name else ""
     final = f"  {GREEN}{BOLD}→ {it['final']}{RESET}" if it.get("final") else ""
     title = fit(it["title"], 44)
     # who wrote it → who reviewed it, e.g. "codex → claude ✓ 低2"
@@ -520,14 +524,14 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
     base = f"  {base_color(base_branch)}[base:{base_branch}]{RESET}"
     note = (f"  {it['note']}" if it["key"] == "running" else f"  {DIM}{it['note']}{RESET}") if it["note"] else ""
     when = f"{DIM}{ago(it['when']):>7}{RESET}" if it["when"] else " " * 7
-    # Put the machine-readable active-reviewer marker before the long title so
-    # monitor can still see it after narrow-width truncation.
+    # Keep the human-facing running marker early; monitor reads active reviewers
+    # from this note, not from the rendered reviewer cells.
     early_note = f"  {it['note']}  " if it.get("note") and it["key"] == "running" else ""
     trailing_note = "" if early_note else note
     test = tests_badge(it["reviews"])
-    # Keep the active-reviewer marker ahead of the badge: monitor reads it even
-    # when a narrow pane truncates the rest of a running review row.
-    line = f"{head}{early_note}{test}  {title}  {when}  {who}{base}{final}{trailing_note}"
+    # The reviewer names in early_note drive monitor state, so keep that marker
+    # ahead of the optional machine hint when the row is truncated.
+    line = f"{head}{early_note}{machine}{test}  {title}  {when}  {who}{base}{final}{trailing_note}"
     return truncate_ansi(line, max_width) if max_width and width(line) > max_width else line
 
 

@@ -61,6 +61,34 @@ class Classify(unittest.TestCase):
         self.assertEqual((it["key"], it["final"]), ("approved", ""))
         self.assertNotIn("→ APPROVED", line)
 
+    def test_machine_label_is_visible_in_status_row(self):
+        pr = {"number": 9, "title": "t", "state": "OPEN", "headRefOid": "aaaaaaaa00", "updatedAt": "",
+              "labels": [{"name": "author:claude"}, {"name": "machine:devbox"}],
+              "author": {"login": "me"}}
+        item = S.classify(pr, self.cfg, set())
+        line = PLAIN.sub("", S.render_line(item, 4, max_width=70))
+        self.assertEqual(item["machine"], "devbox")
+        self.assertIn("@devbox", line)
+
+    def test_running_reviewer_marker_survives_narrow_machine_rows(self):
+        for max_width, active in ((70, "deepseek"), (63, "deepseek"), (63, "claude,codex")):
+            with self.subTest(max_width=max_width, active=active):
+                item = {
+                    "key": "running", "repo": "repo", "num": 9, "title": "review running",
+                    "when": 0, "agent": "claude", "reviews": {}, "base": "main", "final": "",
+                    "machine": "devbox", "note": f"active reviewers: {active} · remaining: none",
+                }
+                line = PLAIN.sub("", S.render_line(item, 4, max_width=max_width))
+                marker = line.split("active reviewers:", 1)[1].split("·", 1)[0].casefold()
+                detected = re.findall(r"\b(?:claude|codex|deepseek)\b", marker)
+                self.assertTrue(set(active.split(",")).intersection(detected), line)
+
+    def test_machine_label_is_omitted_when_absent(self):
+        item = {"key": "waiting", "repo": "repo", "num": 9, "title": "t", "when": 0,
+                "agent": "claude", "reviews": {}, "base": "main", "final": "", "note": ""}
+        line = PLAIN.sub("", S.render_line(item, 4, max_width=70))
+        self.assertNotIn("@devbox", line)
+
     def test_changes_requested_by_a_reviewer_has_no_final(self):
         self.round("aaaaaaaa", "CHANGES_REQUESTED")
         it, line = self.classify("aaaaaaaa")
