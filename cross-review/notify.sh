@@ -26,13 +26,24 @@ is_deepseek_cmd() {
   [[ "${first##*/}" == deepseek ]]
 }
 
+is_codex_cmd() {
+  local args="${1:-}" first rest
+  read -r first rest <<<"$args"
+  case "${first##*/}" in
+    bash|sh|dash|zsh|node|python|python3|perl|ruby) read -r first rest <<<"${rest:-}" ;;
+  esac
+  [[ "${first##*/}" == codex || "${first##*/}" == codex.js ]]
+}
+
 # エージェントのプロセス（pane のシェルの子）を探し、"pane_id agent_pid" を出す
 panes_of() {
   local want="$1"
-  tmux list-panes -a -F '#{pane_id} #{pane_pid}' 2>/dev/null | while read -r id spid; do
+  tmux list-panes -a -F '#{pane_id} #{pane_pid} #{@aw_role}' 2>/dev/null | while read -r id spid role; do
+    # The orchestrator has its own provider panes; inbox notices belong to workers.
+    [[ "$role" == provider || "$role" == orchestrator || "$role" == monitor ]] && continue
     ps -o pid=,args= --ppid "$spid" 2>/dev/null | while read -r cpid args; do
       case "$want" in
-        codex)    [[ "$args" == *bin/codex* ]] && echo "$id $cpid" ;;
+        codex)    is_codex_cmd "$args" && echo "$id $cpid" ;;
         deepseek) is_deepseek_cmd "$args" && echo "$id $(ps -o pid= --ppid "$cpid" | head -1 | tr -d ' ')" ;;
         claude)   [[ "$args" == claude* ]] && echo "$id $cpid" ;;
       esac
@@ -89,12 +100,26 @@ needs_notice() {
 
 for agent in claude codex deepseek; do
   dir="$INBOX_DIR/$agent"; [[ -d "$dir" ]] || continue
+  missing_state="$STATE_DIR/notify-$agent-missing-pane"
   mapfile -t fresh < <(find "$dir" -maxdepth 1 -name '*.txt' 2>/dev/null | sort | while read -r f; do needs_notice "$f" && echo "$f"; done)
-  [[ ${#fresh[@]} -gt 0 ]] || continue
+  [[ ${#fresh[@]} -gt 0 ]] || { rm -f "$missing_state"; continue; }
   repo=""
   for entry in "${REPOS[@]}"; do IFS='|' read -r n _ _ _ <<<"$entry"; [[ "$(basename "${fresh[0]}")" == "$n-pr"* ]] && repo="$n"; done
   read -r pane agent_pid <<<"$(pick_pane "$agent" "$repo")"
-  if [[ -z "$pane" ]]; then log "$agent: pane が見つからない（起動していない）— 保留 ${#fresh[@]} 件"; continue; fi
+  if [[ -z "$pane" ]]; then
+    # Report a stable missing pane once per 30 minutes, or when the pending count changes.
+    # The inbox pointers remain untouched so a later worker session can receive them.
+    mkdir -p "$STATE_DIR"
+    prior_count=""; prior_time=0
+    [[ ! -f "$missing_state" ]] || read -r prior_count prior_time < "$missing_state" || true
+    now="$(date +%s)"
+    if [[ "$prior_count" != "${#fresh[@]}" || ! "$prior_time" =~ ^[0-9]+$ || $((now - prior_time)) -ge 1800 ]]; then
+      log "$agent: pane が見つからない（起動していない）— 保留 ${#fresh[@]} 件"
+      printf '%s %s\n' "${#fresh[@]}" "$now" > "$missing_state"
+    fi
+    continue
+  fi
+  rm -f "$missing_state"
   if ! pane_is_idle "$pane"; then log "$agent ($pane): 作業中か入力中 — 次の巡回で再試行"; continue; fi
   msg="cross-review: ${INBOX_DIR/#$HOME/~}/$agent/ にレビューが ${#fresh[@]} 件届きました。${CROSS_REVIEW_HOME/#$HOME/~}/PROTOCOL.md の「レビューを受け取る」に従って対応してください。"
   tmux send-keys -t "$pane" -l "$msg"
