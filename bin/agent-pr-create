@@ -4,6 +4,9 @@ set -euo pipefail
 
 provider="${CROSS_REVIEW_AGENT:-${AGENT_WORKFLOW_PROVIDER:-}}"
 base_branch="${AGENT_WORKFLOW_BASE_BRANCH:-main}"
+raw_machine="${AGENT_WORKFLOW_MACHINE:-$(hostname -s 2>/dev/null || true)}"
+machine="$(printf '%s' "$raw_machine" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-' | cut -c1-8)"
+[[ -n "$machine" ]] || machine="unknown"
 case "$provider" in claude|codex|deepseek) ;; *)
   echo "CROSS_REVIEW_AGENT must be claude, codex, or deepseek" >&2
   exit 64
@@ -14,7 +17,9 @@ for arg in "$@"; do
   case "$arg" in
     --base|--base=*) echo "set AGENT_WORKFLOW_BASE_BRANCH instead of --base" >&2; exit 64 ;;
     --label=author:*) echo "provider author label is managed automatically" >&2; exit 64 ;;
+    --label=machine:*) echo "machine label is managed automatically" >&2; exit 64 ;;
     author:*) $previous_label && { echo "provider author label is managed automatically" >&2; exit 64; } ;;
+    machine:*) $previous_label && { echo "machine label is managed automatically" >&2; exit 64; } ;;
   esac
   previous_label=false
   [[ "$arg" == "--label" ]] && previous_label=true
@@ -22,10 +27,12 @@ done
 
 provider_label="provider:$provider"
 base_label="base:$base_branch"
+machine_label="machine:$machine"
 gh_bin="$(type -P gh || true)"
 [[ -n "$gh_bin" ]] || { echo "gh CLI is not available" >&2; exit 69; }
 "$gh_bin" label create "$provider_label" --color "1D76DB" --description "LLM provider that created the PR" --force >/dev/null
 "$gh_bin" label create "$base_label" --color "8E44AD" --description "PR target branch" --force >/dev/null
+"$gh_bin" label create "$machine_label" --color "6E7781" --description "Machine that created the PR (name limited to 8 characters)" --force >/dev/null
 
 exec "$gh_bin" pr create "$@" --base "$base_branch" \
-  --label "author:$provider" --label "$provider_label" --label "$base_label"
+  --label "author:$provider" --label "$provider_label" --label "$base_label" --label "$machine_label"
