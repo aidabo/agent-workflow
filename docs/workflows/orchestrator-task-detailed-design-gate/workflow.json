@@ -1,0 +1,27 @@
+{
+  "workflow_id": "orchestrator-task-detailed-design-gate",
+  "requirement_id": "requirement-orchestrator-task-detailed-design-gate",
+  "plan_id": "orchestrator-task-detailed-design-gate",
+  "stage": "plan_review",
+  "owner": null,
+  "artifacts": {
+    "summary": "summary.md",
+    "plan": "plan.md",
+    "task_plan": "task-plan.md",
+    "verification_matrix": "verification-matrix.md",
+    "reviews": []
+  },
+  "docs_pr": {
+    "number": null,
+    "url": null,
+    "state": "draft"
+  },
+  "implementation_tasks": [
+    "task-design-gate-state",
+    "task-design-handoff-review",
+    "task-design-monitor",
+    "task-design-integration-tests-docs"
+  ],
+  "next_action": "plan docsをcross-reviewへ提出し、人の確認を待つ",
+  "human_gate": "plan approval"
+}
