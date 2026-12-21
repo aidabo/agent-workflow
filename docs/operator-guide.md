@@ -19,8 +19,11 @@ workerとorchestratorは別sessionです。provider paneからの`@orch status`�
 cd /path/to/11-agent-workflow
 cp cross-review/config.local.example.sh cross-review/config.local.sh
 # config.local.shのREPOSを自分のworkspaceに合わせる
+bin/agent-workflow tmux install
 bin/agent-workflow check
 ```
+
+tmux設定だけを確認する場合は`bin/agent-workflow tmux check`を使います。`check`全体もtmux 3.2以上、設定ファイルのリンク、動いているtmuxの`Prefix + L`を確認します。設定が足りないときは`tmux install`を案内しますが、確認commandはホームのファイルを変更しません。
 
 DeepSeekを使う場合は、漏えいしていない新しいキーをshell環境へ設定します。キーをdocsやlauncherへ書きません。
 

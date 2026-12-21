@@ -11,6 +11,8 @@ usage: bin/agent-workflow <command> [args...]
 
 commands:
   check       validate local tools and cross-review configuration
+  tmux check|install
+              validate or install the agent-workflow tmux configuration
   agent [orch] validate configuration and start configured tmux agents; orch also starts the orchestrator session
   start       start configured tmux agents (auto-resume eligible checkpoints)
   monitor     open the agent monitor
@@ -44,11 +46,12 @@ EOF
 }
 
 check_config() {
-  local mode="${1:-full}" quiet=0 need_tmux=1
+  local mode="${1:-full}" quiet=0 need_tmux=0
   case "$mode" in
     gate|observe) quiet=1; need_tmux=0 ;;
     cron) need_tmux=0 ;;
-    full|agent) ;;
+    full) ;;
+    agent) need_tmux=1 ;;
     *) echo "unknown check mode: $mode" >&2; return 64 ;;
   esac
   local config="${CROSS_REVIEW_CONFIG:-$root/cross-review/config.local.sh}"
@@ -95,7 +98,18 @@ command_name="${1:-help}"
 shift || true
 case "$command_name" in
   help|-h|--help) usage ;;
-  check) check_config full ;;
+  check)
+    check_config full
+    "$root/tmux/install.sh" --check
+    ;;
+  tmux)
+    tmux_action="${1:-check}"
+    case "$tmux_action" in
+      check) exec "$root/tmux/install.sh" --check ;;
+      install) exec "$root/tmux/install.sh" ;;
+      *) echo "usage: bin/agent-workflow tmux {check|install}" >&2; exit 64 ;;
+    esac
+    ;;
   agent)
     check_config agent
     if [[ "${1:-}" == "orch" || "${1:-}" == "orchestrator" ]]; then

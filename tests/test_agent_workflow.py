@@ -24,6 +24,7 @@ class AgentWorkflowCommandTests(unittest.TestCase):
         result = self.run_command("--help")
         self.assertEqual(result.returncode, 0)
         self.assertIn("cron", result.stdout)
+        self.assertIn("tmux", result.stdout)
 
     def test_unknown_command_is_usage_error(self):
         result = self.run_command("unknown")

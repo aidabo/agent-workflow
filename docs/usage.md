@@ -32,7 +32,13 @@ REPOS=(
 "$WORKFLOW" check
 ```
 
-`gh auth status`、`python3`、`flock`、`tmux`、`REPOS`が確認される。
+`gh auth status`、`python3`、`flock`、`REPOS`とtmux設定が確認される。tmux設定を入れるときは、明示的に次を実行する。
+
+```bash
+"$WORKFLOW" tmux install
+```
+
+設定だけの確認は`"$WORKFLOW" tmux check`。`check`はtmux 3.2以上、設定リンク、動作中tmuxの`Prefix + L`を確認し、ホームを変更しない。
 
 ## プロジェクトからの起動
 

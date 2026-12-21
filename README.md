@@ -46,7 +46,15 @@ projectごとにagent構成を管理する場合は、workspace直下の`agents.
 ```bash
 cd ~/work/legacy/11-agent-workflow
 cp cross-review/config.local.example.sh cross-review/config.local.sh
+# tmux設定を確認し、足りない場合は明示してインストール
+bin/agent-workflow tmux check
+bin/agent-workflow tmux install
+bin/agent-workflow tmux check
+# cross-review設定も確認
+bin/agent-workflow check
 ```
+
+`bin/agent-workflow check`はtmuxのバージョン、設定ファイルのリンク、動作中のtmuxの`Prefix + L`も確認します。未設定なら`bin/agent-workflow tmux install`を案内します。`check`はホームのファイルを変更しません。
 
 `REPOS`は次の形式です。
 
@@ -65,9 +73,9 @@ REPOS=(
 bin/agent-workflow check
 ```
 
-`gh`認証、`python3`、`flock`、`tmux`、`REPOS`を確認します。
+`gh`認証、`python3`、`flock`、`REPOS`とtmux 3.2以上の設定を確認します。
 
-tmuxの設定（Oh my tmuxの上に足すキー・スクショ受け渡し）は`bash tmux/install.sh`で入れます。詳しくは[tmux/README.md](tmux/README.md)を見てください。
+tmuxの設定（Oh my tmuxの上に足すキー・スクショ受け渡し）は`bin/agent-workflow tmux install`で入れます。確認だけなら`bin/agent-workflow tmux check`を使います。詳しくは[tmux/README.md](tmux/README.md)を見てください。
 
 ## 3. 普段使うcommand
 
