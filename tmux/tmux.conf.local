@@ -1,0 +1,81 @@
+# ==============================================================================
+# tmux.conf.local — Oh my tmux（~/.tmux.conf）の上に足す、agent-workflow 向けの設定
+#   リポジトリ: 11-agent-workflow/tmux/tmux.conf.local
+#   tmux/install.sh が ~/.tmux.conf.local にリンクを張る。直すのはリポジトリ側。
+#   本体 ~/.tmux.conf（Oh my tmux）は直さない（本体がこのファイルを読む）。
+#   Oh my tmux の既定のキー（e=設定を開く・r=読み直し・P=バッファを選ぶ）は残し、
+#   ぶつかるものは別のキーにした。説明は tmux/README.md。
+# ==============================================================================
+
+
+# -- Oh my tmux の変数（本体が読んで当てる）----------------------------------------
+
+# TrueColor（Windows Terminal は 24bit 色を出せる）
+tmux_conf_24b_colour=true
+
+# コピーしたものを OS（Windows）のクリップボードへも送る
+#   PATH に clip.exe があればそれを使う。無くても、下の OSC 52 で Windows Terminal へ届く
+tmux_conf_copy_to_os_clipboard=true
+
+
+# -- 基本 ------------------------------------------------------------------------
+
+# OSC 52 でもクリップボードへ（ssh 先の tmux でも Windows 側へ届く）
+set -g set-clipboard on
+# 画像・OSC を中のアプリから端末へ通す
+set -g allow-passthrough on
+
+
+# -- ペインの見やすさ（音声入力・誤操作防止）-----------------------------------
+
+# ペインの上に枠の帯: 番号・タイトル・動いているコマンド・直近に貼った画像・一斉入力中
+set -g pane-border-status top
+set -g pane-border-lines heavy
+set -g pane-border-format " #P: #{pane_title} | #{pane_current_command} #{?@last_shot,| #{@last_shot} ,}#{?pane_synchronized,#[bg=colour160#,fg=white#,bold] SYNC 一斉入力中 #[default],}"
+
+# 裏のウィンドウで 10 秒出力が止まったら印を付ける（エージェントの作業が終わった目安）
+setw -g monitor-silence 10
+
+
+# -- スクリーンショット・ファイルの受け渡し（~/.local/bin/tmux-agent-helper.sh）---
+
+# Prefix + v / Insert / Alt+Insert（日本語 IME のままでも押せる）:
+#   Windows のクリップボードのスクショを PNG に保存し、そのパスを今のペインに入力
+bind v run-shell -b "~/.local/bin/tmux-agent-helper.sh clip-img '#{pane_id}'"
+bind IC run-shell -b "~/.local/bin/tmux-agent-helper.sh clip-img '#{pane_id}'"
+bind -n M-IC run-shell -b "~/.local/bin/tmux-agent-helper.sh clip-img '#{pane_id}'"
+
+# Prefix + S : Windows の Screenshots フォルダから画像を選び、WSL 側へコピーしてパスを入力
+bind S display-popup -E -w 85% -h 70% "~/.local/bin/tmux-agent-helper.sh win-shot '#{pane_id}'"
+
+# Prefix + f : 今のフォルダの下のファイルを fzf で探し、絶対パスをペインに入力
+bind f display-popup -E -w 85% -h 70% -d "#{pane_current_path}" "~/.local/bin/tmux-agent-helper.sh pick-file '#{pane_id}'"
+
+# Prefix + O : スクショを保存するフォルダを開く
+bind O run-shell -b "~/.local/bin/tmux-agent-helper.sh open-dir"
+
+
+# -- マルチエージェントの操作 ------------------------------------------------------
+
+# Prefix + w : ペインの中身を見ながらセッション・ウィンドウを切り替える
+bind w choose-tree -Zw -F "#{pane_current_command} | #{pane_title}"
+
+# Prefix + Ctrl+s : 全ペイン同時入力の ON/OFF（元の設定の e は Oh my tmux の「設定を開く」なので移した）
+#   ON の間は、ペインの枠の帯に赤く「SYNC 一斉入力中」と出る
+bind C-s setw synchronize-panes \; display-message "Sync Panes: #{?pane_synchronized,ON（一斉入力中）,OFF}"
+
+# Prefix + L : 前のセッションへ戻る（tmux の既定。agent-notify/monitor.sh の掲示板から戻るキー）
+#   Oh my tmux は L を「ペインを右へ広げる」にしているので、tmux の既定に戻す。
+#   ペインの大きさは H / J / K（Oh my tmux）か、マウスで枠をドラッグして変える。
+bind L switch-client -l
+
+# Prefix + Ctrl+p : 今のペインの履歴（3000 行）を Markdown に保存して less で開く
+#   （元の設定の P は Oh my tmux の「バッファを選ぶ」なので移した）
+bind C-p capture-pane -S -3000 \; save-buffer "/tmp/tmux-pane-#{session_name}-#{window_index}-#{pane_index}.md" \; new-window -n pane-log "less '/tmp/tmux-pane-#{session_name}-#{window_index}-#{pane_index}.md'"
+
+
+# -- ステータスバー ----------------------------------------------------------------
+
+# 右側からバッテリー表示を外す（WSL では正しく出ないため）。
+#   残りは Oh my tmux の初期値と同じ：Prefix・マウス・同時入力の印、時刻、日付、ユーザー名、ホスト名
+tmux_conf_theme_status_right=' #{prefix}#{mouse}#{pairing}#{synchronized} , %R , %d %b | #{username}#{root} | #{hostname} '

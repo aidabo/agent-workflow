@@ -67,6 +67,8 @@ bin/agent-workflow check
 
 `gh`認証、`python3`、`flock`、`tmux`、`REPOS`を確認します。
 
+tmuxの設定（Oh my tmuxの上に足すキー・スクショ受け渡し）は`bash tmux/install.sh`で入れます。詳しくは[tmux/README.md](tmux/README.md)を見てください。
+
 ## 3. 普段使うcommand
 
 利用者向けの起動・終了手順は[docs/operator-guide.md](docs/operator-guide.md)を正本にします。通常利用は次の起動です。
@@ -322,3 +324,4 @@ bin/agent-workflow cron uninstall
 - [docs/auto-merge-gate.md](docs/auto-merge-gate.md)：auto-merge dry-run
 - [docs/storage-separation.md](docs/storage-separation.md)：旧runtimeとの分離・rollback
 - [docs/phase5-resume.md](docs/phase5-resume.md)：再起動後のcheckpoint/resume設計
+- [tmux/README.md](tmux/README.md)：tmux設定（スクショ受け渡し・ペインの帯・`Prefix + L`）、環境変数、音声入力（Win+H）の準備

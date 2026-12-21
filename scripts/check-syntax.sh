@@ -3,7 +3,7 @@ set -euo pipefail
 
 while IFS= read -r -d '' file; do
   bash -n "$file"
-done < <(find agent-notify cross-review scripts -type f -name '*.sh' -print0)
+done < <(find agent-notify cross-review scripts tmux -type f -name '*.sh' -print0)
 
 for file in bin/@orch bin/agent-orchestrator-provider bin/agent-orchestrator-deepseek bin/agent-start bin/agent-monitor bin/cross-review bin/agent-merge-gate bin/agent-merge-observe bin/agent-workflow bin/agent-orchestrator-session bin/agent-workflow-shutdown bin/agent-workflow-docs-pr; do
   bash -n "$file"
