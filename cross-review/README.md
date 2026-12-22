@@ -62,7 +62,7 @@ gh pr list --label workflow:approved
 gh pr list --label workflow:needs-you
 ```
 
-monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で保存する。GitHub取得がtimeoutするか失敗した場合だけstale cacheを使用し、黄色い`GitHub stale cache`行を表示する。rate-limit cooldown中は残り時間と自動再試行を表示し、cacheを使うrepositoryごとのGitHub API呼び出しを行わない。残り時間が0になるとmonitorの次回pollで再取得し、watchも次回cron巡回で再開する。timeoutは既定12秒で`CR_GH_TIMEOUT`、cache期限は既定24時間で`CROSS_REVIEW_CACHE_MAX_AGE_SECONDS`から変更できる。
+monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で保存する。GitHub取得がtimeoutするか失敗した場合だけstale cacheを使用し、黄色い`GitHub stale cache`行を表示する。rate-limit cooldown中は残り時間と自動再試行、cacheがある場合は最古データの経過時間を表示し、cacheを使うrepositoryごとのGitHub API呼び出しを行わない。残り時間が0になるとmonitorの次回pollで再取得し、watchも次回cron巡回で再開する。timeoutは既定12秒で`CR_GH_TIMEOUT`、cache期限は既定24時間で`CROSS_REVIEW_CACHE_MAX_AGE_SECONDS`から変更できる。
 
 定期監視・status表示・merge gate のPR読み取りはGitHub REST APIを使う。PRコメント投稿もRESTを使い、cronによるGraphQL API枠の消費を避ける。REST APIにもGitHubの利用制限がある。rate limit応答を受けたら、共有state (`$STATE_DIR/gh-rate-limit.json`) にcooldownを記録し、monitor・watch・merge gate・label/comment同期からのGitHub要求を止める。初回は60秒待ち、解除後に再度制限された場合は待ち時間を指数的に延ばす（既定最大30分）。monitorは取得済みPR一覧cacheを表示し、watchはPR一覧の再取得を飛ばす。通常のmonitor/watch更新間隔は変わらない。`CR_GH_RATE_LIMIT_BACKOFF_SECONDS` と `CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS` で初回・最大待機秒数を変更できる。
 
@@ -70,7 +70,7 @@ cooldown状態はローカルmachineのstate directory単位で共有する。�
 
 GitHub API要求はstate directory内の`gh-api.lock`で直列化する。lock取得待ちは各API要求に渡されたtimeoutと同じ秒数で、通常は`CR_GH_TIMEOUT`の既定12秒、label同期は固定15秒。並行中のAPI要求が終わるまで待ち、待機後のAPI要求にも同じtimeoutが適用されるため、混雑時の1要求は最大でおよそ2倍のtimeoutを使う。それ以上かかる場合monitorはstale cacheへ切り替える。PR一覧は100件ごとに別のAPI要求として取得し、ページ間ではlockを解放して他のGitHub操作を通す。
 
-レビュー本文の投稿に失敗した場合、レビュー自体は完了扱いのまま保存し、`*.comment-pending` markerで投稿だけを保留する。次のwatch巡回で保存済み本文を再投稿し、成功時にmarkerを削除するため、reviewerを再実行しない。
+レビュー本文の投稿に失敗した場合、レビュー自体は完了扱いのまま保存し、`*.comment-pending` markerで投稿だけを保留する。次のwatch巡回で保存済み本文を再投稿し、成功時にmarkerを削除するため、reviewerを再実行しない。headが進んだPRやclose/merge済みPRのpending markerも、watchがローカルstateから見つけて投稿を試す。コメントには本文由来の識別markerを付け、再試行前に既存コメントを照合するため、POST成功後の応答timeoutでも重複投稿しない。
 
 label同期で削除対象が並行更新により先に消えていた場合、HTTP 404は同期済みとして扱う。
 残量を調べるには`gh api rate_limit --jq '.resources | {core: .core.remaining, graphql: .graphql.remaining}'`を実行する。

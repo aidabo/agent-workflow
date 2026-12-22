@@ -75,10 +75,7 @@ head_sha="$(field headRefOid)"
 base_ref="$(field baseRefName)"
 head_ref="$(field headRefName)"
 title="$(field title)"
-# 巡回が一覧を取った後にマージ・クローズされた PR は、レビューする必要が無いだけ（失敗ではない）
-if [[ "$(field state)" != "OPEN" && "$force" != 1 ]]; then
-  log "skip PR #$pr ($repo_name): already $(field state | tr 'A-Z' 'a-z') — nothing to review"; exit 0
-fi
+pr_state="$(field state)"
 short="${head_sha:0:8}"
 # ── 信頼できる PR だけを扱う ─────────────────────────────────
 # PR のコードはこの PC でテストとして実行され（.env も見える）、レビュアーはファイルを読めて結果は PR に公開される。
@@ -133,17 +130,31 @@ done
 # local marker when posting is blocked (for example by the API cooldown), then
 # retry the saved report on a later watch pass without rerunning the reviewer.
 if [[ "$post" == 1 ]]; then
-  for r in "${reviewers[@]}"; do
-    comment_pending="$STATE_DIR/$repo_name-$pr-$short-$r.comment-pending"
-    report="$REPORT_DIR/$repo_name-pr$pr-$short-$r.md"
-    [[ -f "$comment_pending" && -s "$report" ]] || continue
-    if python3 "$here/post_comment.py" "$gh_repo" "$pr" "$report" >/dev/null; then
+  for comment_pending in "$STATE_DIR/$repo_name-$pr-"*.comment-pending; do
+    [[ -f "$comment_pending" ]] || continue
+    pending_name="${comment_pending##*/}"
+    pending_key="${pending_name#"$repo_name-$pr-"}"
+    pending_key="${pending_key%.comment-pending}"
+    pending_head="${pending_key%-*}"
+    pending_reviewer="${pending_key##*-}"
+    report="$REPORT_DIR/$repo_name-pr$pr-$pending_key.md"
+    [[ -s "$report" ]] || continue
+    if [[ "$force" == 1 && "$pending_head" == "$short" && " ${pending[*]} " == *" $pending_reviewer "* ]]; then
+      continue
+    fi
+    if python3 "$here/post_comment.py" "$gh_repo" "$pr" "$report" --retry >/dev/null; then
       rm -f "$comment_pending"
-      log "posted saved comment ($r)"
+      log "posted saved comment ($pending_reviewer, head=$pending_head)"
     else
-      log "warning: failed to retry comment post ($r)"
+      log "warning: failed to retry comment post ($pending_reviewer, head=$pending_head)"
     fi
   done
+fi
+
+# 巡回が一覧を取った後にマージ・クローズされた PR は、レビューする必要が無いだけ（失敗ではない）。
+# 保留中のコメントは上で回収し、PR上に投稿してからレビュー処理を終了する。
+if [[ "$pr_state" != "OPEN" && "$force" != 1 ]]; then
+  log "skip PR #$pr ($repo_name): already $(tr 'A-Z' 'a-z' <<<"$pr_state") — nothing to review"; exit 0
 fi
 
 sync_review_label() {

@@ -25,12 +25,28 @@ fi
 
 for entry in "${REPOS[@]}"; do
   IFS='|' read -r name gh_repo _ _ <<<"$entry"
+  declare -A seen_prs=()
   while read -r pr; do
+    [[ "$pr" =~ ^[0-9]+$ ]] || continue
+    seen_prs["$pr"]=1
     # Do not keep watch.lock until the AI reviewers finish. cross-review.sh owns
     # the per-PR lock and bounded global review slots; the next cron pass can
     # therefore discover newly opened PRs immediately.
     "$here/cross-review.sh" "$name" "$pr" 8>&- &
   done < <(python3 "$here/pr_list.py" "$gh_repo" open --exclude-drafts --exclude-label no-cross-review)
+  # A PR can close or advance to a new head while its review comment is pending.
+  # Local markers let the saved report be delivered even though it is no longer
+  # present in the open-PR list. cross-review.sh handles only the pending post.
+  for pending in "$STATE_DIR/$name-"*-*.comment-pending; do
+    [[ -f "$pending" ]] || continue
+    pending_key="${pending##*/}"
+    pending_key="${pending_key#"$name-"}"
+    pending_pr="${pending_key%%-*}"
+    [[ "$pending_pr" =~ ^[0-9]+$ && -z "${seen_prs[$pending_pr]:-}" ]] || continue
+    seen_prs["$pending_pr"]=1
+    "$here/cross-review.sh" "$name" "$pending_pr" 8>&- &
+  done
+  unset seen_prs
 done
 
 # 未通知のレビューを、手すきのエージェントに届ける（前の巡回で作業中だった分も）

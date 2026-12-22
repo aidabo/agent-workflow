@@ -698,7 +698,10 @@ def main() -> int:
 
     if cooldown:
         minutes, seconds = divmod(cooldown, 60)
-        errors.append(f"  {YELLOW}GitHub cooldown: polling paused · auto retry in {minutes}:{seconds:02d}{RESET}")
+        oldest = max((age for _name, age in stale_repos), default=None)
+        cache_age = f" · cache oldest {age_text(oldest)}" if oldest is not None else ""
+        errors.append(f"  {YELLOW}GitHub cooldown: polling paused · auto retry in {minutes}:{seconds:02d}"
+                      f"{cache_age}{RESET}")
         if uncached_repos:
             errors.append(f"  {YELLOW}No cached PR data: {', '.join(uncached_repos)}{RESET}")
     if stale_repos and not cooldown:
