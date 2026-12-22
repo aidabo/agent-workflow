@@ -73,6 +73,18 @@ class CrossReviewPrMetadataTests(unittest.TestCase):
             ["gh", "api", "repos/owner/repo/pulls?state=all&per_page=100&page=2"],
         ])
 
+    def test_limit_requests_single_bounded_page(self):
+        response = [{"number": n, "state": "open", "head": {}, "base": {}} for n in range(1, 41)]
+        with patch("pr_metadata.subprocess.run", return_value=SimpleNamespace(
+                stdout=json.dumps(response), stderr="", returncode=0)) as run:
+            prs = list_pull_requests("owner/repo", "open", limit=40)
+        self.assertEqual(len(prs), 40)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(
+            run.call_args.args[0],
+            ["gh", "api", "repos/owner/repo/pulls?state=open&per_page=40&page=1"],
+        )
+
     def test_finds_pull_request_by_head_branch_using_rest(self):
         response = [{"number": 9, "state": "open", "head": {"ref": "docs/plan", "repo": {"full_name": "owner/repo"}},
                      "base": {"ref": "main", "repo": {"full_name": "owner/repo"}}}]

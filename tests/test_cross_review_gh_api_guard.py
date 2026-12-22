@@ -27,6 +27,20 @@ class GitHubApiGuardTests(unittest.TestCase):
                 self.assertEqual(run_gh(["gh", "api"], timeout=3).returncode, 0)
             self.assertEqual(flock.call_count, 2)
 
+    def test_raises_timeout_when_lock_wait_expires(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch("gh_api_guard.state_dir", return_value=Path(tmp)),
+                patch("gh_api_guard.fcntl.flock", side_effect=BlockingIOError),
+                patch("gh_api_guard.time.monotonic", side_effect=[0.0, 3.1]),
+                patch("gh_api_guard.time.sleep"),
+                patch("gh_api_guard.subprocess.run") as run,
+            ):
+                with self.assertRaises(subprocess.TimeoutExpired) as raised:
+                    run_gh(["gh", "api"], timeout=3)
+        self.assertEqual(raised.exception.timeout, 3)
+        run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
