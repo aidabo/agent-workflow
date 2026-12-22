@@ -144,6 +144,10 @@ class Classify(unittest.TestCase):
         current, _ = self.report("- exit=0: make test", author_tests="current")
         no_author_report, _ = self.report("- exit=0: make test", author_tests="not-reported")
         missing_sha_with_review_pass, _ = self.report("- exit=0: make test", author_tests="missing-head")
+        stale_with_review_pass, _ = self.report("- exit=0: make test", author_tests="stale")
+        no_current_with_review_pass, _ = self.report("- exit=0: make test", author_tests="missing-current-head")
+        error_with_review_pass, _ = self.report("- exit=0: make test", author_tests="error")
+        no_author_report_with_failure, _ = self.report("- exit=2: make test", author_tests="not-reported")
         stale, _ = self.report("- このリポジトリにテスト設定なし", author_tests="stale")
         missing, _ = self.report("- このリポジトリにテスト設定なし", author_tests="missing-head")
         no_current, _ = self.report("- このリポジトリにテスト設定なし", author_tests="missing-current-head")
@@ -151,6 +155,9 @@ class Classify(unittest.TestCase):
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": current})), "test ✓")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": no_author_report})), "test ~")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": missing_sha_with_review_pass})), "test ✓")
+        for summary in (stale_with_review_pass, no_current_with_review_pass, error_with_review_pass):
+            self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": summary})), "test ✓")
+        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": no_author_report_with_failure})), "test ✖")
         for summary in (stale, missing, no_current, error):
             self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": summary})), "test ~")
 
@@ -175,8 +182,8 @@ class Classify(unittest.TestCase):
         self.assertEqual(it["reviews"]["codex"]["sev"]["低"], 1)
 
     def test_mixed_pass_and_skip_does_not_claim_all_tests_passed(self):
-        passed, _ = self.report("- exit=0: yarn test")
-        skipped, _ = self.report("- skip: host tests (no host files)")
+        passed, _ = self.report("- exit=0: yarn test", author_tests="current")
+        skipped, _ = self.report("- skip: host tests (no host files)", author_tests="current")
         self.assertEqual(
             PLAIN.sub("", S.tests_badge({"codex": passed, "deepseek": skipped})),
             "test ~",
