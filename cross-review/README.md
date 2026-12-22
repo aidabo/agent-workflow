@@ -201,6 +201,7 @@ private リポジトリのコードを引用するレビューを載せない）
 
 明示した `--author` > PR の label `author:claude|codex|deepseek` > 無ければ `unknown` です。
 DeepSeek は Claude Code wrapperで動くため、`Co-Authored-By: Claude` はprovider判定に使いません。
+agent tool がモデルやCLIを切り替えても、provider identityは変わりません。`CROSS_REVIEW_AGENT` / `AGENT_WORKFLOW_PROVIDER` を引き継ぎ、実行CLI名・モデル名・wrapper内部実装から作者を推測しないでください。
 labelが無い場合にClaudeと推測せず、3 providerを候補にしますが、作者inboxへの自動通知は行いません。
 PR作成時は `bin/agent-pr-create`（または`start-agents.sh`が提供する`gh pr create` wrapper）を使ってください。`gh pr create` wrapper は `start-agents.sh` で起動した pane の中だけで有効です。
 この経路が `author:<CROSS_REVIEW_AGENT>`、`provider:<provider>`、`base:<branch>` を自動付与します。

@@ -7,6 +7,7 @@
 
 - 名前（provider identity）の正本は環境変数 `CROSS_REVIEW_AGENT`（起動済みpaneでは `AGENT_WORKFLOW_PROVIDER` も同じ値）です。無ければ Claude Code は `claude`、Codex は `codex`。
   DeepSeek は Claude Code の上で動くが、起動スクリプトが `CROSS_REVIEW_AGENT=deepseek` を設定する。
+- **重要:** 実行CLI名、モデル名、wrapperの内部実装は provider identity ではありません。agent tool がモデル／CLIを切り替えても、task・PR作者・reviewerの identity は割り当てられた provider のまま維持し、`CROSS_REVIEW_AGENT` と `AGENT_WORKFLOW_PROVIDER` を引き継ぎます。identityを実行ファイル名や `Co-Authored-By` から推測してはいけません。
 - この決まりは clone した agent-tools の `cross-review/PROTOCOL.md`。pane では `start-agents.sh` が
   `CROSS_REVIEW_HOME`（= `<clone>/cross-review`）と `AGENT_TOOLS_HOME` を export する。
   下の `<clone>` はその値、手元ではこのファイルと同じフォルダ。
