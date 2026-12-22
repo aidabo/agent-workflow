@@ -353,37 +353,16 @@ def reviewer_cells(reviews: dict[str, dict]) -> str:
 def tests_badge(reviews: dict[str, dict]) -> str:
     """Test status for the current PR head, placed before the title to survive truncation."""
     if not reviews:
-        return f"{DIM}tests未確認{RESET}"
+        return f"{DIM}test ~{RESET}"
     states = {s.get("tests_status", "unknown") for s in reviews.values()}
     if "failed" in states or any(s.get("tests_failed") for s in reviews.values()):
-        badge = f"{RED}tests✗{RESET}"
+        return f"{RED}test ✖{RESET}"
+    author_statuses = {s.get("author_tests_status", "unknown") for s in reviews.values()}
+    if author_statuses & {"unknown", "not-reported"}:
+        return f"{YELLOW}test ~{RESET}"
     elif states == {"passed"}:
-        badge = f"{GREEN}tests✓{RESET}"
-    elif states == {"not_configured"}:
-        badge = f"{YELLOW}tests未設定{RESET}"
-    elif states == {"skipped"}:
-        badge = f"{YELLOW}tests対象なし{RESET}"
-    elif "unknown" in states:
-        badge = f"{DIM}tests未確認{RESET}"
-    elif "partial" in states or "passed" in states:
-        badge = f"{YELLOW}tests一部省略{RESET}"
-    else:
-        badge = f"{YELLOW}tests未実行{RESET}"
-
-    author_statuses = {s.get("author_tests_status", "not-reported") for s in reviews.values()}
-    if "current" in author_statuses:
-        badge += f" {DIM}作者申告あり{RESET}"
-    elif "stale" in author_statuses:
-        badge += f" {YELLOW}作者申告head旧{RESET}"
-    elif "missing-head" in author_statuses:
-        badge += f" {YELLOW}申告SHAなし{RESET}"
-    elif "missing-current-head" in author_statuses:
-        badge += f" {YELLOW}作者申告head照合不可{RESET}"
-    elif "error" in author_statuses:
-        badge += f" {YELLOW}作者申告解析エラー{RESET}"
-    elif "not-reported" in author_statuses:
-        badge += f" {YELLOW}作者テスト申告なし{RESET}"
-    return badge
+        return f"{GREEN}test ✓{RESET}"
+    return f"{YELLOW}test ~{RESET}"
 
 
 def review_rounds(cfg: dict, repo: str, num: int) -> list[tuple[str, float, dict[str, dict]]]:

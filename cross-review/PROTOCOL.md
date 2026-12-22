@@ -48,7 +48,7 @@
   repo は `cross-review/config.local.sh` の `REPOS` にある名前（ボードに出ている名前）。
   テストを走らせるかは `config.local.sh` の `test_cmds_for` で決まる（無ければレビューだけ）。
   設定されたコマンドは変更内容に合う範囲で実行し、各終了コードと対象外にしたコマンドを記録する。
-  `tests✓` / `tests✗` はcross-reviewが実行したテストだけを表し、作者の申告結果はmonitorに「作者申告あり」と別表示する。
+  各レビュアー欄の `tests✓` / `tests✗` はcross-reviewが実行したテストだけを表す。PR行の `test ✓` は全テスト成功、`test ✖` は失敗あり、`test ~` は未実行・未設定・一部省略・未確認、または作者申告なしを表す。作者申告が無い場合と旧形式で作者テスト状態が不明な場合は、テストが成功していても `test ~` とする。作者申告の詳細はreview reportで確認する。
 - draft の PR と `no-cross-review` label の PR はレビューされない。
 
 ## 2. レビューを受け取る
