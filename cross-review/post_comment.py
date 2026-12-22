@@ -23,7 +23,7 @@ def post_comment(repo: str, pr: int, body: str) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 4 or not sys.argv[3].isdigit():
+    if len(sys.argv) != 4 or not sys.argv[2].isdigit():
         print("usage: post_comment.py <owner/repo> <pr-number> <markdown-file>", file=sys.stderr)
         return 2
     try:
