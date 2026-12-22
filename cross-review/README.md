@@ -33,7 +33,7 @@ GitHub の課金は発生しない（gh API は無料）。レビューは各エ
 
 ```
  Open
-  ● CHANGES REQUESTED business-libs  #16  tests設定なし  Harden estate ViewModel …   3m ago  codex → claude ✗ 高1 中1  → codex fixing
+  ● CHANGES REQUESTED business-libs  #16  tests未設定  Harden estate ViewModel …   3m ago  codex → claude ✗ 高1 中1  → codex fixing
   ● APPROVED          jibunsee-react #390 tests✓        Connect editor …            8m ago  claude → codex ✓ 低1  → merge on GitHub
   ● CHANGES REQUESTED jibunsee-react #470 tests✗       docs(mcp): 元データの …     2m ago  claude → codex ✓ tests✗  deepseek ✓ tests✗  → APPROVED  → claude fixing · tests✗: see the reports
  Done (last 24h)
@@ -74,9 +74,9 @@ label同期で削除対象が並行更新により先に消えていた場合、
 残量を調べるには`gh api rate_limit --jq '.resources | {core: .core.remaining, graphql: .graphql.remaining}'`を実行する。
 
 最後に同期した値は`$STATE_DIR/<repo>-<pr>.workflow-review-label`へ`<head> <state>`形式で保存する。cacheを削除すると次回巡回でGitHub labelを再同期できる。
-PR番号の直後に現行HEADのテスト状態を表示する。`tests✓` は実行した全テストが exit=0、`tests✗` は失敗あり、`tests設定なし` は `test_cmds_for` にコマンドが無い、`tests未実行` は `--no-test`、`tests一部省略` は一部だけ実行、`tests対象なし` は対象ファイルが無く全コマンドをスキップ、`tests未確認` は現行HEADの結果がまだ無い場合。狭いmonitorでもテスト状態が見えるよう、タイトルより前に置く。レビュアーごとの `tests✓` / `tests✗` も残す。
-PR作者は本文に `## Author test report` を置き、対象HEADの40桁SHA、実行コマンドと結果、未実行なら理由を記す。既存PRでは `## Author tests` / `## Test report` / `## Test results` / `## Tests` / `## Testing` / `## Verification` / `## Validation` / `## テスト` / `## テスト結果` / `## テスト結果（作者申告）` / `## テスト結果 (作者申告)` / `## 確認結果` / `## 検証` / `## 作者のテスト情報` も取り込む。正規見出しを優先し、コードフェンス内のコメント・小見出しで節を切らない。申告見出しは独立した節として置く（別の見出しの下に入れ子にした場合は認識しない）。monitorにはhead一致時 `作者申告あり`、不一致時 `作者申告head旧`、対象commit SHA未記載時 `作者テスト対象commit未記載`、照合元headが無い場合 `作者申告head照合不可`、解析に失敗した場合 `作者申告解析エラー`、申告レポートが無いと判定された場合 `作者テスト申告なし` と表示する。作者テスト状態の記録が無い旧形式レポートは不明として扱い、申告なしとは表示しない。`tests設定なし` はcross-review側にテストコマンドが設定されていない意味で、テスト不要の判断を示さない。作者申告はcross-review実行結果とは別で、`tests✓` の根拠にはしない。PR本文のコマンドは自動実行せず、テスト実行は設定済みの `test_cmds_for` に従う。
-`config.local.sh` で `test_cmds_for() { :; }` のままなら、レビューはテストを実行せず `tests設定なし` になる。実際のテスト結果を得るには、各リポジトリのテストコマンドを同関数に設定する。
+PR番号の直後に現行HEADのテスト状態を表示する。`tests✓` は実行した全テストが exit=0、`tests✗` は失敗あり、`tests未設定` は `test_cmds_for` にコマンドが無い、`tests未実行` は `--no-test`、`tests一部省略` は一部だけ実行、`tests対象なし` は対象ファイルが無く全コマンドをスキップ、`tests未確認` は現行HEADの結果がまだ無い場合。狭いmonitorでもテスト状態が見えるよう、タイトルより前に置く。レビュアーごとの `tests✓` / `tests✗` も残す。
+PR作者は本文に `## Author test report` を置き、対象HEADの40桁SHA、実行コマンドと結果、未実行なら理由を記す。既存PRでは `## Author tests` / `## Test report` / `## Test results` / `## Tests` / `## Testing` / `## Verification` / `## Validation` / `## テスト` / `## テスト結果` / `## テスト結果（作者申告）` / `## テスト結果 (作者申告)` / `## 確認結果` / `## 検証` / `## 作者のテスト情報` も取り込む。正規見出しを優先し、コードフェンス内のコメント・小見出しで節を切らない。申告見出しは独立した節として置く（別の見出しの下に入れ子にした場合は認識しない）。monitorにはhead一致時 `作者申告あり`、不一致時 `作者申告head旧`、対象commit SHA未記載時 `申告SHAなし`、照合元headが無い場合 `作者申告head照合不可`、解析に失敗した場合 `作者申告解析エラー`、申告レポートが無いと判定された場合 `作者テスト申告なし` と表示する。作者テスト状態の記録が無い旧形式レポートは不明として扱い、申告なしとは表示しない。`tests未設定` はcross-review側にテストコマンドが設定されていない意味で、テスト不要の判断を示さない。作者申告はcross-review実行結果とは別で、`tests✓` の根拠にはしない。PR本文のコマンドは自動実行せず、テスト実行は設定済みの `test_cmds_for` に従う。
+`config.local.sh` で `test_cmds_for() { :; }` のままなら、レビューはテストを実行せず `tests未設定` になる。実際のテスト結果を得るには、各リポジトリのテストコマンドを同関数に設定する。
 legacy workspace では `cross-review/profiles/legacy-workspace.sh` に確認済みのコマンドを置いている。`config.local.sh` の末尾（既存の `test_cmds_for` 定義より後）で `source "$CROSS_REVIEW_HOME/profiles/legacy-workspace.sh"` を指定すると使える。ひな形の `test_cmds_for` は削除してもよい。各マシンの依存関係は別途準備する。
 
 | リポジトリ | 自動テストの範囲 |
@@ -87,7 +87,7 @@ legacy workspace では `cross-review/profiles/legacy-workspace.sh` に確認済
 | `12-family-history-chart` | `yarn test` |
 | `11-agent-workflow` / `13-agent-workflow` | `make check` |
 
-この profile に無いリポジトリは `tests設定なし` のままになる。profile を取り込む前の review 結果も変わらない。
+この profile に無いリポジトリは `tests未設定` のままになる。profile を取り込む前の review 結果も変わらない。
 テストが失敗した PR は CHANGES REQUESTED。そのときでもレビュアー全員が APPROVE なら、行の後ろに `→ APPROVED`（最後の判定）が付く。
 tests✗ が今回の変更のせいか（main で前から落ちているだけか）は、レポートを見て決める。NEEDS YOU の行の `→ APPROVED @<sha> (head … not reviewed)` は、
 その前の head での判定で、いまの head は誰も見ていない。
