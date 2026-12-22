@@ -60,15 +60,30 @@ class CrossReviewPrMetadataTests(unittest.TestCase):
         self.assertTrue(result["isCrossRepository"])
 
     def test_lists_all_rest_pages_and_normalizes_pull_requests(self):
-        pages = [[{"number": 1, "state": "open", "head": {}, "base": {}}],
+        pages = [[{"number": n, "state": "open", "head": {}, "base": {}} for n in range(1, 101)],
                  [{"number": 2, "state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {}, "base": {}}]]
-        with patch("pr_metadata.subprocess.run", return_value=SimpleNamespace(
-                stdout=json.dumps(pages), stderr="", returncode=0)) as run:
+        responses = [SimpleNamespace(stdout=json.dumps(page), stderr="", returncode=0) for page in pages]
+        with patch("pr_metadata.subprocess.run", side_effect=responses) as run:
             prs = list_pull_requests("owner/repo", "all")
-        self.assertEqual([pr["number"] for pr in prs], [1, 2])
-        self.assertEqual(prs[1]["state"], "MERGED")
-        command = run.call_args.args[0]
-        self.assertEqual(command[:4], ["gh", "api", "--paginate", "--slurp"])
+        self.assertEqual([pr["number"] for pr in prs[:2]], [1, 2])
+        self.assertEqual(prs[-1]["state"], "MERGED")
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(commands, [
+            ["gh", "api", "repos/owner/repo/pulls?state=all&per_page=100&page=1"],
+            ["gh", "api", "repos/owner/repo/pulls?state=all&per_page=100&page=2"],
+        ])
+
+    def test_limit_requests_single_bounded_page(self):
+        response = [{"number": n, "state": "open", "head": {}, "base": {}} for n in range(1, 41)]
+        with patch("pr_metadata.subprocess.run", return_value=SimpleNamespace(
+                stdout=json.dumps(response), stderr="", returncode=0)) as run:
+            prs = list_pull_requests("owner/repo", "open", limit=40)
+        self.assertEqual(len(prs), 40)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(
+            run.call_args.args[0],
+            ["gh", "api", "repos/owner/repo/pulls?state=open&per_page=40&page=1"],
+        )
 
     def test_finds_pull_request_by_head_branch_using_rest(self):
         response = [{"number": 9, "state": "open", "head": {"ref": "docs/plan", "repo": {"full_name": "owner/repo"}},

@@ -35,7 +35,7 @@ if [[ "$1" == api && "$*" == *"pulls?state=open&per_page=100"* ]]; then
     echo 'list unavailable' >&2
     exit 7
   fi
-  echo '[[{"number":123,"state":"open","draft":false,"labels":[{"name":"automation:auto-merge"}],"head":{"sha":"aaaaaaaaaaaaaaaa","repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}},"user":{"login":"aidabo"}}]]'
+  echo '[{"number":123,"state":"open","draft":false,"labels":[{"name":"automation:auto-merge"}],"head":{"sha":"aaaaaaaaaaaaaaaa","repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}},"user":{"login":"aidabo"}}]'
   exit 0
 fi
 if [[ "$1" == api && "$*" == *"pulls/123/files"* ]]; then

@@ -68,7 +68,7 @@ monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で�
 
 cooldown状態はローカルmachineのstate directory単位で共有する。複数machineが同じGitHub accountを使う場合、各machineは自身で最初のrate limit応答を受けた後にcooldownへ入る。残り時間の確認は`CR_STATE_DIR="$STATE_DIR" python3 "$CROSS_REVIEW_HOME/pr_metadata.py" --cooldown-remaining`、手動解除はrate limit解消を確認した後に`rm "$STATE_DIR/gh-rate-limit.json"`。
 
-GitHub API要求はstate directory内の`gh-api.lock`で直列化する。lock取得は最大2秒で、それ以上かかる場合monitorはstale cacheへ切り替える。
+GitHub API要求はstate directory内の`gh-api.lock`で直列化する。lock取得待ちは各API要求に渡されたtimeoutと同じ秒数で、通常は`CR_GH_TIMEOUT`の既定12秒、label同期は固定15秒。並行中のAPI要求が終わるまで待ち、待機後のAPI要求にも同じtimeoutが適用されるため、混雑時の1要求は最大でおよそ2倍のtimeoutを使う。それ以上かかる場合monitorはstale cacheへ切り替える。PR一覧は100件ごとに別のAPI要求として取得し、ページ間ではlockを解放して他のGitHub操作を通す。
 
 label同期で削除対象が並行更新により先に消えていた場合、HTTP 404は同期済みとして扱う。
 残量を調べるには`gh api rate_limit --jq '.resources | {core: .core.remaining, graphql: .graphql.remaining}'`を実行する。

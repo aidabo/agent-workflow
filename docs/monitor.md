@@ -34,7 +34,7 @@ local task/heartbeat表示は更新する。screenshot/referenceのdirectory sca
 
 GitHub REST APIがrate limitを返した場合、cross-reviewは`$STATE_DIR/gh-rate-limit.json`へ共有cooldownを記録し、
 monitor・watch・label/comment同期からのGitHub要求を抑止する。monitorの描画周期は維持し、PR一覧は既存cacheから表示して
-stale状態とcooldown残秒数を示す。API要求はstate directory内で直列化し、lock取得は最大2秒で切り上げてstale cacheへ切り替える。
+stale状態とcooldown残秒数を示す。API要求はstate directory内で直列化し、lock取得待ちはそのAPI要求のtimeoutと同じ長さとする（通常は`CR_GH_TIMEOUT`の既定12秒、label同期は固定15秒）。lock待ち後のAPI要求にも同じtimeoutが適用されるため、stale cacheへの切替まで最大でおよそ2倍のtimeoutを使う。
 待機は既定60秒から始まり、再試行後も制限が続く場合は指数的に延長し、最大30分で止める。
 `CR_GH_RATE_LIMIT_BACKOFF_SECONDS`と`CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS`で変更できる。
 
