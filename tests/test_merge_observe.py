@@ -30,20 +30,24 @@ if [[ "$*" == *"pr merge"* ]]; then
   touch "$MERGE_MARK"
   exit 99
 fi
-if [[ "$1" == pr && "$2" == list ]]; then
+if [[ "$1" == api && "$*" == *"pulls?state=open&per_page=100"* ]]; then
   if [[ "${GH_FAIL_LIST:-0}" == 1 ]]; then
     echo 'list unavailable' >&2
     exit 7
   fi
-  echo 123
+  echo '[[{"number":123,"state":"open","draft":false,"labels":[{"name":"automation:auto-merge"}],"head":{"sha":"aaaaaaaaaaaaaaaa","repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}},"user":{"login":"aidabo"}}]]'
   exit 0
 fi
-if [[ "$1" == pr && "$2" == view ]]; then
+if [[ "$1" == api && "$*" == *"pulls/123/files"* ]]; then
+  echo '[]'
+  exit 0
+fi
+if [[ "$1" == api && "$*" == *"pulls/123"* ]]; then
   if [[ "${GH_FAIL_VIEW:-0}" == 1 ]]; then
     echo 'view unavailable' >&2
     exit 8
   fi
-  echo '{"state":"OPEN","isDraft":false,"baseRefName":"main","headRefOid":"aaaaaaaaaaaaaaaa","labels":[{"name":"author:codex"}],"author":{"login":"aidabo"}}'
+  echo '{"state":"open","draft":false,"base":{"ref":"main","repo":{"full_name":"owner/repo"}},"head":{"sha":"aaaaaaaaaaaaaaaa","ref":"branch","repo":{"full_name":"owner/repo"}},"labels":[{"name":"author:codex"}],"user":{"login":"aidabo"}}'
   exit 0
 fi
 if [[ "$1" == api ]]; then
@@ -95,7 +99,9 @@ exit 98
         self.assertEqual(records[0]["pr"], 123)
         self.assertEqual(records[0]["exit_code"], 2)
         self.assertFalse(merge_called)
-        self.assertIn("--label automation:auto-merge", gh_args)
+        self.assertIn("pulls?state=open&per_page=100", gh_args)
+        self.assertNotIn("pr list", gh_args)
+        self.assertNotIn("pr view", gh_args)
         self.assertEqual(log_mode, 0o600)
         self.assertEqual(log_dir_mode, 0o700)
 
@@ -104,7 +110,7 @@ exit 98
         self.assertEqual(result.returncode, 1)
         self.assertEqual(records[0]["kind"], "list_error")
         self.assertEqual(records[0]["pr"], 0)
-        self.assertEqual(records[0]["exit_code"], 7)
+        self.assertEqual(records[0]["exit_code"], 1)
         self.assertIn("list unavailable", records[0]["output"])
         self.assertFalse(merge_called)
 
@@ -112,7 +118,7 @@ exit 98
         result, records, _log_mode, _log_dir_mode, merge_called, _gh_args = self.run_observer(fail_view=True)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(records[0]["kind"], "gate_error")
-        self.assertEqual(records[0]["exit_code"], 8)
+        self.assertEqual(records[0]["exit_code"], 1)
         self.assertIn("view unavailable", records[0]["output"])
         self.assertFalse(merge_called)
 

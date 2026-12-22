@@ -116,10 +116,22 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
             capture_output=True, text=True, timeout=15, check=True,
         )
     for old_label in sorted(labels_to_remove):
-        subprocess.run(
+        result = subprocess.run(
             ["gh", "api", "-X", "DELETE", f"{issue_labels_url}/{quote(old_label, safe='')}"],
-            capture_output=True, text=True, timeout=15, check=True,
+            capture_output=True, text=True, timeout=15, check=False,
         )
+        stderr = getattr(result, "stderr", "") or ""
+        stdout = getattr(result, "stdout", "") or ""
+        error = (stderr or stdout).strip()
+        # A concurrent sync or manual label edit may remove the label after our
+        # PR metadata read. Treat that already-removed state as idempotent.
+        if result.returncode and not ("Label does not exist" in error and "404" in error):
+            raise subprocess.CalledProcessError(
+                result.returncode,
+                getattr(result, "args", ["gh", "api", "-X", "DELETE", f"{issue_labels_url}/{quote(old_label, safe='')}"]),
+                stdout,
+                stderr,
+            )
 
 
 def main() -> int:

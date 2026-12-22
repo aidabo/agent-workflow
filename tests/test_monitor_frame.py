@@ -36,6 +36,17 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_review_poll_intervals_default_to_balanced_values_and_support_environment_overrides(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30), 30)
+            self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL", 10), 10)
+        with patch.dict(os.environ, {
+            "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL": "45",
+            "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL": "15",
+        }, clear=True):
+            self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30), 45)
+            self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL", 10), 15)
+
     def test_pipeline_colors_only_pipeline_rows(self):
         warning = "  ⚠ WARNING Queue review state needs a person"
         self.assertEqual(STATUS.color_pipeline_line(warning), warning)

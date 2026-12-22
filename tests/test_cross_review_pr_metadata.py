@@ -1,6 +1,8 @@
 import json
+import io
 import sys
 import unittest
+from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,57 +12,107 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "cross-review"))
 
 import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
-from pr_metadata import pull_request_metadata
+import pr_metadata
+from pr_metadata import first_commit_oid, list_pull_requests, pull_request_metadata, pull_requests_for_head
 
 
 class CrossReviewPrMetadataTests(unittest.TestCase):
-    def test_reads_rest_pull_and_first_commit_and_normalizes_fields(self):
+    def test_reads_and_normalizes_pull_request_using_one_rest_request(self):
         calls = []
-        responses = [
-            {
+        response = {
                 "number": 199,
                 "title": "Plan",
                 "state": "open",
+                "draft": False,
+                "commits": 3,
                 "head": {"sha": "head-sha", "ref": "docs/plan", "repo": {"full_name": "owner/repo"}},
                 "base": {"ref": "main", "repo": {"full_name": "owner/repo"}},
                 "body": "body",
                 "labels": [{"name": "author:codex"}],
                 "user": {"login": "owner"},
-            },
-            [{"sha": "first-sha"}],
-        ]
+                "html_url": "https://github.com/owner/repo/pull/199",
+            }
 
         def run(command, **kwargs):
             calls.append(command)
-            return SimpleNamespace(stdout=json.dumps(responses[len(calls) - 1]), stderr="", returncode=0)
+            return SimpleNamespace(stdout=json.dumps(response), stderr="", returncode=0)
 
         with patch("pr_metadata.subprocess.run", side_effect=run):
             result = pull_request_metadata("owner/repo", 199)
 
-        self.assertEqual(calls, [
-            ["gh", "api", "repos/owner/repo/pulls/199"],
-            ["gh", "api", "repos/owner/repo/pulls/199/commits?per_page=1"],
-        ])
+        self.assertEqual(calls, [["gh", "api", "repos/owner/repo/pulls/199"]])
         self.assertEqual(result["state"], "OPEN")
         self.assertEqual(result["headRefOid"], "head-sha")
         self.assertEqual(result["baseRefName"], "main")
-        self.assertEqual(result["commits"], [{"oid": "first-sha"}])
+        self.assertEqual(result["commitCount"], 3)
+        self.assertEqual(result["url"], "https://github.com/owner/repo/pull/199")
         self.assertFalse(result["isCrossRepository"])
 
     def test_missing_head_repo_fails_closed_as_cross_repository(self):
-        responses = [
-            {"number": 1, "head": {"repo": None}, "base": {"repo": {"full_name": "owner/repo"}}},
-            [],
-        ]
-
         def run(_command, **_kwargs):
-            return SimpleNamespace(stdout=json.dumps(responses.pop(0)), stderr="", returncode=0)
+            return SimpleNamespace(stdout=json.dumps({
+                "number": 1, "head": {"repo": None}, "base": {"repo": {"full_name": "owner/repo"}},
+            }), stderr="", returncode=0)
 
         with patch("pr_metadata.subprocess.run", side_effect=run):
             result = pull_request_metadata("owner/repo", 1)
 
         self.assertTrue(result["isCrossRepository"])
-        self.assertEqual(result["commits"], [])
+
+    def test_lists_all_rest_pages_and_normalizes_pull_requests(self):
+        pages = [[{"number": 1, "state": "open", "head": {}, "base": {}}],
+                 [{"number": 2, "state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {}, "base": {}}]]
+        with patch("pr_metadata.subprocess.run", return_value=SimpleNamespace(
+                stdout=json.dumps(pages), stderr="", returncode=0)) as run:
+            prs = list_pull_requests("owner/repo", "all")
+        self.assertEqual([pr["number"] for pr in prs], [1, 2])
+        self.assertEqual(prs[1]["state"], "MERGED")
+        command = run.call_args.args[0]
+        self.assertEqual(command[:4], ["gh", "api", "--paginate", "--slurp"])
+
+    def test_finds_pull_request_by_head_branch_using_rest(self):
+        response = [{"number": 9, "state": "open", "head": {"ref": "docs/plan", "repo": {"full_name": "owner/repo"}},
+                     "base": {"ref": "main", "repo": {"full_name": "owner/repo"}}}]
+        with patch("pr_metadata.subprocess.run", return_value=SimpleNamespace(
+                stdout=json.dumps(response), stderr="", returncode=0)) as run:
+            prs = pull_requests_for_head("owner/repo", "docs/plan")
+        self.assertEqual(prs[0]["number"], 9)
+        self.assertEqual(run.call_args.args[0][2], "repos/owner/repo/pulls?state=all&head=owner:docs%2Fplan&per_page=100")
+
+    def test_reads_first_commit_oid_from_rest_for_review_diff_base(self):
+        with patch("pr_metadata.subprocess.run", return_value=SimpleNamespace(
+                stdout=json.dumps([{"sha": "first-commit-sha"}]), stderr="", returncode=0)) as run:
+            oid = first_commit_oid("owner/repo", 201)
+        self.assertEqual(oid, "first-commit-sha")
+        self.assertEqual(run.call_args.args[0], ["gh", "api", "repos/owner/repo/pulls/201/commits?per_page=1"])
+
+    def test_first_commit_cli_prints_plain_sha_without_json_quotes(self):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["pr_metadata.py", "--first-commit", "owner/repo", "201"]), \
+                patch("pr_metadata.first_commit_oid", return_value="first-commit-sha"), redirect_stdout(output):
+            self.assertEqual(pr_metadata.main(), 0)
+        self.assertEqual(output.getvalue(), "first-commit-sha\n")
+
+    def test_metadata_lookup_uses_twelve_second_default_timeout(self):
+        with patch("pr_metadata.subprocess.run", return_value=SimpleNamespace(
+                stdout=json.dumps({"number": 1, "head": {}, "base": {}}), stderr="", returncode=0)) as run:
+            pull_request_metadata("owner/repo", 1)
+        self.assertEqual(run.call_args.kwargs["timeout"], 12)
+
+    def test_find_head_one_emits_nothing_when_no_pr_exists(self):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["pr_metadata.py", "--find-head-one", "owner/repo", "docs/plan"]), \
+                patch("pr_metadata.pull_requests_for_head", return_value=[]), redirect_stdout(output):
+            self.assertEqual(pr_metadata.main(), 0)
+        self.assertEqual(output.getvalue(), "")
+
+    def test_timeout_is_reported_without_traceback(self):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["pr_metadata.py", "--find-head", "owner/repo", "docs/plan"]), \
+                patch("pr_metadata.pull_requests_for_head", side_effect=__import__("subprocess").TimeoutExpired("gh", 12)), \
+                redirect_stderr(output):
+            self.assertEqual(pr_metadata.main(), 1)
+        self.assertIn("timed out", output.getvalue())
 
 
 if __name__ == "__main__":

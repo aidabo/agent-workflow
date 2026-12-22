@@ -3,14 +3,15 @@
 
 Main part: cross-review (../cross-review/status.sh) — a GitHub-like PR list, one line
 per PR with its review state, author → reviewers and verdicts. Refreshed every 20 s
-because it calls the GitHub API.
+because it calls the GitHub API. It refreshes every 30 s normally and every 10 s
+while a review is running; environment variables can override either interval.
 
 Below it, one short line per tmux session with what each AI pane is doing, read from
 the live pane screen: 作業中 (working) / 確認待ち (a dialog or permission prompt is
 waiting for you) / 入力途中 (typed but not sent) / 待機 (idle). Detailed per-turn
 notifications go to Discord (configure-stop-notify.sh), not here.
 
-  status.py [--interval SEC] [--review-interval SEC] [--once]
+  status.py [--interval SEC] [--review-interval SEC] [--busy-review-interval SEC] [--once]
 
 Keys: r = refresh now, q = quit.
 """
@@ -594,8 +595,9 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
 class ReviewStatus:
     """cross-review/status.sh, run in the background so gh never blocks the board."""
 
-    def __init__(self, interval: float):
+    def __init__(self, interval: float, busy_interval: float):
         self.interval = interval
+        self.busy_interval = busy_interval
         self.lines: list[str] = [f"{DIM}cross-review: 読み込み中…{RESET}"]
         self.updated = 0.0
         self.lock = threading.Lock()
@@ -621,7 +623,7 @@ class ReviewStatus:
                 self.lines, self.updated = lines, time.time()
             # while a review runs, refresh fast so its progress (current step, active/quiet) moves
             busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
-            self.wake.wait(min(5.0, self.interval) if busy else self.interval)
+            self.wake.wait(min(self.busy_interval, self.interval) if busy else self.interval)
             self.wake.clear()
 
     def render(self) -> list[str]:
@@ -647,6 +649,15 @@ MIN_REVIEW_ROWS = 3
 MAX_REVIEW_ROWS = 10
 MEDIUM_PANE_ROWS = 40
 LAST_TASK_OFFSET = 0
+
+
+def positive_interval(value: float | None, env_name: str, default: float) -> float:
+    candidate = value if value is not None else os.environ.get(env_name, default)
+    try:
+        interval = float(candidate)
+    except (TypeError, ValueError):
+        return default
+    return interval if math.isfinite(interval) and interval > 0 else default
 PLAN_WORK_NOTICE = ""
 WORKFLOW_PIPELINE_NOTICE = ""
 
@@ -940,7 +951,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--interval", type=float, default=3.0, help="agent refresh seconds (default 3)")
-    ap.add_argument("--review-interval", type=float, default=20.0, help="cross-review refresh seconds (default 20)")
+    ap.add_argument("--review-interval", type=float, default=None, help="cross-review refresh seconds (default: AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL or 30)")
+    ap.add_argument("--busy-review-interval", type=float, default=None, help="cross-review refresh seconds while a review is running (default: AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL or 10)")
     ap.add_argument("--once", action="store_true", help="print once and exit")
     args = ap.parse_args()
 
@@ -1027,14 +1039,16 @@ def main() -> int:
 
     if args.once:
         advance_merged_tasks(wait=True)
-        reviews = ReviewStatus(interval=1e9)
+        reviews = ReviewStatus(interval=1e9, busy_interval=1e9)
         deadline = time.time() + 30
         while not reviews.updated and reviews.lines and time.time() < deadline:
             time.sleep(0.1)
         print(frame(reviews))
         return 0
 
-    reviews = ReviewStatus(args.review_interval)
+    review_interval = positive_interval(args.review_interval, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30.0)
+    busy_review_interval = positive_interval(args.busy_review_interval, "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL", 10.0)
+    reviews = ReviewStatus(review_interval, busy_review_interval)
     task_view_all = False
     task_offset = 0
     key_buffer = ""
@@ -1047,7 +1061,7 @@ def main() -> int:
         sys.stdout.write("\033[?1049h\033[?25l")
         last_advance = 0.0
         while True:
-            if time.time() - last_advance >= args.review_interval:
+            if time.time() - last_advance >= review_interval:
                 advance_merged_tasks()
                 last_advance = time.time()
             body = "\n".join(line + "\033[K" for line in frame(reviews, task_view_all, task_offset).split("\n"))

@@ -319,8 +319,7 @@ class StatusCacheTests(unittest.TestCase):
                 "labels": [{"name": "author:codex"}], "url": "https://github.com/owner/repo/pull/17",
             }
             output = io.StringIO()
-            with patch.object(S.subprocess, "run", return_value=SimpleNamespace(
-                    returncode=0, stdout=json.dumps(pr), stderr="")), contextlib.redirect_stdout(output):
+            with patch.object(S, "pull_request_metadata", return_value=pr), contextlib.redirect_stdout(output):
                 self.assertEqual(S.workflow_review_json("repo", 17, "owner/repo", cfg), 0)
             result = json.loads(output.getvalue())
             self.assertEqual(result["status"], "needs_human")
@@ -349,8 +348,7 @@ class StatusCacheTests(unittest.TestCase):
                 )
             (state / "repo-17.limit").touch()
             output = io.StringIO()
-            with patch.object(S.subprocess, "run", return_value=SimpleNamespace(
-                    returncode=0, stdout=json.dumps(pr), stderr="")), contextlib.redirect_stdout(output):
+            with patch.object(S, "pull_request_metadata", return_value=pr), contextlib.redirect_stdout(output):
                 self.assertEqual(S.workflow_review_json("repo", 17, "owner/repo", cfg), 0)
             result = json.loads(output.getvalue())
             self.assertEqual(result["status"], "needs_human")
@@ -376,8 +374,7 @@ class StatusCacheTests(unittest.TestCase):
                     encoding="utf-8",
                 )
             output = io.StringIO()
-            with patch.object(S.subprocess, "run", return_value=SimpleNamespace(
-                    returncode=0, stdout=json.dumps(pr), stderr="")), contextlib.redirect_stdout(output):
+            with patch.object(S, "pull_request_metadata", return_value=pr), contextlib.redirect_stdout(output):
                 self.assertEqual(S.workflow_review_json("repo", 17, "owner/repo", cfg), 0)
             result = json.loads(output.getvalue())
             self.assertEqual(result["status"], "approved")
@@ -404,8 +401,7 @@ class StatusCacheTests(unittest.TestCase):
                     encoding="utf-8",
                 )
             output = io.StringIO()
-            with patch.object(S.subprocess, "run", return_value=SimpleNamespace(
-                    returncode=0, stdout=json.dumps(pr), stderr="")), contextlib.redirect_stdout(output):
+            with patch.object(S, "pull_request_metadata", return_value=pr), contextlib.redirect_stdout(output):
                 self.assertEqual(S.workflow_review_json("repo", 18, "owner/repo", cfg), 0)
             self.assertEqual(json.loads(output.getvalue())["status"], "reviewed")
 
@@ -435,8 +431,7 @@ class StatusCacheTests(unittest.TestCase):
                         encoding="utf-8",
                     )
                 output = io.StringIO()
-                with patch.object(S.subprocess, "run", return_value=SimpleNamespace(
-                        returncode=0, stdout=json.dumps(pr), stderr="")), contextlib.redirect_stdout(output):
+                with patch.object(S, "pull_request_metadata", return_value=pr), contextlib.redirect_stdout(output):
                     self.assertEqual(S.workflow_review_json("repo", 19, "owner/repo", cfg), 0)
                 self.assertEqual(json.loads(output.getvalue())["status"], expected)
 

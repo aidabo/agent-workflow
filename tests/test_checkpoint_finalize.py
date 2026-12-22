@@ -32,8 +32,8 @@ class CheckpointFinalizeTests(unittest.TestCase):
             self.assertEqual(before["state"], "waiting_user")
 
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-30T05:16:41Z",
-                "mergeCommit": {"oid": "abc123"},
+                "state": "closed", "merged_at": "2026-11-30T05:16:41Z",
+                "merge_commit_sha": "abc123",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), \
@@ -58,8 +58,8 @@ class CheckpointFinalizeTests(unittest.TestCase):
                     "--state", "waiting_user", "--task-status", "ready_for_review",
                 ]), 0)
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-30T05:16:41Z",
-                "mergeCommit": {"oid": "abc123"},
+                "state": "closed", "merged_at": "2026-11-30T05:16:41Z",
+                "merge_commit_sha": "abc123",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), \
@@ -84,8 +84,8 @@ class CheckpointFinalizeTests(unittest.TestCase):
             task["agent"] = None
             task_path.write_text(json.dumps(task))
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-30T05:16:41Z",
-                "mergeCommit": {"oid": "abc123"},
+                "state": "closed", "merged_at": "2026-11-30T05:16:41Z",
+                "merge_commit_sha": "abc123",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), \

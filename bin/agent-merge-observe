@@ -52,8 +52,7 @@ for entry in "${REPOS[@]}"; do
   IFS='|' read -r repo_name gh_repo _src _worktree <<<"$entry"
   list_error_file="$(mktemp)"
   set +e
-  pr_numbers="$(gh pr list -R "$gh_repo" --state open --label automation:auto-merge --limit 1000 \
-    --json number --jq '.[].number' 2>"$list_error_file")"
+  pr_numbers="$(python3 "$here/cross-review/pr_list.py" "$gh_repo" open --label automation:auto-merge 2>"$list_error_file")"
   list_exit=$?
   set -e
   list_error="$(<"$list_error_file")"

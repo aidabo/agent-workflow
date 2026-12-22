@@ -101,13 +101,22 @@ git -C "$worktree" push -u origin "$docs_branch" >/dev/null
 
 title="${title:-Workflow plan artifacts: $plan_id}"
 body="${body:-Generated workflow artifacts for human and cross-review before plan approval.}"
-pr_json="$(cd "$worktree" && gh pr view "$docs_branch" --json number,url,state 2>/dev/null || true)"
+remote_origin="$(git -C "$target_repo" remote get-url origin)"
+gh_repo="$(python3 - "$remote_origin" <<'PY'
+import re, sys
+match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", sys.argv[1])
+if not match:
+    raise SystemExit("target origin must be a GitHub owner/repo URL")
+print(match.group(1))
+PY
+)"
+pr_json="$(python3 "$here/cross-review/pr_metadata.py" --find-head-one "$gh_repo" "$docs_branch")"
 if [[ -n "$pr_json" ]]; then
   pr_state="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("state", ""))' <<< "$pr_json")"
   [[ "$pr_state" == "OPEN" ]] || { echo "an existing non-open PR already uses this docs branch" >&2; exit 65; }
 else
   (cd "$worktree" && CROSS_REVIEW_AGENT="$provider" AGENT_WORKFLOW_BASE_BRANCH="$base_branch" "$here/bin/agent-pr-create" --title "$title" --body "$body")
-  pr_json="$(cd "$worktree" && gh pr view "$docs_branch" --json number,url,state 2>/dev/null || true)"
+  pr_json="$(python3 "$here/cross-review/pr_metadata.py" --find-head-one "$gh_repo" "$docs_branch")"
   [[ -n "$pr_json" ]] || { echo "PR was created or may exist, but gh could not read its metadata" >&2; exit 65; }
 fi
 python3 - "$worktree/docs/workflows/$plan_id/workflow.json" "$pr_json" <<'PY'
