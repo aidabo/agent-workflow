@@ -697,6 +697,14 @@ def main() -> int:
                 continue
             items.append(classify(pr, cfg, running))
 
+    if not cooldown:
+        cooldown = cooldown_remaining()
+        if cooldown:
+            cooldown_kind = cooldown_reason()
+            deferred = [(name, reason) for name, reason in failed_repos if "cooldown active" in reason]
+            uncached_repos.extend(name for name, _reason in deferred)
+            failed_repos = [(name, reason) for name, reason in failed_repos if "cooldown active" not in reason]
+
     if cooldown:
         minutes, seconds = divmod(cooldown, 60)
         reason = {"rate_limit": "rate limit", "request_timeout": "request timeout"}.get(

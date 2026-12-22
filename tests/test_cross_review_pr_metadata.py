@@ -17,6 +17,14 @@ from pr_metadata import first_commit_oid, list_pull_requests, pull_request_metad
 
 
 class CrossReviewPrMetadataTests(unittest.TestCase):
+    def test_cooldown_reason_cli_prints_current_reason(self):
+        output = io.StringIO()
+        with patch.object(pr_metadata.sys, "argv", ["pr_metadata.py", "--cooldown-reason"]), \
+                patch("pr_metadata.cooldown_reason", return_value="request_timeout"), \
+                redirect_stdout(output):
+            self.assertEqual(pr_metadata.main(), 0)
+        self.assertEqual(output.getvalue().strip(), "request_timeout")
+
     def test_reads_and_normalizes_pull_request_using_one_rest_request(self):
         calls = []
         response = {

@@ -743,7 +743,7 @@ def link_pr_by_branch(task: dict[str, Any]) -> tuple[int | None, str | None]:
             return None, "GitHub PR lookup failed"
         raw_response = json.loads(result.stdout)
     except RateLimitCooldown:
-        return None, "GitHub PR lookup suppressed during rate-limit cooldown"
+        return None, "GitHub PR lookup suppressed during API cooldown"
     except (OSError, RuntimeError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
         return None, "invalid GitHub PR lookup response"
     if not isinstance(raw_response, list):

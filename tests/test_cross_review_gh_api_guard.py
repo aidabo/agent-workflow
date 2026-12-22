@@ -84,6 +84,58 @@ class GitHubApiGuardTests(unittest.TestCase):
                 self.assertEqual(run_gh(["gh", "api"], timeout=12).returncode, 0)
             self.assertFalse(state.exists())
 
+    def test_rate_limit_failure_count_survives_an_intervening_timeout(self):
+        rate_limit = subprocess.CompletedProcess(["gh", "api"], 1, "", "API rate limit exceeded")
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "gh-rate-limit.json"
+            with patch("gh_api_guard.state_dir", return_value=Path(tmp)), \
+                    patch.dict("os.environ", {
+                        "CR_GH_RATE_LIMIT_BACKOFF_SECONDS": "60",
+                        "CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS": "1800",
+                        "CR_GH_TIMEOUT_BACKOFF_SECONDS": "30",
+                        "CR_GH_TIMEOUT_BACKOFF_MAX_SECONDS": "300",
+                    }), \
+                    patch("gh_api_guard.subprocess.run", side_effect=[
+                        rate_limit,
+                        subprocess.TimeoutExpired(["gh", "api"], 12),
+                        rate_limit,
+                    ]):
+                with patch("gh_api_guard.time.time", return_value=100.0):
+                    run_gh(["gh", "api"], timeout=12)
+                with patch("gh_api_guard.time.time", return_value=200.0):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        run_gh(["gh", "api"], timeout=12)
+                timeout_state = json.loads(state.read_text(encoding="utf-8"))
+                self.assertEqual(timeout_state["failures"], 1)
+                self.assertEqual(timeout_state["timeout_failures"], 1)
+                with patch("gh_api_guard.time.time", return_value=300.0):
+                    run_gh(["gh", "api"], timeout=12)
+
+            saved = json.loads(state.read_text(encoding="utf-8"))
+        self.assertEqual(saved["reason"], "rate_limit")
+        self.assertEqual(saved["failures"], 2)
+        self.assertEqual(saved["cooldown_seconds"], 120)
+
+    def test_timeout_backoff_doubles_and_obeys_its_cap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "gh-rate-limit.json"
+            with patch("gh_api_guard.state_dir", return_value=Path(tmp)), \
+                    patch.dict("os.environ", {
+                        "CR_GH_TIMEOUT_BACKOFF_SECONDS": "30",
+                        "CR_GH_TIMEOUT_BACKOFF_MAX_SECONDS": "45",
+                    }), \
+                    patch("gh_api_guard.subprocess.run", side_effect=[
+                        subprocess.TimeoutExpired(["gh", "api"], 12),
+                        subprocess.TimeoutExpired(["gh", "api"], 12),
+                    ]):
+                for now in (100.0, 200.0):
+                    with patch("gh_api_guard.time.time", return_value=now):
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            run_gh(["gh", "api"], timeout=12)
+            saved = json.loads(state.read_text(encoding="utf-8"))
+        self.assertEqual(saved["timeout_failures"], 2)
+        self.assertEqual(saved["cooldown_seconds"], 45)
+
 
 if __name__ == "__main__":
     unittest.main()

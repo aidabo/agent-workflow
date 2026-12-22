@@ -1,5 +1,6 @@
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -67,6 +68,31 @@ class CrossReviewCooldownStatusTests(unittest.TestCase):
 
         list_prs.assert_not_called()
         self.assertIn("No cached PR data: demo", output.getvalue())
+
+    def test_cooldown_started_during_poll_is_shown_for_following_repositories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "CR_REPOS": f"one|aidabo/one|{tmp}|{tmp}/reports|\ntwo|aidabo/two|{tmp}|{tmp}/reports|",
+                "CR_STATE_DIR": str(Path(tmp) / "state"),
+                "CR_INBOX_DIR": str(Path(tmp) / "inbox"),
+                "CR_TRUSTED": "aidabo",
+                "NO_COLOR": "1",
+            }
+            output = io.StringIO()
+            with patch.dict(os.environ, env, clear=False), \
+                    patch.object(status, "cooldown_remaining", side_effect=[0, 50]), \
+                    patch.object(status, "cooldown_reason", return_value="request_timeout"), \
+                    patch.object(status, "list_pull_requests", side_effect=[
+                        subprocess.TimeoutExpired(["gh", "api"], 12),
+                        RuntimeError("GitHub API cooldown active (request_timeout; 50s remaining); request suppressed"),
+                    ]), \
+                    redirect_stdout(output):
+                self.assertEqual(status.main(), 0)
+
+        rendered = output.getvalue()
+        self.assertIn("GitHub cooldown (request timeout)", rendered)
+        self.assertIn("No cached PR data: two", rendered)
+        self.assertNotIn("GitHub PR取得失敗: two", rendered)
 
 
 if __name__ == "__main__":

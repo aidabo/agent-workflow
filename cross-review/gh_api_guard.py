@@ -72,25 +72,32 @@ def cooldown_reason() -> str:
 
 
 def _record_cooldown(directory: Path, previous: dict[str, Any], reason: str) -> None:
+    try:
+        rate_failures = max(0, int(previous.get("failures", 0)))
+        timeout_failures = max(0, int(previous.get("timeout_failures", 0)))
+    except (TypeError, ValueError):
+        rate_failures, timeout_failures = 0, 0
     if reason == "rate_limit":
+        rate_failures += 1
+        failures = rate_failures
         try:
-            failures = max(0, int(previous.get("failures", 0))) + 1 \
-                if previous.get("reason") in (None, "rate_limit") else 1
             base = max(1, int(os.environ.get("CR_GH_RATE_LIMIT_BACKOFF_SECONDS", "60")))
             maximum = max(base, int(os.environ.get("CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS", "1800")))
-        except (TypeError, ValueError):
-            failures, base, maximum = 1, 60, 1800
+        except ValueError:
+            base, maximum = 60, 1800
     else:
+        timeout_failures += 1
+        failures = timeout_failures
         try:
-            failures = max(0, int(previous.get("timeout_failures", 0))) + 1 \
-                if previous.get("reason") == "request_timeout" else 1
             base = max(1, int(os.environ.get("CR_GH_TIMEOUT_BACKOFF_SECONDS", "30")))
             maximum = max(base, int(os.environ.get("CR_GH_TIMEOUT_BACKOFF_MAX_SECONDS", "300")))
-        except (TypeError, ValueError):
-            failures, base, maximum = 1, 30, 300
+        except ValueError:
+            base, maximum = 30, 300
     delay = min(maximum, base * (2 ** min(failures - 1, 20)))
     value: dict[str, Any] = {
         "reason": reason,
+        "failures": rate_failures,
+        "timeout_failures": timeout_failures,
         "last_failure": time.time(),
         "retry_after": time.time() + delay,
         "cooldown_seconds": delay,
@@ -137,7 +144,7 @@ def run_gh(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
         except (TypeError, ValueError):
             remaining = 0
         if remaining:
-            reason = cooldown_reason()
+            reason = previous.get("reason", "github_api")
             raise GitHubApiCooldown(
                 f"GitHub API cooldown active ({reason}; {remaining}s remaining); request suppressed"
             )
