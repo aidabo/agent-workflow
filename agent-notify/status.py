@@ -170,8 +170,35 @@ def _is_codex(args: str) -> bool:
     return os.path.basename(toks[0]) in {"codex", "codex.js"}
 
 
+def _provider_from_pid(pid: int) -> str:
+    """Read the canonical provider identity inherited by a pane process.
+
+    DeepSeek intentionally execs Claude Code, so the executable name is not a
+    reliable provider signal. Only the two identity variables are inspected;
+    their values are never rendered or logged.
+    """
+    proc_root = os.environ.get("AGENT_NOTIFY_PROC_ROOT", "/proc")
+    try:
+        data = (Path(proc_root) / str(pid) / "environ").read_bytes().split(b"\0")
+    except (OSError, ValueError):
+        return ""
+    for item in data:
+        if item.startswith(b"CROSS_REVIEW_AGENT="):
+            value = item.split(b"=", 1)[1].decode("utf-8", "ignore")
+        elif item.startswith(b"AGENT_WORKFLOW_PROVIDER="):
+            value = item.split(b"=", 1)[1].decode("utf-8", "ignore")
+        else:
+            continue
+        if value in {"claude", "codex", "deepseek"}:
+            return value
+    return ""
+
+
 def agent_of(shell_pid: int, children: dict[int, list[str]], title: str = "") -> str:
     """Which AI CLI runs in the pane (same rules as cross-review/notify.sh)."""
+    provider = _provider_from_pid(shell_pid)
+    if provider:
+        return provider
     # DeepSeek's launcher intentionally execs Claude Code against the DeepSeek
     # endpoint, so the direct child is named ``claude``. The pane title is set
     # from agents.yaml and preserves the configured provider identity.

@@ -574,6 +574,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.agent_of(10, {10: ["/usr/local/bin/codex"]}, "pane1 — deepseek-output-check [provider=codex]"), "codex")
         self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane4 — claude [provider=claude]"), "claude")
 
+    def test_deepseek_process_environment_wins_over_claude_executable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            environ = Path(tmp) / "10" / "environ"
+            environ.parent.mkdir()
+            environ.write_bytes(b"CROSS_REVIEW_AGENT=deepseek\0ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic\0")
+            with patch.dict(os.environ, {"AGENT_NOTIFY_PROC_ROOT": tmp}, clear=False):
+                self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "cross-review 受信レビュー"), "deepseek")
+
     def test_agent_lines_preserves_deepseek_pane_identity_with_claude_child(self):
         panes = "ThinkAI-Agents\t1.1\t%1\t123\tpane1 [provider=deepseek]"
         with patch.object(STATUS, "current_session", return_value="monitor"), \

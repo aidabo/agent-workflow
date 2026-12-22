@@ -31,6 +31,8 @@ class NotifyTests(unittest.TestCase):
         fake_bin = root / "bin"
         fake_bin.mkdir()
         self.tmux_log = root / "tmux.log"
+        self.proc_root = root / "proc"
+        self.proc_root.mkdir()
         (fake_bin / "tmux").write_text(
             "#!/bin/sh\n"
             "case \"$1\" in\n"
@@ -57,7 +59,8 @@ class NotifyTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}",
-                        CROSS_REVIEW_CONFIG=str(config), TMUX_LOG=str(self.tmux_log))
+                        CROSS_REVIEW_CONFIG=str(config), TMUX_LOG=str(self.tmux_log),
+                        NOTIFY_PROC_ROOT=str(self.proc_root))
 
     def run_notify(self):
         return subprocess.run(["bash", str(ROOT / "cross-review/notify.sh")], env=self.env,
@@ -101,6 +104,24 @@ class NotifyTests(unittest.TestCase):
                 self.add_pointer("codex", f"repo-pr{len(command)}-aaaaaaaa-claude.txt")
                 result = self.run_notify_with_codex_args(command)
                 self.assertIn("codex (%2): 通知しました", result.stderr)
+
+    def test_deepseek_wrapper_is_found_from_provider_environment(self):
+        fake_ps = Path(self.env["PATH"].split(":", 1)[0]) / "ps"
+        fake_ps.write_text(
+            "#!/bin/sh\ncase \"$4\" in\n"
+            "  111) printf '%s\\n' '411 codex orchestrator';;\n"
+            "  222) printf '%s\\n' '422 claude';;\n"
+            "esac\n", encoding="utf-8",
+        )
+        fake_ps.chmod(0o755)
+        proc = self.proc_root / "422"
+        proc.mkdir()
+        (proc / "environ").write_bytes(b"CROSS_REVIEW_AGENT=deepseek\0AGENT_WORKFLOW_PROVIDER=deepseek\0")
+        pointer = self.add_pointer("deepseek")
+        result = self.run_notify()
+        self.assertIn("deepseek (%2): 通知しました（1 件）", result.stderr)
+        self.assertNotIn("pane が見つからない", result.stderr)
+        self.assertTrue(Path(str(pointer) + ".notified").exists())
 
     def run_notify_with_codex_args(self, command):
         env = dict(self.env, CODEX_ARGS=command)

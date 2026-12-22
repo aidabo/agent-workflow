@@ -35,6 +35,22 @@ is_codex_cmd() {
   [[ "${first##*/}" == codex || "${first##*/}" == codex.js ]]
 }
 
+# DeepSeek's launcher intentionally replaces itself with Claude Code, so the
+# executable name alone is not enough to identify the provider. Read only the
+# provider identity variables from the child environment; never log the values.
+process_provider() {
+  local pid="$1" entry env_root="${NOTIFY_PROC_ROOT:-/proc}"
+  [[ -r "$env_root/$pid/environ" ]] || return 1
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+      CROSS_REVIEW_AGENT=claude|AGENT_WORKFLOW_PROVIDER=claude) echo claude; return 0 ;;
+      CROSS_REVIEW_AGENT=codex|AGENT_WORKFLOW_PROVIDER=codex) echo codex; return 0 ;;
+      CROSS_REVIEW_AGENT=deepseek|AGENT_WORKFLOW_PROVIDER=deepseek) echo deepseek; return 0 ;;
+    esac
+  done < "$env_root/$pid/environ"
+  return 1
+}
+
 # エージェントのプロセス（pane のシェルの子）を探し、"pane_id agent_pid" を出す
 panes_of() {
   local want="$1"
@@ -43,9 +59,9 @@ panes_of() {
     [[ "$role" == provider || "$role" == orchestrator || "$role" == monitor ]] && continue
     ps -o pid=,args= --ppid "$spid" 2>/dev/null | while read -r cpid args; do
       case "$want" in
-        codex)    is_codex_cmd "$args" && echo "$id $cpid" ;;
-        deepseek) is_deepseek_cmd "$args" && echo "$id $(ps -o pid= --ppid "$cpid" | head -1 | tr -d ' ')" ;;
-        claude)   [[ "$args" == claude* ]] && echo "$id $cpid" ;;
+        codex)    { is_codex_cmd "$args" || [[ "$(process_provider "$cpid")" == codex ]]; } && echo "$id $cpid" ;;
+        deepseek) if is_deepseek_cmd "$args"; then echo "$id $(ps -o pid= --ppid "$cpid" | head -1 | tr -d ' ')"; elif [[ "$(process_provider "$cpid")" == deepseek ]]; then echo "$id $cpid"; fi ;;
+        claude)   { [[ "$args" == claude* ]] || [[ "$(process_provider "$cpid")" == claude ]]; } && echo "$id $cpid" ;;
       esac
     done
   done
