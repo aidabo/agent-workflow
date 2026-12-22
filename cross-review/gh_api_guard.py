@@ -14,8 +14,19 @@ from pathlib import Path
 from typing import Any
 
 
-class RateLimitCooldown(RuntimeError):
+class GitHubApiCooldown(RuntimeError):
     """Raised when a GitHub request is suppressed during a shared cooldown."""
+
+
+# Keep the legacy import used by agent-workflow's status commands.
+RateLimitCooldown = GitHubApiCooldown
+
+
+class ApiLockTimeout(subprocess.TimeoutExpired):
+    """Raised when an API request cannot acquire the local serialization lock."""
+
+    def __str__(self) -> str:
+        return f"GitHub API lock wait expired: {super().__str__()}"
 
 
 def state_dir() -> Path:
@@ -55,6 +66,39 @@ def cooldown_remaining() -> int:
         return 0
 
 
+def cooldown_reason() -> str:
+    reason = _read_state(state_dir() / "gh-rate-limit.json").get("reason")
+    return reason if reason in {"rate_limit", "request_timeout"} else "github_api"
+
+
+def _record_cooldown(directory: Path, previous: dict[str, Any], reason: str) -> None:
+    if reason == "rate_limit":
+        try:
+            failures = max(0, int(previous.get("failures", 0))) + 1 \
+                if previous.get("reason") in (None, "rate_limit") else 1
+            base = max(1, int(os.environ.get("CR_GH_RATE_LIMIT_BACKOFF_SECONDS", "60")))
+            maximum = max(base, int(os.environ.get("CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS", "1800")))
+        except (TypeError, ValueError):
+            failures, base, maximum = 1, 60, 1800
+    else:
+        try:
+            failures = max(0, int(previous.get("timeout_failures", 0))) + 1 \
+                if previous.get("reason") == "request_timeout" else 1
+            base = max(1, int(os.environ.get("CR_GH_TIMEOUT_BACKOFF_SECONDS", "30")))
+            maximum = max(base, int(os.environ.get("CR_GH_TIMEOUT_BACKOFF_MAX_SECONDS", "300")))
+        except (TypeError, ValueError):
+            failures, base, maximum = 1, 30, 300
+    delay = min(maximum, base * (2 ** min(failures - 1, 20)))
+    value: dict[str, Any] = {
+        "reason": reason,
+        "last_failure": time.time(),
+        "retry_after": time.time() + delay,
+        "cooldown_seconds": delay,
+    }
+    value["failures" if reason == "rate_limit" else "timeout_failures"] = failures
+    _write_state(directory / "gh-rate-limit.json", value)
+
+
 def _rate_limited(result: subprocess.CompletedProcess) -> bool:
     message = f"{result.stderr or ''}\n{result.stdout or ''}".lower()
     return (
@@ -85,7 +129,7 @@ def run_gh(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    raise subprocess.TimeoutExpired(command, lock_wait)
+                    raise ApiLockTimeout(command, lock_wait)
                 time.sleep(0.05)
         previous = _read_state(state_path)
         try:
@@ -93,29 +137,19 @@ def run_gh(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
         except (TypeError, ValueError):
             remaining = 0
         if remaining:
-            raise RateLimitCooldown(
-                f"GitHub API cooldown active ({remaining}s remaining); request suppressed"
+            reason = cooldown_reason()
+            raise GitHubApiCooldown(
+                f"GitHub API cooldown active ({reason}; {remaining}s remaining); request suppressed"
             )
 
         check = bool(kwargs.pop("check", False))
-        result = subprocess.run(command, check=False, **kwargs)
+        try:
+            result = subprocess.run(command, check=False, **kwargs)
+        except subprocess.TimeoutExpired:
+            _record_cooldown(directory, previous, "request_timeout")
+            raise
         if result.returncode and _rate_limited(result):
-            try:
-                failures = max(0, int(previous.get("failures", 0))) + 1
-            except (TypeError, ValueError):
-                failures = 1
-            try:
-                base = max(1, int(os.environ.get("CR_GH_RATE_LIMIT_BACKOFF_SECONDS", "60")))
-                maximum = max(base, int(os.environ.get("CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS", "1800")))
-            except ValueError:
-                base, maximum = 60, 1800
-            delay = min(maximum, base * (2 ** min(failures - 1, 20)))
-            _write_state(state_path, {
-                "failures": failures,
-                "last_failure": time.time(),
-                "retry_after": time.time() + delay,
-                "cooldown_seconds": delay,
-            })
+            _record_cooldown(directory, previous, "rate_limit")
         elif result.returncode == 0 and previous:
             state_path.unlink(missing_ok=True)
 
@@ -133,7 +167,7 @@ def main(argv: list[str]) -> int:
     try:
         result = run_gh(argv[1:], capture_output=True, text=True,
                         timeout=float(os.environ.get("CR_GH_TIMEOUT", "12")))
-    except RateLimitCooldown as exc:
+    except GitHubApiCooldown as exc:
         print(str(exc), file=sys.stderr)
         return 75
     except subprocess.TimeoutExpired as exc:

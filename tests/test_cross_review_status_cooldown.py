@@ -39,12 +39,13 @@ class CrossReviewCooldownStatusTests(unittest.TestCase):
             output = io.StringIO()
             with patch.dict(os.environ, env, clear=False), \
                     patch.object(status, "cooldown_remaining", return_value=125), \
+                    patch.object(status, "cooldown_reason", return_value="request_timeout"), \
                     patch.object(status, "list_pull_requests") as list_prs, \
                     redirect_stdout(output):
                 self.assertEqual(status.main(), 0)
 
         list_prs.assert_not_called()
-        self.assertIn("GitHub cooldown: polling paused · auto retry in 2:05 · cache oldest 0分前", output.getvalue())
+        self.assertIn("GitHub cooldown (request timeout): polling paused · auto retry in 2:05 · cache oldest 0分前", output.getvalue())
         self.assertIn("#1420", output.getvalue())
 
     def test_active_cooldown_without_cache_is_reported_without_api_calls(self):
@@ -59,6 +60,7 @@ class CrossReviewCooldownStatusTests(unittest.TestCase):
             output = io.StringIO()
             with patch.dict(os.environ, env, clear=False), \
                     patch.object(status, "cooldown_remaining", return_value=75), \
+                    patch.object(status, "cooldown_reason", return_value="request_timeout"), \
                     patch.object(status, "list_pull_requests") as list_prs, \
                     redirect_stdout(output):
                 self.assertEqual(status.main(), 0)
