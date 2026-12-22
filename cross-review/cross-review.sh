@@ -129,6 +129,23 @@ for r in "${reviewers[@]}"; do
   pending+=("$r")
 done
 
+# A completed review and its GitHub comment have separate lifecycles. Keep a
+# local marker when posting is blocked (for example by the API cooldown), then
+# retry the saved report on a later watch pass without rerunning the reviewer.
+if [[ "$post" == 1 ]]; then
+  for r in "${reviewers[@]}"; do
+    comment_pending="$STATE_DIR/$repo_name-$pr-$short-$r.comment-pending"
+    report="$REPORT_DIR/$repo_name-pr$pr-$short-$r.md"
+    [[ -f "$comment_pending" && -s "$report" ]] || continue
+    if python3 "$here/post_comment.py" "$gh_repo" "$pr" "$report" >/dev/null; then
+      rm -f "$comment_pending"
+      log "posted saved comment ($r)"
+    else
+      log "warning: failed to retry comment post ($r)"
+    fi
+  done
+fi
+
 sync_review_label() {
   [[ "${SYNC_GITHUB_LABELS:-1}" == 1 ]] || return 0
   local state="${1:-}"
@@ -533,10 +550,13 @@ for i in "${!pids[@]}"; do
     touch "$STATE_DIR/$repo_name-$pr-$short-$r.done"
     log "done: $r"
     if [[ "$post" == 1 ]]; then
+      comment_pending="$STATE_DIR/$repo_name-$pr-$short-$r.comment-pending"
+      touch "$comment_pending"
       if python3 "$here/post_comment.py" "$gh_repo" "$pr" "$out" >/dev/null; then
+        rm -f "$comment_pending"
         log "posted comment ($r)"
       else
-        log "warning: failed to post comment ($r)"
+        log "warning: failed to post comment ($r); saved report will retry on a later pass"
       fi
     fi
     if [[ "$author" != unknown ]]; then

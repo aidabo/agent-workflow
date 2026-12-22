@@ -32,6 +32,7 @@ import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+from gh_api_guard import cooldown_remaining
 from pr_metadata import list_pull_requests, pull_request_metadata
 
 COLOR = not (os.environ.get("NO_COLOR") or os.environ.get("CR_NO_COLOR")) and (
@@ -645,6 +646,8 @@ def main() -> int:
     items, errors = [], []
     stale_repos: list[tuple[str, float]] = []
     failed_repos: list[tuple[str, str]] = []
+    uncached_repos: list[str] = []
+    cooldown = cooldown_remaining()
     for name, gh_repo, wt, report_dir, legacy_report_dir in repos:
         cfg = dict(base, name=name, wt=wt, report_dir=report_dir,
                    legacy_report_dir=legacy_report_dir or base["legacy_report_dir"],
@@ -653,18 +656,22 @@ def main() -> int:
             gh_timeout = float(os.environ.get("CR_GH_TIMEOUT", "12"))
         except ValueError:
             gh_timeout = 12
-        try:
-            os.environ["CR_GH_TIMEOUT"] = str(gh_timeout)
-            prs = list_pull_requests(gh_repo, "all", limit=40)
-        except subprocess.TimeoutExpired:
+        if cooldown:
             prs = None
-            reason = f"timeout {gh_timeout:g}s"
-        except OSError as exc:
-            prs = None
-            reason = str(exc).splitlines()[0]
-        except (RuntimeError, ValueError) as exc:
-            prs = None
-            reason = str(exc).splitlines()[0]
+            reason = f"cooldown {cooldown}s"
+        else:
+            try:
+                os.environ["CR_GH_TIMEOUT"] = str(gh_timeout)
+                prs = list_pull_requests(gh_repo, "all", limit=40)
+            except subprocess.TimeoutExpired:
+                prs = None
+                reason = f"timeout {gh_timeout:g}s"
+            except OSError as exc:
+                prs = None
+                reason = str(exc).splitlines()[0]
+            except (RuntimeError, ValueError) as exc:
+                prs = None
+                reason = str(exc).splitlines()[0]
         if prs is not None:
             try:
                 save_pr_cache(base["state_dir"], name, gh_repo, prs)
@@ -677,6 +684,9 @@ def main() -> int:
                 cache_max_age = 86400
             cached = load_pr_cache(base["state_dir"], name, gh_repo, cache_max_age)
             if cached is None:
+                if cooldown:
+                    uncached_repos.append(name)
+                    continue
                 failed_repos.append((name, reason))
                 continue
             prs, cached_at = cached
@@ -686,7 +696,12 @@ def main() -> int:
                 continue
             items.append(classify(pr, cfg, running))
 
-    if stale_repos:
+    if cooldown:
+        minutes, seconds = divmod(cooldown, 60)
+        errors.append(f"  {YELLOW}GitHub cooldown: polling paused · auto retry in {minutes}:{seconds:02d}{RESET}")
+        if uncached_repos:
+            errors.append(f"  {YELLOW}No cached PR data: {', '.join(uncached_repos)}{RESET}")
+    if stale_repos and not cooldown:
         names = ", ".join(name for name, _age in stale_repos)
         oldest = max(age for _name, age in stale_repos)
         errors.append(f"  {YELLOW}GitHub stale cache: {names}（最古 {age_text(oldest)}）{RESET}")
