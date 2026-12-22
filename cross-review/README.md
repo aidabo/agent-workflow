@@ -104,6 +104,11 @@ IN REVIEW の行には、いま何をしているかが出る: `running tests 0:
 （git に入れない）。初めてなら `cp config.local.example.sh config.local.sh` して書き換える。
 `CROSS_REVIEW_CONFIG=/path/to/file` で別の設定ファイルも使える。
 
+複数マシンでcronを動かす場合は、各マシンの `config.local.sh` の `REPOS` をrepository単位で分担する。
+`machine:<name>` labelはPR作成元の表示情報であり、review runnerの選別には使わない。reviewerは設定された
+cloneからGitHubのPR head SHAをfetchし、専用worktreeでレビューする。review state/lockはマシン間で共有されないため、
+同じrepositoryを複数マシンに登録すると重複レビューが起きる可能性がある。
+
 ## 何をするか
 
 1. GitHub REST APIで head SHA を取り、**レビュー用 worktree**（`01-ghost-front-agent-workflow-review` など、作業ツリーの隣）に

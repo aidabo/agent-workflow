@@ -181,6 +181,7 @@ flowchart TB
 ```
 
 GitHubのPR、branch、コメント、labelsは共有される。ローカル状態、review worktree、cron、tmux sessionは共有しない。
+複数マシンのcross-review cronは共存できるが、各 `config.local.sh` の `REPOS` はrepository単位で分担する。同じrepositoryを複数runnerに登録すると、ローカルstate/lockが共有されず重複reviewになる。`machine:<name>` labelはPR作成元の識別だけに使い、reviewerはGitHubから取得したPR head SHAをレビューする。
 
 ## 安全境界
 

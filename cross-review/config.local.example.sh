@@ -12,8 +12,13 @@
 # LEGACY_REPORT_DIR="$HOME/work/legacy/.agent-tools/reviews"
 # LEGACY_FALLBACK=0
 
+# このマシンでcross-reviewを担当するrepositoryだけを登録する。
+# machine:<name> labelはPR作成元の表示情報であり、review runnerの選別には使わない。
+# 複数マシンでcronを動かす場合はREPOSをrepository単位で分担する。同じrepositoryを重複登録すると、
+# ローカルのreview state/lockが共有されず同じPRを重複レビューする可能性がある。
+# reviewerはREPOSのGit cloneからorigin経由でPRの正確なhead SHAをfetchし、専用worktreeでレビューする。
 # 対象リポジトリ: 名前|GitHub repo|作者の作業ツリー|レビュー用 worktree（作業ツリーの隣に作られる）
-# ワークスペース（~/work/legacy のように複数リポジトリをまとめたフォルダ）が複数あっても、ここ 1 か所に並べる。
+# ワークスペース（~/work/legacy のように複数リポジトリをまとめたフォルダ）が複数あっても、担当範囲をここに並べる。
 REPOS=(
   "my-backend|me/my-backend|$HOME/work/myws/backend|$HOME/work/myws/backend-agent-workflow-review"
   "my-frontend|me/my-frontend|$HOME/work/myws/frontend|$HOME/work/myws/frontend-agent-workflow-review"

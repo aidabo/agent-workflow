@@ -24,6 +24,11 @@
   `Co-Authored-By` や実行CLI名（DeepSeek wrapperの内部はClaude Code）はprovider判定に使わない。
   作者を特定できた場合は同じエージェントをレビュアーから外す。labelが無いと作者を特定できず、3 provider候補から
   自己reviewを除外できないため、labelは必ず付ける。
+- `machine:<name>` はPRを作成した環境の識別用で、review runnerとの一致条件ではない。別マシンのPRでも、
+  `config.local.sh` の対象repository cloneから `origin` 経由でGitHub上のPR head SHAをfetchし、そのSHAの
+  detached review worktreeを作ってレビューする。ローカルの作業branchをレビュー元にしない。
+- 複数マシンでcross-review cronを動かす場合は、各マシンの `REPOS` をrepository単位で分担する。同じGitHub
+  repositoryを複数マシンに登録すると、review stateとlockが共有されず同じPRを重複レビューする可能性がある。
 - PR 本文には、必ず `## Author test report` を置く。現在の PR head SHA、実行したコマンドと結果（成功／失敗）、
   未実行なら理由を書く。例:
   ```markdown
