@@ -3,14 +3,15 @@
 
 Main part: cross-review (../cross-review/status.sh) — a GitHub-like PR list, one line
 per PR with its review state, author → reviewers and verdicts. Refreshed every 20 s
-because it calls the GitHub API.
+because it calls the GitHub API. It refreshes every 30 s normally and every 10 s
+while a review is running; environment variables can override either interval.
 
 Below it, one short line per tmux session with what each AI pane is doing, read from
 the live pane screen: 作業中 (working) / 確認待ち (a dialog or permission prompt is
 waiting for you) / 入力途中 (typed but not sent) / 待機 (idle). Detailed per-turn
 notifications go to Discord (configure-stop-notify.sh), not here.
 
-  status.py [--interval SEC] [--review-interval SEC] [--once]
+  status.py [--interval SEC] [--review-interval SEC] [--busy-review-interval SEC] [--once]
 
 Keys: r = refresh now, q = quit.
 """
@@ -651,7 +652,7 @@ LAST_TASK_OFFSET = 0
 
 
 def positive_interval(value: float | None, env_name: str, default: float) -> float:
-    candidate: Any = value if value is not None else os.environ.get(env_name, default)
+    candidate = value if value is not None else os.environ.get(env_name, default)
     try:
         interval = float(candidate)
     except (TypeError, ValueError):

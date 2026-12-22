@@ -97,6 +97,7 @@ def first_commit_oid(repo: str, number: int) -> str:
 def main() -> int:
     try:
         empty_is_no_output = False
+        output_as_text = False
         if len(sys.argv) == 3 and sys.argv[2].isdigit():
             value = pull_request_metadata(sys.argv[1], int(sys.argv[2]))
         elif len(sys.argv) == 4 and sys.argv[1] == "--list" and sys.argv[3] in {"open", "closed", "all"}:
@@ -109,10 +110,11 @@ def main() -> int:
             empty_is_no_output = True
         elif len(sys.argv) == 4 and sys.argv[1] == "--first-commit" and sys.argv[3].isdigit():
             value = first_commit_oid(sys.argv[2], int(sys.argv[3]))
+            output_as_text = True
         else:
-            raise ValueError("usage: pr_metadata.py <owner/repo> <pr-number> | --list <owner/repo> <open|closed|all> | --find-head <owner/repo> <branch> | --first-commit <owner/repo> <pr-number>")
+            raise ValueError("usage: pr_metadata.py <owner/repo> <pr-number> (normalized JSON) | --list <owner/repo> <open|closed|all> (JSON array) | --find-head <owner/repo> <branch> (JSON array) | --find-head-one <owner/repo> <branch> (JSON object or no output) | --first-commit <owner/repo> <pr-number> (plain SHA or no output)")
         if not (empty_is_no_output and value is None):
-            print(json.dumps(value))
+            print(value if output_as_text else json.dumps(value))
         return 0
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
         print(f"[cross-review] failed to read PR metadata via REST: {exc}", file=sys.stderr)

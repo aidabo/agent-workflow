@@ -86,6 +86,13 @@ class CrossReviewPrMetadataTests(unittest.TestCase):
         self.assertEqual(oid, "first-commit-sha")
         self.assertEqual(run.call_args.args[0], ["gh", "api", "repos/owner/repo/pulls/201/commits?per_page=1"])
 
+    def test_first_commit_cli_prints_plain_sha_without_json_quotes(self):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["pr_metadata.py", "--first-commit", "owner/repo", "201"]), \
+                patch("pr_metadata.first_commit_oid", return_value="first-commit-sha"), redirect_stdout(output):
+            self.assertEqual(pr_metadata.main(), 0)
+        self.assertEqual(output.getvalue(), "first-commit-sha\n")
+
     def test_metadata_lookup_uses_twelve_second_default_timeout(self):
         with patch("pr_metadata.subprocess.run", return_value=SimpleNamespace(
                 stdout=json.dumps({"number": 1, "head": {}, "base": {}}), stderr="", returncode=0)) as run:

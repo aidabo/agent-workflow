@@ -303,6 +303,7 @@ first_commit="$(python3 "$here/pr_metadata.py" --first-commit "$gh_repo" "$pr")"
 if [[ -n "$first_commit" ]] && git -C "$review_wt" cat-file -e "$first_commit^" 2>/dev/null; then
   merge_base="$(git -C "$review_wt" rev-parse "$first_commit^")"
 else
+  [[ -n "$first_commit" ]] || log "warning: first commit lookup returned no SHA for PR #$pr; falling back to merge-base"
   merge_base="$(git -C "$review_wt" merge-base "origin/$base_ref" "$head_sha")"
 fi
 work="$review_wt/.cross-review"; mkdir -p "$work"
