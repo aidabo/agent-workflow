@@ -22,9 +22,13 @@ if [[ "$cooldown" =~ ^[1-9][0-9]*$ ]]; then
   case "$cooldown_reason" in
     rate_limit) cooldown_label="rate-limit" ;;
     request_timeout) cooldown_label="request-timeout" ;;
-    *) cooldown_label="API" ;;
+    *) cooldown_label="" ;;
   esac
-  echo "[watch] GitHub API $cooldown_label cooldown active (${cooldown}s); PR polling suppressed"
+  if [[ -n "$cooldown_label" ]]; then
+    echo "[watch] GitHub API $cooldown_label cooldown active (${cooldown}s); PR polling suppressed"
+  else
+    echo "[watch] GitHub API cooldown active (${cooldown}s); PR polling suppressed"
+  fi
   "$here/notify.sh" || true
   exit 0
 fi

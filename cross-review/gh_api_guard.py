@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serialize cross-review GitHub requests and back off after rate-limit responses."""
+"""Serialize cross-review GitHub requests and back off after rate limits or command timeouts."""
 
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def _rate_limited(result: subprocess.CompletedProcess) -> bool:
 
 
 def run_gh(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
-    """Run one gh command under a machine-local lock and shared rate-limit cooldown."""
+    """Run one gh command under a machine-local lock and shared transient cooldown."""
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     state_path = directory / "gh-rate-limit.json"

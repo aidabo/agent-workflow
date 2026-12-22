@@ -11,10 +11,17 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "cross-review"))
 
 import _live_env_guard  # noqa: E402,F401
-from gh_api_guard import ApiLockTimeout, GitHubApiCooldown, run_gh
+from gh_api_guard import ApiLockTimeout, GitHubApiCooldown, cooldown_reason, run_gh
 
 
 class GitHubApiGuardTests(unittest.TestCase):
+    def test_cooldown_reason_handles_legacy_state_without_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "gh-rate-limit.json"
+            state.write_text(json.dumps({"failures": 2, "retry_after": 200}), encoding="utf-8")
+            with patch("gh_api_guard.state_dir", return_value=Path(tmp)):
+                self.assertEqual(cooldown_reason(), "github_api")
+
     def test_waits_for_lock_up_to_request_timeout(self):
         completed = subprocess.CompletedProcess(["gh", "api"], 0, "[]", "")
         with tempfile.TemporaryDirectory() as tmp:
