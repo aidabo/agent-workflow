@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 
 from pr_metadata import list_pull_requests
@@ -35,7 +36,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         prs = list_pull_requests(args.repo, args.state)
-    except (OSError, RuntimeError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[cross-review] REST PR list failed: {exc}", file=sys.stderr)
         return 1
     for number in selected_pr_numbers(prs, label=args.label, exclude_labels=set(args.exclude_label),

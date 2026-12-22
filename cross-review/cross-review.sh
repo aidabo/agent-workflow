@@ -299,7 +299,7 @@ for envf in "$src"/apps/*/.env*; do
 done
 
 # 差分の起点は「PR の最初のコミットの親」。merge-base だとマージ済み PR（--force）で空になる。
-first_commit="$(python3 -c "import json,sys; c=json.load(sys.stdin)['commits']; print(c[0]['oid'] if c else '')" <<<"$pr_json")"
+first_commit="$(python3 "$here/pr_metadata.py" --first-commit "$gh_repo" "$pr")"
 if [[ -n "$first_commit" ]] && git -C "$review_wt" cat-file -e "$first_commit^" 2>/dev/null; then
   merge_base="$(git -C "$review_wt" rev-parse "$first_commit^")"
 else
@@ -531,7 +531,11 @@ for i in "${!pids[@]}"; do
     touch "$STATE_DIR/$repo_name-$pr-$short-$r.done"
     log "done: $r"
     if [[ "$post" == 1 ]]; then
-      python3 "$here/post_comment.py" "$gh_repo" "$pr" "$out" >/dev/null && log "posted comment ($r)"
+      if python3 "$here/post_comment.py" "$gh_repo" "$pr" "$out" >/dev/null; then
+        log "posted comment ($r)"
+      else
+        log "warning: failed to post comment ($r)"
+      fi
     fi
     if [[ "$author" != unknown ]]; then
       mkdir -p "$INBOX_DIR/$author"

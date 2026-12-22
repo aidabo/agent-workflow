@@ -60,7 +60,7 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "task_status": "ready", "state": "idle", "depends_on": ["source"],
             }))
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-12-19T00:00:00Z", "mergeCommit": {"oid": "abc"},
+                "state": "closed", "merged_at": "2026-12-19T00:00:00Z", "merge_commit_sha": "abc",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -180,7 +180,7 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "merge_waiting": True,
             }))
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "CLOSED", "closedAt": "2026-12-19T00:00:00Z",
+                "state": "closed", "closed_at": "2026-12-19T00:00:00Z",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -205,7 +205,7 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                               "pr_state": "OPEN", "missing_reviewers": []}
             task_path.write_text(json.dumps(task))
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "OPEN", "headRefOid": "a" * 40,
+                "state": "open", "head": {"sha": "a" * 40},
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -239,7 +239,7 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 task["review"] = review
                 task_path.write_text(json.dumps(task))
                 response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                    "state": "OPEN", "headRefOid": "a" * 40,
+                    "state": "open", "head": {"sha": "a" * 40},
                 }), stderr="")
                 output = io.StringIO()
                 with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -256,8 +256,8 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "phase": "done", "state": "done", "task_status": "done", "merge_waiting": True,
             }))
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-12-19T00:00:00Z",
-                "mergeCommit": {"oid": "abc"},
+                "state": "closed", "merged_at": "2026-12-19T00:00:00Z",
+                "merge_commit_sha": "abc",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -285,7 +285,7 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             }
             task_path.write_text(json.dumps(task))
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "OPEN", "headRefOid": "a" * 40,
+                "state": "open", "head": {"sha": "a" * 40},
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -419,8 +419,8 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "--state", "waiting_user", "--task-status", "ready_for_review",
             ]), 0)
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
-                "mergeCommit": {"oid": "abc"},
+                "state": "closed", "merged_at": "2026-11-29T00:00:00Z",
+                "merge_commit_sha": "abc",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -437,8 +437,8 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "--state", "busy", "--task-status", "in_progress",
             ]), 0)
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
-                "mergeCommit": {"oid": "abc"},
+                "state": "closed", "merged_at": "2026-11-29T00:00:00Z",
+                "merge_commit_sha": "abc",
             }), stderr="")
             with patch("agent_workflow.status.subprocess.run", return_value=response):
                 self.assertEqual(main(["advance", "--workspace", tmp]), 0)
@@ -534,8 +534,8 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "--state", "busy", "--task-status", "in_progress",
             ]), 0)
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
-                "mergeCommit": {"oid": "abc"},
+                "state": "closed", "merged_at": "2026-11-29T00:00:00Z",
+                "merge_commit_sha": "abc",
             }), stderr="")
             with patch("agent_workflow.status.subprocess.run", return_value=response):
                 self.assertEqual(main(["advance", "--workspace", tmp]), 0)
@@ -562,7 +562,7 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "--state", "waiting_user", "--task-status", "ready_for_review",
             ]), 0)
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z", "mergeCommit": {"oid": "abc"},
+                "state": "closed", "merged_at": "2026-11-29T00:00:00Z", "merge_commit_sha": "abc",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -590,7 +590,7 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "--state", "waiting_user", "--task-status", "ready_for_review",
             ]), 0)
             response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z", "mergeCommit": {"oid": "abc"},
+                "state": "closed", "merged_at": "2026-11-29T00:00:00Z", "merge_commit_sha": "abc",
             }), stderr="")
             output = io.StringIO()
             with patch("agent_workflow.status.subprocess.run", return_value=response), contextlib.redirect_stdout(output):
@@ -612,15 +612,19 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "--state", "waiting_user", "--task-status", "ready_for_review",
             ]), 0)
             list_response = SimpleNamespace(returncode=0, stdout=json.dumps([
-                {"number": 42, "headRefName": "feat/task-1", "headRepositoryOwner": {"login": "owner"},
-                 "isCrossRepository": False, "createdAt": "9999-11-29T00:00:00Z", "state": "OPEN"},
+                {"number": 42, "head": {"ref": "feat/task-1", "repo": {"full_name": "owner/repo",
+                 "owner": {"login": "owner"}}}, "base": {"repo": {"full_name": "owner/repo"}},
+                 "created_at": "9999-11-29T00:00:00Z", "state": "open"},
             ]), stderr="")
             view_response = SimpleNamespace(returncode=0, stdout=json.dumps({
-                "state": "MERGED", "mergedAt": "2026-11-29T00:00:00Z",
-                "mergeCommit": {"oid": "abc"},
+                "state": "closed", "merged_at": "2026-11-29T00:00:00Z",
+                "merge_commit_sha": "abc", "head": {"sha": "def"},
             }), stderr="")
-            with patch("agent_workflow.status.subprocess.run", side_effect=[list_response, view_response]):
+            with patch("agent_workflow.status.subprocess.run", side_effect=[list_response, view_response]) as run:
                 self.assertEqual(main(["advance", "--workspace", tmp]), 0)
+            self.assertEqual(run.call_args_list[0].args[0][1], "api")
+            self.assertIn("pulls?state=all&head=owner:feat%2Ftask-1", run.call_args_list[0].args[0][2])
+            self.assertEqual(run.call_args_list[1].args[0], ["gh", "api", "repos/owner/repo/pulls/42"])
             task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-1.json").read_text())
             self.assertEqual((task["pr"], task["phase"], task["merge_commit"]), (42, "done", "abc"))
 
@@ -632,10 +636,12 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "--state", "waiting_user", "--task-status", "ready_for_review",
             ]), 0)
             response = SimpleNamespace(returncode=0, stdout=json.dumps([
-                {"number": 42, "headRefName": "feat/task-1", "headRepositoryOwner": {"login": "fork-owner"},
-                 "isCrossRepository": True, "createdAt": "9999-01-01T00:00:00Z", "state": "OPEN"},
-                {"number": 43, "headRefName": "feat/task-1", "headRepositoryOwner": {"login": "owner"},
-                 "isCrossRepository": False, "createdAt": "9999-01-01T00:00:00Z", "state": "CLOSED"},
+                {"number": 42, "head": {"ref": "feat/task-1", "repo": {"full_name": "fork/repo",
+                 "owner": {"login": "fork-owner"}}}, "base": {"repo": {"full_name": "owner/repo"}},
+                 "created_at": "9999-01-01T00:00:00Z", "state": "open"},
+                {"number": 43, "head": {"ref": "feat/task-1", "repo": {"full_name": "owner/repo",
+                 "owner": {"login": "owner"}}}, "base": {"repo": {"full_name": "owner/repo"}},
+                 "created_at": "9999-01-01T00:00:00Z", "state": "closed"},
             ]), stderr="")
             with patch("agent_workflow.status.subprocess.run", return_value=response):
                 self.assertEqual(main(["advance", "--workspace", tmp]), 0)
@@ -663,8 +669,10 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 "--state", "waiting_user", "--task-status", "ready_for_review",
             ]), 0)
             old_response = SimpleNamespace(returncode=0, stdout=json.dumps([
-                {"number": 41, "headRefName": "feat/task-1", "headRepositoryOwner": {"login": "owner"},
-                 "isCrossRepository": False, "createdAt": "2000-01-01T00:00:00Z", "state": "MERGED"},
+                {"number": 41, "head": {"ref": "feat/task-1", "repo": {"full_name": "owner/repo",
+                 "owner": {"login": "owner"}}}, "base": {"repo": {"full_name": "owner/repo"}},
+                 "created_at": "2000-01-01T00:00:00Z", "state": "closed",
+                 "merged_at": "2000-01-02T00:00:00Z"},
             ]), stderr="")
             with patch("agent_workflow.status.subprocess.run", return_value=old_response):
                 self.assertEqual(main(["advance", "--workspace", tmp]), 0)

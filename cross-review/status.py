@@ -671,7 +671,7 @@ def main() -> int:
         except ValueError:
             gh_timeout = 12
         try:
-            os.environ.setdefault("CR_GH_TIMEOUT", str(gh_timeout))
+            os.environ["CR_GH_TIMEOUT"] = str(gh_timeout)
             prs = list_pull_requests(gh_repo, "all", limit=40)
         except subprocess.TimeoutExpired:
             prs = None

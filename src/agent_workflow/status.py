@@ -14,7 +14,7 @@ import sys
 import uuid
 import tempfile
 import shutil
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -730,19 +730,37 @@ def link_pr_by_branch(task: dict[str, Any]) -> tuple[int | None, str | None]:
     if not isinstance(task_started_at, str):
         return None, "task has no assignment/start timestamp for PR linking"
     try:
+        owner = repo.split("/", 1)[0]
+        head = quote(f"{owner}:{branch}", safe=":")
         result = subprocess.run(
-            ["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
-             "--json", "number,headRefName,headRepositoryOwner,isCrossRepository,createdAt,state", "--limit", "10"],
+            ["gh", "api", f"repos/{repo}/pulls?state=all&head={head}&per_page=10"],
             capture_output=True, text=True, check=False, timeout=10,
         )
         if result.returncode != 0:
             return None, "GitHub PR lookup failed"
-        response = json.loads(result.stdout)
+        raw_response = json.loads(result.stdout)
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
         return None, "invalid GitHub PR lookup response"
-    if not isinstance(response, list):
+    if not isinstance(raw_response, list):
         return None, "invalid GitHub PR lookup response"
-    owner = repo.split("/", 1)[0]
+    response = []
+    for item in raw_response:
+        if not isinstance(item, dict):
+            continue
+        head_info = item.get("head") or {}
+        head_repo = head_info.get("repo") or {}
+        base_info = item.get("base") or {}
+        base_repo = base_info.get("repo") or {}
+        owner_info = head_repo.get("owner") or {}
+        merged_at = item.get("merged_at")
+        response.append({
+            "number": item.get("number"),
+            "headRefName": head_info.get("ref"),
+            "headRepositoryOwner": owner_info,
+            "isCrossRepository": head_repo.get("full_name") != base_repo.get("full_name"),
+            "createdAt": item.get("created_at"),
+            "state": "MERGED" if merged_at else str(item.get("state", "")).upper(),
+        })
     try:
         started = parse_time(task_started_at)
     except ValueError:
@@ -927,14 +945,23 @@ def command_advance(args: argparse.Namespace) -> int:
                     linked.append({"task_id": task.get("task_id", path.stem), "pr": pr})
         try:
             result = subprocess.run(
-                ["gh", "pr", "view", str(pr), "-R", repo, "--json", "state,mergedAt,closedAt,mergeCommit,headRefOid"],
-                capture_output=True, text=True, check=False,
+                ["gh", "api", f"repos/{repo}/pulls/{pr}"],
+                capture_output=True, text=True, check=False, timeout=10,
             )
             if result.returncode != 0:
                 warnings.append(f"{task.get('task_id', path.stem)}: GitHub PR lookup failed")
                 continue
-            pr_data = json.loads(result.stdout)
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            raw_pr_data = json.loads(result.stdout)
+            if not isinstance(raw_pr_data, dict):
+                raise ValueError("PR response is not an object")
+            pr_data = {
+                "state": "MERGED" if raw_pr_data.get("merged_at") else str(raw_pr_data.get("state", "")).upper(),
+                "mergedAt": raw_pr_data.get("merged_at"),
+                "closedAt": raw_pr_data.get("closed_at"),
+                "mergeCommit": {"oid": raw_pr_data.get("merge_commit_sha")} if raw_pr_data.get("merge_commit_sha") else None,
+                "headRefOid": ((raw_pr_data.get("head") or {}).get("sha")),
+            }
+        except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
             warnings.append(f"{task.get('task_id', path.stem)}: invalid GitHub PR response")
             continue
         task_id = task.get("task_id", path.stem)
@@ -1884,15 +1911,22 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
         gh = shutil.which("gh")
         if not gh:
             raise ValueError("gh CLI is required to verify the workflow docs PR")
-        pr_ref = str(pr_url)
+        repo_slug = f"{url_match.group(1)}/{url_match.group(2)}"
         try:
-            completed = subprocess.run([gh, "pr", "view", pr_ref, "--json", "state,mergedAt,url,headRefOid"], cwd=str(pr_repo), capture_output=True, text=True, check=False, timeout=15)
+            completed = subprocess.run([gh, "api", f"repos/{repo_slug}/pulls/{number}"], cwd=str(pr_repo), capture_output=True, text=True, check=False, timeout=15)
         except subprocess.TimeoutExpired as exc:
             raise ValueError(f"timed out verifying workflow docs PR #{number}") from exc
         if completed.returncode != 0:
             raise ValueError(completed.stderr.strip() or "could not verify workflow docs PR")
         try:
-            status = json.loads(completed.stdout)
+            raw_status = json.loads(completed.stdout)
+            if not isinstance(raw_status, dict):
+                raise ValueError("response is not an object")
+            status = {
+                "state": "MERGED" if raw_status.get("merged_at") else str(raw_status.get("state", "")).upper(),
+                "url": raw_status.get("html_url"),
+                "headRefOid": ((raw_status.get("head") or {}).get("sha")),
+            }
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ValueError("workflow docs PR returned invalid metadata") from exc
         valid_state = isinstance(status, dict) and (

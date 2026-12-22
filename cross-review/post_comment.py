@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +13,8 @@ from pathlib import Path
 def post_comment(repo: str, pr: int, body: str) -> None:
     result = subprocess.run(
         ["gh", "api", "-X", "POST", f"repos/{repo}/issues/{pr}/comments", "--input", "-"],
-        input=json.dumps({"body": body}), capture_output=True, text=True, check=False, timeout=30,
+        input=json.dumps({"body": body}), capture_output=True, text=True, check=False,
+        timeout=float(os.environ.get("CR_GH_TIMEOUT", "12")),
     )
     if result.returncode:
         raise RuntimeError((result.stderr or result.stdout or "GitHub comment failed").strip())

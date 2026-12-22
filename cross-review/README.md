@@ -65,6 +65,7 @@ gh pr list --label workflow:needs-you
 monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で保存する。GitHub取得がtimeoutするか失敗した場合だけstale cacheを使用し、黄色い`GitHub stale cache`行を表示する。timeoutは既定12秒で`CR_GH_TIMEOUT`、cache期限は既定24時間で`CROSS_REVIEW_CACHE_MAX_AGE_SECONDS`から変更できる。
 
 定期監視・status表示・merge gate のPR読み取りはGitHub REST APIを使う。PRコメント投稿もRESTを使い、cronによるGraphQL API枠の消費を避ける。REST APIにもGitHubの利用制限があるため、429/403時はstatus cacheへ退避する。ラベル同期で削除対象が並行更新により先に消えていた場合、HTTP 404は同期済みとして扱う。
+残量を調べるには`gh api rate_limit --jq '.resources | {core: .core.remaining, graphql: .graphql.remaining}'`を実行する。
 
 最後に同期した値は`$STATE_DIR/<repo>-<pr>.workflow-review-label`へ`<head> <state>`形式で保存する。cacheを削除すると次回巡回でGitHub labelを再同期できる。
 PR番号の直後に現行HEADのテスト状態を表示する。`tests✓` は実行した全テストが exit=0、`tests✗` は失敗あり、`tests設定なし` は `test_cmds_for` にコマンドが無い、`tests未実行` は `--no-test`、`tests一部省略` は一部だけ実行、`tests対象なし` は対象ファイルが無く全コマンドをスキップ、`tests未確認` は現行HEADの結果がまだ無い場合。狭いmonitorでもテスト状態が見えるよう、タイトルより前に置く。レビュアーごとの `tests✓` / `tests✗` も残す。

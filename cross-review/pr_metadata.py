@@ -17,7 +17,7 @@ def _api(endpoint: str, *, paginate: bool = False) -> Any:
     command.append(endpoint)
     result = subprocess.run(
         command, capture_output=True, text=True, check=False,
-        timeout=float(os.environ.get("CR_GH_TIMEOUT", "30")),
+        timeout=float(os.environ.get("CR_GH_TIMEOUT", "12")),
     )
     if result.returncode:
         raise RuntimeError((result.stderr or result.stdout or "gh api failed").strip())
@@ -87,19 +87,34 @@ def pull_requests_for_head(repo: str, branch: str) -> list[dict]:
     return [normalize_pull_request(pr) for pr in prs if isinstance(pr, dict)]
 
 
+def first_commit_oid(repo: str, number: int) -> str:
+    commits = _api(f"repos/{repo}/pulls/{number}/commits?per_page=1")
+    if not isinstance(commits, list):
+        raise ValueError("pull request commits response must be an array")
+    return str(commits[0].get("sha") or "") if commits and isinstance(commits[0], dict) else ""
+
+
 def main() -> int:
     try:
+        empty_is_no_output = False
         if len(sys.argv) == 3 and sys.argv[2].isdigit():
             value = pull_request_metadata(sys.argv[1], int(sys.argv[2]))
         elif len(sys.argv) == 4 and sys.argv[1] == "--list" and sys.argv[3] in {"open", "closed", "all"}:
             value = list_pull_requests(sys.argv[2], sys.argv[3])
         elif len(sys.argv) == 4 and sys.argv[1] == "--find-head":
             value = pull_requests_for_head(sys.argv[2], sys.argv[3])
+        elif len(sys.argv) == 4 and sys.argv[1] == "--find-head-one":
+            matches = pull_requests_for_head(sys.argv[2], sys.argv[3])
+            value = matches[0] if matches else None
+            empty_is_no_output = True
+        elif len(sys.argv) == 4 and sys.argv[1] == "--first-commit" and sys.argv[3].isdigit():
+            value = first_commit_oid(sys.argv[2], int(sys.argv[3]))
         else:
-            raise ValueError("usage: pr_metadata.py <owner/repo> <pr-number> | --list <owner/repo> <open|closed|all> | --find-head <owner/repo> <branch>")
-        print(json.dumps(value))
+            raise ValueError("usage: pr_metadata.py <owner/repo> <pr-number> | --list <owner/repo> <open|closed|all> | --find-head <owner/repo> <branch> | --first-commit <owner/repo> <pr-number>")
+        if not (empty_is_no_output and value is None):
+            print(json.dumps(value))
         return 0
-    except (RuntimeError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, RuntimeError, ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
         print(f"[cross-review] failed to read PR metadata via REST: {exc}", file=sys.stderr)
         return 1
 
