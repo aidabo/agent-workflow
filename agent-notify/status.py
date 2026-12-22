@@ -170,8 +170,49 @@ def _is_codex(args: str) -> bool:
     return os.path.basename(toks[0]) in {"codex", "codex.js"}
 
 
+def _provider_from_pid(pid: int) -> str:
+    """Read the canonical provider identity inherited by a pane process.
+
+    DeepSeek intentionally execs Claude Code, so the executable name is not a
+    reliable provider signal. Only the two identity variables are inspected;
+    their values are never rendered or logged.
+    """
+    proc_root = os.environ.get("AGENT_NOTIFY_PROC_ROOT", "/proc")
+    try:
+        data = (Path(proc_root) / str(pid) / "environ").read_bytes().split(b"\0")
+    except (OSError, ValueError):
+        return ""
+    for item in data:
+        if item.startswith(b"CROSS_REVIEW_AGENT="):
+            value = item.split(b"=", 1)[1].decode("utf-8", "ignore")
+        elif item.startswith(b"AGENT_WORKFLOW_PROVIDER="):
+            value = item.split(b"=", 1)[1].decode("utf-8", "ignore")
+        else:
+            continue
+        if value in {"claude", "codex", "deepseek"}:
+            return value
+    return ""
+
+
+def _process_children_with_pids(shell_pid: int) -> list[tuple[int, str]]:
+    """Return direct child PIDs and command lines for provider inspection."""
+    children = []
+    for line in run("ps", "-eo", "pid=,ppid=,args=").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1] == str(shell_pid):
+            children.append((int(parts[0]), parts[2]))
+    return children
+
+
 def agent_of(shell_pid: int, children: dict[int, list[str]], title: str = "") -> str:
     """Which AI CLI runs in the pane (same rules as cross-review/notify.sh)."""
+    # The pane shell receives provider exports through send-keys after it has
+    # started, so its own /proc environment is stale. Inspect only the direct
+    # CLI child process, whose environment contains the final provider value.
+    for child_pid, _args in _process_children_with_pids(shell_pid):
+        provider = _provider_from_pid(child_pid)
+        if provider:
+            return provider
     # DeepSeek's launcher intentionally execs Claude Code against the DeepSeek
     # endpoint, so the direct child is named ``claude``. The pane title is set
     # from agents.yaml and preserves the configured provider identity.
