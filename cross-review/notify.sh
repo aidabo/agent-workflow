@@ -58,10 +58,11 @@ panes_of() {
     # The orchestrator has its own provider panes; inbox notices belong to workers.
     [[ "$role" == provider || "$role" == orchestrator || "$role" == monitor ]] && continue
     ps -o pid=,args= --ppid "$spid" 2>/dev/null | while read -r cpid args; do
+      provider="$(process_provider "$cpid" || true)"
       case "$want" in
-        codex)    { is_codex_cmd "$args" || [[ "$(process_provider "$cpid")" == codex ]]; } && echo "$id $cpid" ;;
-        deepseek) if is_deepseek_cmd "$args"; then echo "$id $(ps -o pid= --ppid "$cpid" | head -1 | tr -d ' ')"; elif [[ "$(process_provider "$cpid")" == deepseek ]]; then echo "$id $cpid"; fi ;;
-        claude)   { [[ "$args" == claude* ]] || [[ "$(process_provider "$cpid")" == claude ]]; } && echo "$id $cpid" ;;
+        codex)    if [[ -n "$provider" ]]; then [[ "$provider" == codex ]] && echo "$id $cpid"; elif is_codex_cmd "$args"; then echo "$id $cpid"; fi ;;
+        deepseek) if [[ -n "$provider" ]]; then [[ "$provider" == deepseek ]] && echo "$id $cpid"; elif is_deepseek_cmd "$args"; then echo "$id $(ps -o pid= --ppid "$cpid" | head -1 | tr -d ' ')"; fi ;;
+        claude)   if [[ -n "$provider" ]]; then [[ "$provider" == claude ]] && echo "$id $cpid"; elif [[ "$args" == claude* ]]; then echo "$id $cpid"; fi ;;
       esac
     done
   done

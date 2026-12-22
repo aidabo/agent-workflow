@@ -123,6 +123,24 @@ class NotifyTests(unittest.TestCase):
         self.assertNotIn("pane が見つからない", result.stderr)
         self.assertTrue(Path(str(pointer) + ".notified").exists())
 
+    def test_deepseek_wrapper_is_not_a_claude_notification_target(self):
+        fake_ps = Path(self.env["PATH"].split(":", 1)[0]) / "ps"
+        fake_ps.write_text(
+            "#!/bin/sh\ncase \"$4\" in\n"
+            "  111) printf '%s\\n' '411 codex orchestrator';;\n"
+            "  222) printf '%s\\n' '422 claude';;\n"
+            "esac\n", encoding="utf-8",
+        )
+        fake_ps.chmod(0o755)
+        proc = self.proc_root / "422"
+        proc.mkdir()
+        (proc / "environ").write_bytes(b"CROSS_REVIEW_AGENT=deepseek\0")
+        pointer = self.add_pointer("claude")
+        result = self.run_notify()
+        self.assertIn("claude", result.stderr)
+        self.assertIn("pane が見つからない", result.stderr)
+        self.assertFalse(Path(str(pointer) + ".notified").exists())
+
     def run_notify_with_codex_args(self, command):
         env = dict(self.env, CODEX_ARGS=command)
         return subprocess.run(["bash", str(ROOT / "cross-review/notify.sh")], env=env,
