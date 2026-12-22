@@ -14,7 +14,7 @@
 }
 ```
 
-DeepSeekのCLI commandは固定せず、`AGENT_WORKFLOW_DEEPSEEK_COMMAND`に利用者のlauncherを設定する。launcherはstdinからpromptを受け、`--print -`を引数に付けた呼び出しでstdoutへJSONだけを返す必要がある。wrapperはrequestのpreflightとpayloadをstdinでpromptへ渡し、resultだけをstructured JSONとして返す。会話全文、認証情報、providerのstderrは保存・転送しない。DeepSeek launcherがClaude Codeへ`exec`してもprovider identityはClaudeではなくDeepSeekであり、起動元の`CROSS_REVIEW_AGENT=deepseek`／`AGENT_WORKFLOW_PROVIDER=deepseek`を子プロセスへ継承する。monitor・通知・PR作者判定はCLI実行ファイル名や`Co-Authored-By`ではなく、この環境変数を正本にする。
+DeepSeekのCLI commandは固定せず、`AGENT_WORKFLOW_DEEPSEEK_COMMAND`に利用者のlauncherを設定する。launcherはstdinからpromptを受け、`--print -`を引数に付けた呼び出しでstdoutへJSONだけを返す必要がある。wrapperはrequestのpreflightとpayloadをstdinでpromptへ渡し、resultだけをstructured JSONとして返す。会話全文、認証情報、providerのstderrは保存・転送しない。DeepSeek launcherがClaude Codeへ`exec`してもprovider identityはClaudeではなくDeepSeekであり、起動元の`CROSS_REVIEW_AGENT=deepseek`／`AGENT_WORKFLOW_PROVIDER=deepseek`を子プロセスへ継承する。agent toolがモデルやCLIを切り替えてもprovider identityは変更せず、monitor・通知・PR作者判定はCLI実行ファイル名、モデル名、`Co-Authored-By`ではなく、この環境変数を正本にする。
 
 Claude wrapperは`--restricted`、`--strict-mcp-config`、`--setting-sources ""`で起動し、OAuth認証を維持しながらsettings／hooks／MCPの影響を抑える。Codexは`-s read-only`で起動する。どちらも非対話で、promptはargvではなくstdinへ渡す。providerが返すJSONはrunner側でschemaとsecretを再検証してから`--output`へ保存する。runnerはwrapperより5秒長いtimeoutを持ち、wrapperはprovider専用process groupを終了する。`--timeout`は6秒以上にする（例：300秒ならwrapperは295秒）。DeepSeek launcherは可能なら`exec`で本体を置き換える。
 
