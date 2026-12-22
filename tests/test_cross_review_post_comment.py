@@ -1,4 +1,5 @@
 import json
+import hashlib
 import io
 import sys
 import unittest
@@ -23,7 +24,27 @@ class PostCommentTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [
             "gh", "api", "-X", "POST", "repos/owner/repo/issues/12/comments", "--input", "-",
         ])
-        self.assertEqual(json.loads(run.call_args.kwargs["input"]), {"body": "review body"})
+        body = json.loads(run.call_args.kwargs["input"])["body"]
+        self.assertTrue(body.startswith("review body\n\n<!-- agent-workflow-cross-review:"))
+        self.assertIn(hashlib.sha256(b"review body").hexdigest(), body)
+
+    def test_retry_finds_existing_comment_and_does_not_post_duplicate(self):
+        marker = hashlib.sha256(b"review body").hexdigest()
+        pages = [[{"body": f"review body\n\n<!-- agent-workflow-cross-review:{marker} -->"}]]
+        with patch("post_comment.run_gh", return_value=SimpleNamespace(
+                returncode=0, stdout=json.dumps(pages), stderr="")) as run:
+            post_comment("owner/repo", 12, "review body", retry=True)
+        run.assert_called_once()
+        self.assertIn("--paginate", run.call_args.args[0])
+
+    def test_retry_posts_when_comment_is_absent(self):
+        with patch("post_comment.run_gh", side_effect=[
+                SimpleNamespace(returncode=0, stdout="[[]]", stderr=""),
+                SimpleNamespace(returncode=0, stdout="{}", stderr=""),
+        ]) as run:
+            post_comment("owner/repo", 12, "review body", retry=True)
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("-X", run.call_args.args[0])
 
     def test_cli_accepts_numeric_pr_number_and_markdown_path(self):
         with tempfile.TemporaryDirectory() as tmp:
