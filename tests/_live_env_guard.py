@@ -15,6 +15,7 @@ from ``os.environ`` (and from every subprocess the tests spawn) however the suit
 with ``patch.dict(os.environ, ...)``.
 """
 import os
+import tempfile
 
 LIVE_WORKFLOW_ENV = (
     "AGENT_WORKFLOW_STATE_ROOT",
@@ -64,3 +65,8 @@ def scrub_live_workflow_env(environ=os.environ) -> list[str]:
 
 
 scrub_live_workflow_env()
+# GitHub API guard tests and mocked GH callers must never read or mutate the
+# developer's real cross-review cooldown/lock files.
+os.environ.pop("CR_STATE_DIR", None)
+_TEST_CROSS_REVIEW_STATE = tempfile.TemporaryDirectory(prefix="agent-workflow-test-cross-review-")
+os.environ["CR_STATE_DIR"] = _TEST_CROSS_REVIEW_STATE.name

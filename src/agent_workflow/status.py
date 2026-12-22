@@ -25,6 +25,9 @@ from .workflow_config import load_workspace_workflow_config
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "cross-review"))
+from gh_api_guard import RateLimitCooldown, run_gh  # noqa: E402
+
 PHASES = {
     "docs", "docs_review", "docs_human_review", "assigned", "coding", "test",
     "code_review", "code_human_review", "done",
@@ -732,14 +735,16 @@ def link_pr_by_branch(task: dict[str, Any]) -> tuple[int | None, str | None]:
     try:
         owner = repo.split("/", 1)[0]
         head = quote(f"{owner}:{branch}", safe=":")
-        result = subprocess.run(
+        result = run_gh(
             ["gh", "api", f"repos/{repo}/pulls?state=all&head={head}&per_page=10"],
             capture_output=True, text=True, check=False, timeout=10,
         )
         if result.returncode != 0:
             return None, "GitHub PR lookup failed"
         raw_response = json.loads(result.stdout)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
+    except RateLimitCooldown:
+        return None, "GitHub PR lookup suppressed during rate-limit cooldown"
+    except (OSError, RuntimeError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
         return None, "invalid GitHub PR lookup response"
     if not isinstance(raw_response, list):
         return None, "invalid GitHub PR lookup response"
@@ -944,7 +949,7 @@ def command_advance(args: argparse.Namespace) -> int:
                     write_assignment_record(path, current)
                     linked.append({"task_id": task.get("task_id", path.stem), "pr": pr})
         try:
-            result = subprocess.run(
+            result = run_gh(
                 ["gh", "api", f"repos/{repo}/pulls/{pr}"],
                 capture_output=True, text=True, check=False, timeout=10,
             )
@@ -961,7 +966,10 @@ def command_advance(args: argparse.Namespace) -> int:
                 "mergeCommit": {"oid": raw_pr_data.get("merge_commit_sha")} if raw_pr_data.get("merge_commit_sha") else None,
                 "headRefOid": ((raw_pr_data.get("head") or {}).get("sha")),
             }
-        except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
+        except RateLimitCooldown as exc:
+            warnings.append(f"{task.get('task_id', path.stem)}: {exc}")
+            continue
+        except (OSError, RuntimeError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
             warnings.append(f"{task.get('task_id', path.stem)}: invalid GitHub PR response")
             continue
         task_id = task.get("task_id", path.stem)
@@ -1913,7 +1921,9 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
             raise ValueError("gh CLI is required to verify the workflow docs PR")
         repo_slug = f"{url_match.group(1)}/{url_match.group(2)}"
         try:
-            completed = subprocess.run([gh, "api", f"repos/{repo_slug}/pulls/{number}"], cwd=str(pr_repo), capture_output=True, text=True, check=False, timeout=15)
+            completed = run_gh([gh, "api", f"repos/{repo_slug}/pulls/{number}"], cwd=str(pr_repo), capture_output=True, text=True, check=False, timeout=15)
+        except RateLimitCooldown as exc:
+            raise ValueError(f"GitHub API cooldown while verifying workflow docs PR #{number}") from exc
         except subprocess.TimeoutExpired as exc:
             raise ValueError(f"timed out verifying workflow docs PR #{number}") from exc
         if completed.returncode != 0:

@@ -9,9 +9,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from gh_api_guard import run_gh
+
 
 def post_comment(repo: str, pr: int, body: str) -> None:
-    result = subprocess.run(
+    result = run_gh(
         ["gh", "api", "-X", "POST", f"repos/{repo}/issues/{pr}/comments", "--input", "-"],
         input=json.dumps({"body": body}), capture_output=True, text=True, check=False,
         timeout=float(os.environ.get("CR_GH_TIMEOUT", "12")),
