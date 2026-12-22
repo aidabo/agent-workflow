@@ -12,10 +12,8 @@ from typing import Any
 from gh_api_guard import cooldown_remaining, run_gh
 
 
-def _api(endpoint: str, *, paginate: bool = False) -> Any:
+def _api(endpoint: str) -> Any:
     command = ["gh", "api"]
-    if paginate:
-        command.extend(["--paginate", "--slurp"])
     command.append(endpoint)
     result = run_gh(
         command, capture_output=True, text=True, check=False,
@@ -62,18 +60,20 @@ def pull_request_metadata(repo: str, number: int) -> dict:
 
 
 def list_pull_requests(repo: str, state: str = "open", *, limit: int | None = None) -> list[dict]:
-    """List PRs through REST, following pagination without GraphQL."""
+    """List PRs through REST, releasing the shared API lock between pages."""
     per_page = 100 if limit is None else min(max(int(limit), 1), 100)
-    response = _api(f"repos/{repo}/pulls?state={state}&per_page={per_page}", paginate=limit is None)
-    if not isinstance(response, list):
-        raise ValueError("pull request list response must be an array")
-    pages = response if limit is None else [response]
-    prs = [pr for page in pages if isinstance(page, list) for pr in page if isinstance(pr, dict)]
-    # gh --paginate --slurp emits one array of pages; accept a direct array too
-    # for mocked callers and older gh versions.
-    if not prs and pages and all(isinstance(item, dict) for item in pages):
-        prs = pages
-    normalized = [normalize_pull_request(pr) for pr in prs]
+    normalized: list[dict] = []
+    page_number = 1
+    while True:
+        response = _api(
+            f"repos/{repo}/pulls?state={state}&per_page={per_page}&page={page_number}"
+        )
+        if not isinstance(response, list):
+            raise ValueError("pull request list response must be an array")
+        normalized.extend(normalize_pull_request(pr) for pr in response if isinstance(pr, dict))
+        if limit is not None or len(response) < per_page:
+            break
+        page_number += 1
     return normalized[:limit] if limit is not None else normalized
 
 

@@ -77,7 +77,7 @@ def run_gh(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
             request_timeout = max(0.05, float(kwargs.get("timeout", 12)))
         except (TypeError, ValueError):
             request_timeout = 12
-        lock_wait = min(request_timeout, 2.0)
+        lock_wait = request_timeout
         deadline = time.monotonic() + lock_wait
         while True:
             try:
