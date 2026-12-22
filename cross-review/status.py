@@ -207,7 +207,9 @@ def summarize_report(path: Path) -> dict:
     verdict, sev, tests_failed, sec, author, secrets = "", {"高": 0, "中": 0, "低": 0}, False, "", "", False
     tests_ran = False
     tests_status = "unknown"
-    author_tests_status = "not-reported"
+    # Reports predating author-test metadata must not be presented as an explicit
+    # author decision not to report tests.
+    author_tests_status = "unknown"
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         m = re.search(r"/ author: ([\w-]+) /", line)              # "- head: `…` / author: codex / reviewed: …"
         if m and not author:
@@ -374,11 +376,13 @@ def tests_badge(reviews: dict[str, dict]) -> str:
     elif "stale" in author_statuses:
         badge += f" {YELLOW}作者申告head旧{RESET}"
     elif "missing-head" in author_statuses:
-        badge += f" {YELLOW}作者申告head未記載{RESET}"
+        badge += f" {YELLOW}作者テスト対象commit未記載{RESET}"
     elif "missing-current-head" in author_statuses:
         badge += f" {YELLOW}作者申告head照合不可{RESET}"
     elif "error" in author_statuses:
         badge += f" {YELLOW}作者申告解析エラー{RESET}"
+    elif "not-reported" in author_statuses:
+        badge += f" {YELLOW}作者テスト申告なし{RESET}"
     return badge
 
 

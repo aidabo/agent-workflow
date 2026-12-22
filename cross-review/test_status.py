@@ -122,12 +122,23 @@ class Classify(unittest.TestCase):
         self.assertEqual(cell, "codex ✓ tests✗")
 
     def test_no_mark_without_tests(self):
-        for line, expected in (("(このリポジトリにテスト設定なし) ", "tests設定なし"),
-                               ("(テストは実行していない)", "tests未実行")):
+        for line, expected in (("(このリポジトリにテスト設定なし) ", "tests設定なし 作者テスト申告なし"),
+                               ("(テストは実行していない)", "tests未実行 作者テスト申告なし")):
             s, cell = self.report(line)
             self.assertEqual((s["tests_ran"], s["tests_failed"]), (False, False))
             self.assertEqual(cell, "codex ✓")
             self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": s})), expected)
+
+    def test_missing_author_test_metadata_in_legacy_report_is_unknown(self):
+        path = self.reports / "legacy.md"
+        path.write_text(
+            "- head: `aaaaaaaa` / author: claude / reviewed: x\n"
+            "- tests: このリポジトリにテスト設定なし\n- secrets: none\n\n## 判定\nAPPROVE\n",
+            encoding="utf-8",
+        )
+        summary = S.summarize_report(path)
+        self.assertEqual(summary["author_tests_status"], "unknown")
+        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": summary})), "tests設定なし")
 
     def test_monitor_distinguishes_current_author_test_report_from_executed_tests(self):
         current, _ = self.report("- exit=0: make test", author_tests="current")
@@ -137,7 +148,7 @@ class Classify(unittest.TestCase):
         error, _ = self.report("- このリポジトリにテスト設定なし", author_tests="error")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": current})), "tests✓ 作者申告あり")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": stale})), "tests設定なし 作者申告head旧")
-        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": missing})), "tests設定なし 作者申告head未記載")
+        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": missing})), "tests設定なし 作者テスト対象commit未記載")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": no_current})), "tests設定なし 作者申告head照合不可")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": error})), "tests設定なし 作者申告解析エラー")
 
@@ -164,7 +175,10 @@ class Classify(unittest.TestCase):
     def test_mixed_pass_and_skip_does_not_claim_all_tests_passed(self):
         passed, _ = self.report("- exit=0: yarn test")
         skipped, _ = self.report("- skip: host tests (no host files)")
-        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": passed, "deepseek": skipped})), "tests一部省略")
+        self.assertEqual(
+            PLAIN.sub("", S.tests_badge({"codex": passed, "deepseek": skipped})),
+            "tests一部省略 作者テスト申告なし",
+        )
 
     def test_report_test_states_cover_failed_partial_and_skipped(self):
         for line, expected in (
