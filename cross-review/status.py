@@ -379,6 +379,8 @@ def tests_badge(reviews: dict[str, dict]) -> str:
         badge += f" {YELLOW}作者申告head照合不可{RESET}"
     elif "error" in author_statuses:
         badge += f" {YELLOW}作者申告解析エラー{RESET}"
+    elif "not-reported" in author_statuses:
+        badge += f" {YELLOW}作者テスト申告なし{RESET}"
     return badge
 
 

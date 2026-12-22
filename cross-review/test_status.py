@@ -137,7 +137,7 @@ class Classify(unittest.TestCase):
         error, _ = self.report("- このリポジトリにテスト設定なし", author_tests="error")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": current})), "tests✓ 作者申告あり")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": stale})), "tests設定なし 作者申告head旧")
-        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": missing})), "tests設定なし 作者申告head未記載")
+        self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": missing})), "tests設定なし 作者テスト対象commit未記載")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": no_current})), "tests設定なし 作者申告head照合不可")
         self.assertEqual(PLAIN.sub("", S.tests_badge({"codex": error})), "tests設定なし 作者申告解析エラー")
 
