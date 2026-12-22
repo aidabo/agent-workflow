@@ -19,6 +19,7 @@ for arg in "$@"; do
 done
 
 script_dir="$(dirname "$(readlink -f "$0")")"
+source "$script_dir/../cross-review/config.sh"
 session="${AGENTS_MONITOR_SESSION:-agent-workflow-monitor}"
 review_live_percent="${AGENTS_MONITOR_REVIEW_LIVE_PERCENT:-20}"
 if [[ ! "$review_live_percent" =~ ^[0-9]+$ ]] || ((10#$review_live_percent < 10 || 10#$review_live_percent > 50)); then
@@ -109,6 +110,11 @@ workflow_env+=" AGENT_WORKFLOW_AUTO_ADVANCE=$(printf '%q' "$workflow_auto_advanc
 workflow_env+=" AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=$(printf '%q' "$workflow_auto_assign_agents")"
 workflow_env+=" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=$(printf '%q' "$workflow_auto_notify_assignments")"
 workflow_env+=" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY=$(printf '%q' "$workflow_assignment_send_delay")"
+workflow_env+=" CROSS_REVIEW_STATE_DIR=$(printf '%q' "$CROSS_REVIEW_STATE_DIR")"
+for variable in CR_GH_RATE_LIMIT_BACKOFF_SECONDS CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS; do
+  value="${!variable:-}"
+  [[ -z "$value" ]] || workflow_env+=" $variable=$(printf '%q' "$value")"
+done
 if [[ -n "$workflow_state_root" ]]; then
   workflow_env+=" AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$workflow_state_root")"
 fi
@@ -137,6 +143,11 @@ else
   tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS "$workflow_auto_assign_agents"
   tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS "$workflow_auto_notify_assignments"
   tmux set-environment -t "$session" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY "$workflow_assignment_send_delay"
+  tmux set-environment -t "$session" CROSS_REVIEW_STATE_DIR "$CROSS_REVIEW_STATE_DIR"
+  for variable in CR_GH_RATE_LIMIT_BACKOFF_SECONDS CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS; do
+    value="${!variable:-}"
+    [[ -z "$value" ]] || tmux set-environment -t "$session" "$variable" "$value"
+  done
   board="$(tmux list-panes -t "=$session:status" -F '#{pane_id} #{pane_title}' 2>/dev/null \
     | awk '$2 == "board" { print $1; exit }')"
   if [[ -n "$board" ]]; then

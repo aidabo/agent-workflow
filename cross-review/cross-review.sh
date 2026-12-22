@@ -13,6 +13,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 # shellcheck source=config.sh
 source "$here/config.sh"
+export CR_STATE_DIR="$STATE_DIR"
 
 die() { echo "[cross-review] $*" >&2; exit 1; }
 log() { echo "[cross-review] $*" >&2; }

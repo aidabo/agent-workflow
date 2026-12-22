@@ -9,13 +9,15 @@ import subprocess
 import sys
 from typing import Any
 
+from gh_api_guard import cooldown_remaining, run_gh
+
 
 def _api(endpoint: str, *, paginate: bool = False) -> Any:
     command = ["gh", "api"]
     if paginate:
         command.extend(["--paginate", "--slurp"])
     command.append(endpoint)
-    result = subprocess.run(
+    result = run_gh(
         command, capture_output=True, text=True, check=False,
         timeout=float(os.environ.get("CR_GH_TIMEOUT", "12")),
     )
@@ -96,6 +98,9 @@ def first_commit_oid(repo: str, number: int) -> str:
 
 def main() -> int:
     try:
+        if len(sys.argv) == 2 and sys.argv[1] == "--cooldown-remaining":
+            print(cooldown_remaining())
+            return 0
         empty_is_no_output = False
         output_as_text = False
         if len(sys.argv) == 3 and sys.argv[2].isdigit():

@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import quote
+
+from gh_api_guard import run_gh
 
 from status import summarize_report
 
@@ -68,11 +71,11 @@ def classify_review_label(report_dir: Path, state_dir: Path, repo_name: str, pr:
 
 def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
     label, color = LABELS[state]
-    subprocess.run(
+    run_gh(
         ["gh", "label", "create", label, "-R", repo, "--color", color, "--force"],
         capture_output=True, text=True, timeout=15, check=True,
     )
-    metadata = subprocess.run(
+    metadata = run_gh(
         ["gh", "api", f"repos/{repo}/pulls/{pr}"],
         capture_output=True, text=True, timeout=15, check=True,
     )
@@ -88,7 +91,7 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
     labels_to_add = set()
     for metadata_label in metadata_labels:
         color = METADATA_LABEL_COLORS.get(metadata_label, "8E44AD")
-        subprocess.run(
+        run_gh(
             ["gh", "label", "create", metadata_label, "-R", repo, "--color", color,
              "--description", "PR target branch" if metadata_label.startswith("base:") else "LLM provider that created the PR", "--force"],
             capture_output=True, text=True, timeout=15, check=True,
@@ -110,13 +113,13 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
         labels_to_add.add(label)
     issue_labels_url = f"repos/{repo}/issues/{pr}/labels"
     if labels_to_add:
-        subprocess.run(
+        run_gh(
             ["gh", "api", "-X", "POST", issue_labels_url, "--input", "-"],
             input=json.dumps({"labels": sorted(labels_to_add)}),
             capture_output=True, text=True, timeout=15, check=True,
         )
     for old_label in sorted(labels_to_remove):
-        result = subprocess.run(
+        result = run_gh(
             ["gh", "api", "-X", "DELETE", f"{issue_labels_url}/{quote(old_label, safe='')}"],
             capture_output=True, text=True, timeout=15, check=False,
         )
@@ -146,6 +149,7 @@ def main() -> int:
     parser.add_argument("--state-dir", required=True)
     parser.add_argument("--state", choices=sorted(LABELS))
     args = parser.parse_args()
+    os.environ["CR_STATE_DIR"] = args.state_dir
     state = args.state or classify_review_label(
         Path(args.report_dir), Path(args.state_dir), args.repo_name, args.pr, args.head, args.reviewer,
     )
@@ -157,8 +161,8 @@ def main() -> int:
     # was first reviewed. sync_labels() verifies and repairs them idempotently.
     try:
         sync_labels(args.repo, args.pr, state, args.provider)
-    except subprocess.CalledProcessError as exc:
-        print(f"[cross-review] label sync failed: {(exc.stderr or str(exc)).strip()}", file=sys.stderr)
+    except (subprocess.CalledProcessError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        print(f"[cross-review] label sync failed: {(getattr(exc, 'stderr', '') or str(exc)).strip()}", file=sys.stderr)
         return 1
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(cache_value + "\n", encoding="utf-8")

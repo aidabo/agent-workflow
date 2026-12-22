@@ -94,6 +94,9 @@ _cross_review_local="${CROSS_REVIEW_CONFIG:-$CROSS_REVIEW_HOME/config.local.sh}"
 [[ -f "$_cross_review_local" ]] && source "$_cross_review_local"
 unset _cross_review_local
 
+# Make custom state paths visible to status/agent-workflow subprocesses too.
+export CROSS_REVIEW_STATE_DIR="$STATE_DIR"
+
 if [[ -z "${LEGACY_STATE_DIR+x}" ]]; then
   LEGACY_STATE_DIR="${CROSS_REVIEW_LEGACY_STATE_DIR:-$HOME/.cache/cross-review/state}"
 fi

@@ -12,8 +12,16 @@ if [[ -z "$EXTRA_PATH" ]]; then
 fi
 export PATH="$HOME/.local/bin${EXTRA_PATH:+:$EXTRA_PATH}:/usr/local/bin:/usr/bin:/bin:$PATH"
 mkdir -p "$STATE_DIR"
+export CR_STATE_DIR="$STATE_DIR"
 exec 8>"$STATE_DIR/watch.lock"
 flock -n 8 || { echo "[watch] another pass is running"; exit 0; }
+
+cooldown="$(python3 "$here/pr_metadata.py" --cooldown-remaining 2>/dev/null || echo 0)"
+if [[ "$cooldown" =~ ^[1-9][0-9]*$ ]]; then
+  echo "[watch] GitHub API rate-limit cooldown active (${cooldown}s); PR polling suppressed"
+  "$here/notify.sh" || true
+  exit 0
+fi
 
 for entry in "${REPOS[@]}"; do
   IFS='|' read -r name gh_repo _ _ <<<"$entry"

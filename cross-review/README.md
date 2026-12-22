@@ -64,7 +64,13 @@ gh pr list --label workflow:needs-you
 
 monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で保存する。GitHub取得がtimeoutするか失敗した場合だけstale cacheを使用し、黄色い`GitHub stale cache`行を表示する。timeoutは既定12秒で`CR_GH_TIMEOUT`、cache期限は既定24時間で`CROSS_REVIEW_CACHE_MAX_AGE_SECONDS`から変更できる。
 
-定期監視・status表示・merge gate のPR読み取りはGitHub REST APIを使う。PRコメント投稿もRESTを使い、cronによるGraphQL API枠の消費を避ける。REST APIにもGitHubの利用制限があるため、429/403時はstatus cacheへ退避する。ラベル同期で削除対象が並行更新により先に消えていた場合、HTTP 404は同期済みとして扱う。
+定期監視・status表示・merge gate のPR読み取りはGitHub REST APIを使う。PRコメント投稿もRESTを使い、cronによるGraphQL API枠の消費を避ける。REST APIにもGitHubの利用制限がある。rate limit応答を受けたら、共有state (`$STATE_DIR/gh-rate-limit.json`) にcooldownを記録し、monitor・watch・merge gate・label/comment同期からのGitHub要求を止める。初回は60秒待ち、解除後に再度制限された場合は待ち時間を指数的に延ばす（既定最大30分）。monitorは取得済みPR一覧cacheを表示し、watchはPR一覧の再取得を飛ばす。通常のmonitor/watch更新間隔は変わらない。`CR_GH_RATE_LIMIT_BACKOFF_SECONDS` と `CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS` で初回・最大待機秒数を変更できる。
+
+cooldown状態はローカルmachineのstate directory単位で共有する。複数machineが同じGitHub accountを使う場合、各machineは自身で最初のrate limit応答を受けた後にcooldownへ入る。残り時間の確認は`CR_STATE_DIR="$STATE_DIR" python3 "$CROSS_REVIEW_HOME/pr_metadata.py" --cooldown-remaining`、手動解除はrate limit解消を確認した後に`rm "$STATE_DIR/gh-rate-limit.json"`。
+
+GitHub API要求はstate directory内の`gh-api.lock`で直列化する。lock取得は最大2秒で、それ以上かかる場合monitorはstale cacheへ切り替える。
+
+label同期で削除対象が並行更新により先に消えていた場合、HTTP 404は同期済みとして扱う。
 残量を調べるには`gh api rate_limit --jq '.resources | {core: .core.remaining, graphql: .graphql.remaining}'`を実行する。
 
 最後に同期した値は`$STATE_DIR/<repo>-<pr>.workflow-review-label`へ`<head> <state>`形式で保存する。cacheを削除すると次回巡回でGitHub labelを再同期できる。

@@ -32,6 +32,12 @@ GitHub APIが遅い間も
 local task/heartbeat表示は更新する。screenshot/referenceのdirectory scanはtask開始または
 設定変更時だけ行い、毎フレーム全folderを走査しない。
 
+GitHub REST APIがrate limitを返した場合、cross-reviewは`$STATE_DIR/gh-rate-limit.json`へ共有cooldownを記録し、
+monitor・watch・label/comment同期からのGitHub要求を抑止する。monitorの描画周期は維持し、PR一覧は既存cacheから表示して
+stale状態とcooldown残秒数を示す。API要求はstate directory内で直列化し、lock取得は最大2秒で切り上げてstale cacheへ切り替える。
+待機は既定60秒から始まり、再試行後も制限が続く場合は指数的に延長し、最大30分で止める。
+`CR_GH_RATE_LIMIT_BACKOFF_SECONDS`と`CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS`で変更できる。
+
 monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`code_human_review`、または`ready_for_review`のtaskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。記録済みPRがMERGEDなら、未完了taskをphase/stateに関係なくdoneへ進める（stale/blockedを含む）。設計・契約docs taskもこの経路で完了する。PRを自動検出して紐付ける対象は従来どおりreview待ちの実装taskに限る。merge操作は行わない。
 
 `workflow-pipeline-advance`はレビュー中の実装taskについてcross-reviewの現行head判定を読み、結果をtaskの`review`へ保存する。古いheadのreportは現行判定として使わない。plan docs PRの結果も`plan.ai_review`へ同期する。`auto_plan_to_assign`がfalseのときは全員APPROVEとdocs PR MERGEDの両方を確認してからplan approveを案内する。trueのときは現HEADの全員APPROVE後、low/medium-risk planを自動approve/assignするため、OPENのdocs PRはmerge待ちにしない。high/unknown riskなどの停止理由は`needs_human`として示す。
