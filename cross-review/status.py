@@ -360,7 +360,7 @@ def tests_badge(reviews: dict[str, dict]) -> str:
     elif states == {"passed"}:
         badge = f"{GREEN}tests✓{RESET}"
     elif states == {"not_configured"}:
-        badge = f"{YELLOW}tests設定なし{RESET}"
+        badge = f"{YELLOW}tests未設定{RESET}"
     elif states == {"skipped"}:
         badge = f"{YELLOW}tests対象なし{RESET}"
     elif "unknown" in states:
@@ -376,7 +376,7 @@ def tests_badge(reviews: dict[str, dict]) -> str:
     elif "stale" in author_statuses:
         badge += f" {YELLOW}作者申告head旧{RESET}"
     elif "missing-head" in author_statuses:
-        badge += f" {YELLOW}作者テスト対象commit未記載{RESET}"
+        badge += f" {YELLOW}申告SHAなし{RESET}"
     elif "missing-current-head" in author_statuses:
         badge += f" {YELLOW}作者申告head照合不可{RESET}"
     elif "error" in author_statuses:
