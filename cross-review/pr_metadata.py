@@ -9,7 +9,7 @@ import subprocess
 import sys
 from typing import Any
 
-from gh_api_guard import cooldown_remaining, run_gh
+from gh_api_guard import cooldown_reason, cooldown_remaining, run_gh
 
 
 def _api(endpoint: str) -> Any:
@@ -100,6 +100,9 @@ def main() -> int:
     try:
         if len(sys.argv) == 2 and sys.argv[1] == "--cooldown-remaining":
             print(cooldown_remaining())
+            return 0
+        if len(sys.argv) == 2 and sys.argv[1] == "--cooldown-reason":
+            print(cooldown_reason())
             return 0
         empty_is_no_output = False
         output_as_text = False

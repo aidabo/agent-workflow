@@ -18,7 +18,17 @@ flock -n 8 || { echo "[watch] another pass is running"; exit 0; }
 
 cooldown="$(python3 "$here/pr_metadata.py" --cooldown-remaining 2>/dev/null || echo 0)"
 if [[ "$cooldown" =~ ^[1-9][0-9]*$ ]]; then
-  echo "[watch] GitHub API rate-limit cooldown active (${cooldown}s); PR polling suppressed"
+  cooldown_reason="$(python3 "$here/pr_metadata.py" --cooldown-reason 2>/dev/null || echo github_api)"
+  case "$cooldown_reason" in
+    rate_limit) cooldown_label="rate-limit" ;;
+    request_timeout) cooldown_label="request-timeout" ;;
+    *) cooldown_label="" ;;
+  esac
+  if [[ -n "$cooldown_label" ]]; then
+    echo "[watch] GitHub API $cooldown_label cooldown active (${cooldown}s); PR polling suppressed"
+  else
+    echo "[watch] GitHub API cooldown active (${cooldown}s); PR polling suppressed"
+  fi
   "$here/notify.sh" || true
   exit 0
 fi

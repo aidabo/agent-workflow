@@ -32,7 +32,7 @@ import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from gh_api_guard import cooldown_remaining
+from gh_api_guard import cooldown_reason, cooldown_remaining
 from pr_metadata import list_pull_requests, pull_request_metadata
 
 COLOR = not (os.environ.get("NO_COLOR") or os.environ.get("CR_NO_COLOR")) and (
@@ -648,6 +648,7 @@ def main() -> int:
     failed_repos: list[tuple[str, str]] = []
     uncached_repos: list[str] = []
     cooldown = cooldown_remaining()
+    cooldown_kind = cooldown_reason() if cooldown else ""
     for name, gh_repo, wt, report_dir, legacy_report_dir in repos:
         cfg = dict(base, name=name, wt=wt, report_dir=report_dir,
                    legacy_report_dir=legacy_report_dir or base["legacy_report_dir"],
@@ -696,11 +697,21 @@ def main() -> int:
                 continue
             items.append(classify(pr, cfg, running))
 
+    if not cooldown:
+        cooldown = cooldown_remaining()
+        if cooldown:
+            cooldown_kind = cooldown_reason()
+            deferred = [(name, reason) for name, reason in failed_repos if "cooldown active" in reason]
+            uncached_repos.extend(name for name, _reason in deferred)
+            failed_repos = [(name, reason) for name, reason in failed_repos if "cooldown active" not in reason]
+
     if cooldown:
         minutes, seconds = divmod(cooldown, 60)
+        reason = {"rate_limit": "rate limit", "request_timeout": "request timeout"}.get(
+            cooldown_kind, "GitHub API")
         oldest = max((age for _name, age in stale_repos), default=None)
         cache_age = f" · cache oldest {age_text(oldest)}" if oldest is not None else ""
-        errors.append(f"  {YELLOW}GitHub cooldown: polling paused · auto retry in {minutes}:{seconds:02d}"
+        errors.append(f"  {YELLOW}GitHub cooldown ({reason}): polling paused · auto retry in {minutes}:{seconds:02d}"
                       f"{cache_age}{RESET}")
         if uncached_repos:
             errors.append(f"  {YELLOW}No cached PR data: {', '.join(uncached_repos)}{RESET}")
