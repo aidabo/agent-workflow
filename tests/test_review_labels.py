@@ -169,6 +169,38 @@ class ReviewLabelTests(unittest.TestCase):
         self.assertEqual(len(colors), len(set(colors)))
         self.assertNotIn("followup-active", REVIEW_STATES)
 
+    def test_label_delete_404_is_treated_as_already_removed(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append((command, kwargs))
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout=json.dumps({"base": {"ref": "main"}, "labels": [
+                    {"name": "author:claude"}, {"name": "provider:claude"},
+                    {"name": "workflow:reviewed"},
+                ]}), returncode=0, stderr="")
+            if command[:4] == ["gh", "api", "-X", "DELETE"]:
+                return SimpleNamespace(stdout="", stderr="gh: Label does not exist (HTTP 404)", returncode=1)
+            return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run):
+            sync_labels("owner/repo", 17, "approved", "codex")
+
+        self.assertTrue(any(command[:4] == ["gh", "api", "-X", "DELETE"] for command, _ in calls))
+
+    def test_non_404_label_delete_failure_is_preserved(self):
+        def run(command, **kwargs):
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout=json.dumps({"base": {"ref": "main"}, "labels": [
+                    {"name": "author:claude"}, {"name": "provider:claude"},
+                ]}), returncode=0, stderr="")
+            if command[:4] == ["gh", "api", "-X", "DELETE"]:
+                return SimpleNamespace(stdout="", stderr="HTTP 500", returncode=1)
+            return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run), self.assertRaises(subprocess.CalledProcessError):
+            sync_labels("owner/repo", 17, "approved", "codex")
+
     def test_review_label_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

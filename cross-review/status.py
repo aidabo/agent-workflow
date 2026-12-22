@@ -32,6 +32,7 @@ import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+from pr_metadata import list_pull_requests, pull_request_metadata
 
 COLOR = not (os.environ.get("NO_COLOR") or os.environ.get("CR_NO_COLOR")) and (
     sys.stdout.isatty() or os.environ.get("FORCE_COLOR"))
@@ -537,12 +538,13 @@ def render_line(it: dict, repo_w: int, max_width: int = 0) -> str:
 
 def history(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     """Every review round of one PR, oldest first — what to look at before deciding."""
-    res = subprocess.run(["gh", "pr", "view", str(num), "-R", gh_repo, "--json", "title,state,headRefOid,commits"],
-                         capture_output=True, text=True)
-    pr = json.loads(res.stdout) if res.returncode == 0 and res.stdout else {}
+    try:
+        pr = pull_request_metadata(gh_repo, num)
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        pr = {}
     head = (pr.get("headRefOid") or "")[:8]
     print(f"{BOLD}{repo} #{num}{RESET} {pr.get('title', '')}  {DIM}{pr.get('state', '?')} · head {head or '?'}"
-          f" · {len(pr.get('commits') or [])} commits{RESET}")
+          f" · {pr.get('commitCount', 0)} commits{RESET}")
     rounds, report_dir = review_source(cfg, repo, num, pr.get("state", ""))
     if not rounds:
         print(f"  {DIM}まだレビューされていません{RESET}")
@@ -567,20 +569,12 @@ def history(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
 def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     """Return only completed reviews for the pull request's current head."""
     try:
-        result = subprocess.run(
-            ["gh", "pr", "view", str(num), "-R", gh_repo, "--json", "title,state,headRefOid,labels,url"],
-            capture_output=True, text=True, timeout=float(os.environ.get("CR_GH_TIMEOUT", "12")), check=False,
-        )
+        pr = pull_request_metadata(gh_repo, num)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(json.dumps({"error": f"GitHub PR lookup failed: {type(exc).__name__}"}))
         return 2
-    if result.returncode != 0:
-        print(json.dumps({"error": "GitHub PR lookup failed"}))
-        return 2
-    try:
-        pr = json.loads(result.stdout)
-    except (ValueError, TypeError, json.JSONDecodeError):
-        print(json.dumps({"error": "GitHub returned invalid PR metadata"}))
+    except (RuntimeError, ValueError) as exc:
+        print(json.dumps({"error": f"GitHub PR lookup failed: {str(exc).splitlines()[0]}"}))
         return 2
     head = str(pr.get("headRefOid") or "")
     rounds, report_dir = review_source(cfg, repo, num, pr.get("state", ""))
@@ -672,36 +666,27 @@ def main() -> int:
         cfg = dict(base, name=name, wt=wt, report_dir=report_dir,
                    legacy_report_dir=legacy_report_dir or base["legacy_report_dir"],
                    trusted=base["trusted"] or gh_repo.split("/")[0])
-        command = [
-            "gh", "pr", "list", "-R", gh_repo, "--state", "all", "-L", "40", "--json",
-            "number,title,state,headRefOid,baseRefName,isDraft,labels,isCrossRepository,author,updatedAt,mergedAt,closedAt",
-        ]
         try:
             gh_timeout = float(os.environ.get("CR_GH_TIMEOUT", "12"))
         except ValueError:
             gh_timeout = 12
         try:
-            res = subprocess.run(command, capture_output=True, text=True, timeout=gh_timeout)
+            os.environ.setdefault("CR_GH_TIMEOUT", str(gh_timeout))
+            prs = list_pull_requests(gh_repo, "all", limit=40)
         except subprocess.TimeoutExpired:
-            res = None
+            prs = None
             reason = f"timeout {gh_timeout:g}s"
         except OSError as exc:
-            res = None
+            prs = None
             reason = str(exc).splitlines()[0]
-        else:
-            reason = (res.stderr or "").strip().splitlines()[0] if res.returncode != 0 and (res.stderr or "").strip() else "unknown error"
-        prs = None
-        if res is not None and res.returncode == 0:
+        except (RuntimeError, ValueError) as exc:
+            prs = None
+            reason = str(exc).splitlines()[0]
+        if prs is not None:
             try:
-                parsed = json.loads(res.stdout or "[]")
-                prs = parsed if isinstance(parsed, list) else None
-            except (ValueError, TypeError, json.JSONDecodeError):
-                reason = "invalid JSON response"
-            if prs is not None:
-                try:
-                    save_pr_cache(base["state_dir"], name, gh_repo, prs)
-                except OSError:
-                    pass
+                save_pr_cache(base["state_dir"], name, gh_repo, prs)
+            except OSError:
+                pass
         if prs is None:
             try:
                 cache_max_age = float(os.environ.get("CROSS_REVIEW_CACHE_MAX_AGE_SECONDS", "86400"))

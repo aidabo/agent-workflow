@@ -38,7 +38,7 @@ for entry in "${REPOS[@]}"; do
 done
 [[ -n "$gh_repo" ]] || { echo "unknown cross-review repo: $repo_name" >&2; exit 64; }
 
-json="$(gh pr view "$pr_number" -R "$gh_repo" --json state,isDraft,baseRefName,headRefOid,labels,author)"
+json="$(python3 "$here/cross-review/pr_metadata.py" "$gh_repo" "$pr_number")"
 agent="$(python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((x["name"].split(":",1)[1] for x in d.get("labels",[]) if x["name"].startswith("author:")), ""))' <<<"$json")"
 [[ -n "$agent" ]] || { echo "missing author:<agent> label" >&2; exit 2; }
 reviewers="$(reviewers_for "$agent")"

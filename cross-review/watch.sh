@@ -22,8 +22,7 @@ for entry in "${REPOS[@]}"; do
     # the per-PR lock and bounded global review slots; the next cron pass can
     # therefore discover newly opened PRs immediately.
     "$here/cross-review.sh" "$name" "$pr" 8>&- &
-  done < <(gh pr list -R "$gh_repo" --state open --json number,isDraft,labels \
-    -q '.[] | select(.isDraft|not) | select([.labels[].name] | index("no-cross-review") | not) | .number' 2>/dev/null)
+  done < <(python3 "$here/pr_list.py" "$gh_repo" open --exclude-drafts --exclude-label no-cross-review)
 done
 
 # 未通知のレビューを、手すきのエージェントに届ける（前の巡回で作業中だった分も）

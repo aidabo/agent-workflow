@@ -531,7 +531,7 @@ for i in "${!pids[@]}"; do
     touch "$STATE_DIR/$repo_name-$pr-$short-$r.done"
     log "done: $r"
     if [[ "$post" == 1 ]]; then
-      gh pr comment "$pr" -R "$gh_repo" --body-file "$out" >/dev/null && log "posted comment ($r)"
+      python3 "$here/post_comment.py" "$gh_repo" "$pr" "$out" >/dev/null && log "posted comment ($r)"
     fi
     if [[ "$author" != unknown ]]; then
       mkdir -p "$INBOX_DIR/$author"
