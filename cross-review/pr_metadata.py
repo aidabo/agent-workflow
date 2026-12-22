@@ -111,7 +111,9 @@ def main() -> int:
             value = first_commit_oid(sys.argv[2], int(sys.argv[3]))
         else:
             raise ValueError("usage: pr_metadata.py <owner/repo> <pr-number> | --list <owner/repo> <open|closed|all> | --find-head <owner/repo> <branch> | --first-commit <owner/repo> <pr-number>")
-        if not (empty_is_no_output and value is None):
+        if len(sys.argv) == 4 and sys.argv[1] == "--first-commit":
+            print(value or "")
+        elif not (empty_is_no_output and value is None):
             print(json.dumps(value))
         return 0
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
