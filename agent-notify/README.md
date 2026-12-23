@@ -42,6 +42,7 @@ A separate tmux session, `agent-workflow-monitor`, shows the cross-review status
 - after GitHub reports an assigned task's PR as `MERGED`, the monitor marks that task done, assigns the next dependency-ready task to the same configured worker pool, and delivers the assignment to a unique idle matching pane. No manual "continue" message is required; busy or ambiguous panes keep the event queued. A manually started monitor discovers worker CLIs from `AGENTS_YAML` or the workspace `agents.yaml`; `start-agents.sh --no-assign` disables this automatic assignment persistently through the state-root marker. Re-running `monitor.sh` safely respawns only the board pane so changed auto-assign settings apply to an existing monitor session without interrupting workers.
 - below that, one line per session with each AI pane (claude / codex / deepseek, found from the pane's processes): 作業中 / 確認待ち (dialog or permission prompt) / 入力途中 / 待機
 - `python3 status.py --once` prints the board once; `AGENTS_MONITOR_SESSION` changes the session name
+- the first monitor row shows cached GitHub Core API usage; `AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL` controls the refresh interval (default 300 seconds)
 - task section: `a` toggles whether unassigned/pending tasks are included (completed tasks remain visible); `j`/`k` or Up/Down scrolls, and `g`/`G` jumps to the beginning/end
 
 ## Turning Discord off / on
