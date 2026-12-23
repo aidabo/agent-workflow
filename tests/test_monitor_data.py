@@ -57,6 +57,30 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("verification-matrix.md,provider-feasibility.md,security-decision.md", line)
         self.assertIn("次=指摘を確認してplan-workを再開", line)
 
+    def test_workflow_warning_preserves_worktree_recovery_details(self):
+        plans = [{
+            "plan_id": "plan-ghapp",
+            "status": "draft",
+            "updated_at": "2026-12-14T10:00:00Z",
+            "ai_review": {
+                "status": "needs_human",
+                "critic_findings": [
+                    "dirty_files=src/a.py,docs/b.md; next=commit or stash then retry workflow-pipeline-advance; repo=/workspace/agent-workflow; branch=main; expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp; expected_docs_branch=docs/workflow-plan-ghapp"
+                ],
+            },
+            "workflow_automation": {
+                "blocked": {
+                    "reason": "dirty_files=src/a.py,docs/b.md; next=commit or stash then retry workflow-pipeline-advance; repo=/workspace/agent-workflow; branch=main; expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp; expected_docs_branch=docs/workflow-plan-ghapp",
+                    "retryable": True,
+                },
+            },
+        }]
+        line = workflow_warning_line(plans)
+        self.assertIn("dirty_files=src/a.py,docs/b.md", line)
+        self.assertIn("next=commit or stash then retry", line)
+        action = workflow_human_action_line(plans)
+        self.assertIn("dirty fileをcommit/stashして再試行", action)
+
     def test_workflow_warning_tolerates_malformed_findings_and_finds_older_stopped_plan(self):
         line = workflow_warning_line([
             {"plan_id": "new-plan", "status": "draft", "updated_at": "2026-12-14T11:00:00Z", "ai_review": {"status": "pending", "critic_findings": None}},

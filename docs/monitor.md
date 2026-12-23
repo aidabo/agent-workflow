@@ -117,7 +117,7 @@ JSONの内部state操作を直接覚える必要はない。
 
 draft planのAI reviewが`needs_human`／`changes_requested`、fanoutが`needs_human`、またはcritic/verifierの指摘が残っている場合は、計画欄に赤太字の
 `⚠ WARNING 人の判断が必要`を表示する。`不足=...`が付く場合は、不足しているevidenceファイルを示す。これは「待機」ではなく、指摘を確認して
-plan-workを再開する停止点である。`@orch status`のJSONにも同じ内容を`workflow_warning`として含める。
+plan-workを再開する停止点である。対象repo/worktreeが原因の場合は、dirty file・予定docs worktree/branch・再開commandも同じwarning/actionに含める。`@orch status`のJSONにも同じ内容を`workflow_warning`として含める。
 
 未割当taskは状態、待機理由、次のステップを順に表示する。例えば `plan=draft` のtaskは
 `次=planレビュー/承認後に割当`と表示し、計画欄でagentか人の担当を確認できるようにする。
