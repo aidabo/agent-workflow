@@ -102,7 +102,7 @@ plan IDの直後に置き、担当が人かagentかを明記する。agentがtas
 
 計画・設計欄は履歴一覧ではなく、workflowの現在地カードである。実例は`現在: plan/taskレビュー中 | 担当=codex | 次=完了後にreview確認 | 計画=plan-x (計画名) | 入力=自動送信済み`、
 review完了後は`現在: review確認待ち | 担当=... | 次=人がreview結果を確認 | 計画=plan-x (計画名)`と表示する。plan操作待ちは
-`現在: 人:内容確認→approve | 次=... | 計画=plan-x (計画名)`のように表示する。計画IDを先頭に固定し、タイトルは表示幅に合わせて省略するため、狭いpaneでもID・担当・次操作を優先して表示する。完了条件欄はまだ表示しない。
+`現在: 人:内容確認→approve | 計画=plan-x (計画名)`のように表示し、次操作はlabel内の`人:`／`agent:`で示す。計画IDを先頭に固定し、タイトルは表示幅に合わせて省略するため、狭いpaneでもID・担当・次操作を優先して表示する。完了条件欄はまだ表示しない。
 artifact表とtask件数は根拠の詳細であり、現在地の代替ではない。review結果の返却はorchestratorの`@orch status`で確認し、
 確認後は`@orch review ack <event_id>`で消費する。`event_id`は`@orch status`の`review_returns[].event_id`から取得する。ackしない返却は未消費として次回statusにも残るが、planが承認済みで、返却の完了時刻が承認時刻以前の解決済み返却は表示から自動除外する。承認時刻や完了時刻を判定できない返却は安全側で表示を残す。
 
