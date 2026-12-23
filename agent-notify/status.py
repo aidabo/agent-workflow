@@ -674,10 +674,15 @@ class ReviewStatus:
             if not self.lines:
                 return []
             stamp = f"  {DIM}({datetime.fromtimestamp(self.updated):%H:%M:%S} 更新){RESET}" if self.updated else ""
-            first = self.lines[0] + stamp
             columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
-            if columns and display_width(ANSI.sub("", first)) > columns:
-                first = truncate_ansi(first, columns)
+            if columns and stamp:
+                stamp_width = display_width(ANSI.sub("", stamp))
+                summary = truncate_ansi(self.lines[0], max(1, columns - stamp_width))
+                first = summary + stamp
+            else:
+                first = self.lines[0] + stamp
+                if columns and display_width(ANSI.sub("", first)) > columns:
+                    first = truncate_ansi(first, columns)
             return [first, *self.lines[1:]]
 
 

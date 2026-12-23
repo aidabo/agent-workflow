@@ -65,6 +65,18 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30), 45)
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL", 10), 15)
 
+    def test_review_summary_keeps_update_stamp_when_pr_rows_use_full_width(self):
+        review = STATUS.ReviewStatus.__new__(STATUS.ReviewStatus)
+        review.lines = ["cross-review " + ("APPROVED " * 20)]
+        review.updated = time.time()
+        review.lock = STATUS.threading.Lock()
+        with patch.object(STATUS.sys, "stdout", _TTY()), \
+             patch.object(STATUS.shutil, "get_terminal_size", return_value=os.terminal_size((60, 24))):
+            line = review.render()[0]
+        plain = STATUS.ANSI.sub("", line)
+        self.assertIn("更新", plain)
+        self.assertLessEqual(STATUS.display_width(plain), 60)
+
     def test_pipeline_colors_only_pipeline_rows(self):
         warning = "  ⚠ WARNING Queue review state needs a person"
         self.assertEqual(STATUS.color_pipeline_line(warning), warning)
