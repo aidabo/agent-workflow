@@ -87,6 +87,9 @@ monitorの1行目にはGitHub Core APIの使用量を
 キャッシュし、`AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL`（秒）で変更できる。取得失敗時は
 `gh: unavailable`と表示し、monitorの描画は継続する。
 
+cross-reviewのPR行は、boardの横幅全体を使ってタイトルとreviewer結果を表示する。`q`でboardを終了すると、
+同じmonitor session内の`review — live` paneも終了する。
+
 計画欄は、計画ID、次の操作、状態、review、task数を短い列として表示する。例えば
 `計画 plan-x 次=人:内容確認→approve draft review=approved task= 2` のように表示する。次の操作を
 plan IDの直後に置き、担当が人かagentかを明記する。agentがtask草案やreview指摘へ対応する段階は
