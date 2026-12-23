@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .status import assignment_lock, append_pipeline_event, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
+from .task_lifecycle import lifecycle_error
 
 
 COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "adopt", "summary", "explain-video", "review-ack"}
@@ -282,6 +283,13 @@ def adopt_project_task(root: Path, workspace: Path, project: str, task_id: str, 
     if len(matches) != 1:
         raise ValueError(f"project task does not exist or is ambiguous: {project}/{task_id}")
     source_task = matches[0]
+    tracking_complete = source_task.get("tracking_complete") is True
+    lifecycle_status = source_task.get("lifecycle_status") if tracking_complete else "paused"
+    lifecycle_next_action = (
+        source_task.get("next_action")
+        if tracking_complete
+        else "source task must record lifecycle_status and next_action before assignment"
+    )
     plan_id = safe_id(str(source_task.get("plan_id") or ""), "plan_id")
     plans = [plan for plan in artifacts["plans"] if plan.get("project") == project and plan.get("plan_id") == plan_id]
     if len(plans) != 1:
@@ -342,7 +350,9 @@ def adopt_project_task(root: Path, workspace: Path, project: str, task_id: str, 
             "plan_id": plan_id,
             "summary": source_task.get("title") or task_id,
             "goal": f"Complete the approved task described in {', '.join(provenance['task_source_paths'])}.",
-            "next_action": f"Read source documents under {source_task.get('repo_dir')}; create a dedicated worktree from origin/main, and confirm acceptance criteria before editing.",
+            "next_action": lifecycle_next_action,
+            "lifecycle_status": lifecycle_status,
+            "tracking_source_complete": tracking_complete,
             "acceptance_criteria": [],
             "acceptance_criteria_source": "not extracted from Markdown metadata; confirm from source documents before assignment",
             "phase": "docs",

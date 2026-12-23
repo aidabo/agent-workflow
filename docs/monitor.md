@@ -186,6 +186,11 @@ plan IDを持たないpipeline管理外のlegacy taskは、広いpaneのartifact
 
 `割当済みtaskなし（未割当 N件）`は実行担当がまだ決まっていない状態を示す。端末高さ・幅により表示を省略する場合も、可能な範囲で`… 他 N 未割当: task-id(reason)`としてtask IDと待機理由を表示する。
 
+設計taskの行には life=<continue|paused|blocked|cancelled|done> と 次=<next_action> を表示する。
+life または next_action が欠落した非cross-reviewの設計taskは tracking=missing として割当待ちにし、
+計画欄の次操作を lifecycle_statusとnext_actionを記録 にする。設計だけ作られて継続・停止が不明な
+課題（例: Social Push Relay）をmonitorから消さず、再開・停止の判断を追跡する。
+
 ## 表示すべき状態
 
 | 表示 | 意味 |

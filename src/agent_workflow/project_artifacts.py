@@ -9,13 +9,18 @@ from pathlib import Path
 from typing import Any
 
 from .context import check_path, context_projects, expand_path
+from .task_lifecycle import LIFECYCLE_STATUSES
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 PLAN_RE = re.compile(r"^\s*-\s*plan\s*:\s*`?([A-Za-z0-9._-]+)`?(?:\s*\(([^)]*)\))?\s*$", re.I)
 TASK_RE = re.compile(r"^\s*-\s*task\s*:\s*`?([A-Za-z0-9._-]+)`?(?:\s*\(([^)]*)\))?\s*$", re.I)
 STATUS_RE = re.compile(r"^\s*-\s*status\s*:\s*(.*?)\s*$", re.I)
+LIFECYCLE_RE = re.compile(r"^\s*-\s*(?:lifecycle(?:_status)?|tracking(?:_status)?)\s*:\s*(.*?)\s*$", re.I)
+NEXT_ACTION_RE = re.compile(r"^\s*-\s*next[_ ]action\s*:\s*(.*?)\s*$", re.I)
 TITLE_RE = re.compile(r"^\s*#\s+(.+?)\s*$")
 MAX_MARKDOWN_BYTES = 1_000_000
+PLAN_INLINE_RE = re.compile(r"(?:^|\s)(?:plan|plan_id)\s*:\s*\x60?([A-Za-z0-9._-]+)\x60?", re.I)
+OWNER_TASK_RE = re.compile(r"\|\s*([A-Za-z0-9._-]+)\s*\|\s*G(?:-pre|\d+)\b", re.I)
 
 
 def _modified(path: Path) -> str | None:
@@ -33,6 +38,7 @@ def _read_metadata(path: Path) -> tuple[dict[str, str], str | None]:
     except (OSError, UnicodeError):
         return {}, "could not read Markdown file"
     result: dict[str, str] = {}
+    task_ids: list[str] = []
     fence_marker: str | None = None
     for line in lines[:40]:
         fence = re.match(r"^\s*(```+|~~~+)", line)
@@ -50,11 +56,27 @@ def _read_metadata(path: Path) -> tuple[dict[str, str], str | None]:
             match = pattern.match(line)
             if match:
                 result[key] = match.group(1)
+                if key == "task_id":
+                    task_ids.append(match.group(1))
                 if match.group(2):
                     result[key + "_status"] = match.group(2).strip()
+        inline_plan = PLAN_INLINE_RE.search(line)
+        if inline_plan:
+            result["plan_id"] = inline_plan.group(1).rstrip(".")
+        owner_task = OWNER_TASK_RE.search(line)
+        if owner_task:
+            task_ids.append(owner_task.group(1))
         match = STATUS_RE.match(line)
         if match:
             result["status"] = match.group(1).strip().strip("* ")
+        match = LIFECYCLE_RE.match(line)
+        if match:
+            result["lifecycle_status"] = match.group(1).strip().strip("* ").lower()
+        match = NEXT_ACTION_RE.match(line)
+        if match:
+            result["next_action"] = match.group(1).strip().strip("* ")
+    if task_ids:
+        result["task_ids"] = ",".join(dict.fromkeys(task_ids))
     return result, None
 
 
@@ -126,7 +148,7 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
             modified_at = _modified(source)
             if modified_at is None:
                 continue
-            if metadata.get("plan_id") and source.name == "plan.md":
+            if metadata.get("plan_id") and source.name in {"plan.md", "verification-matrix.md"}:
                 plans.append({
                     "project": name, "repo": config.get("repo"), "repo_dir": str(repo), "plan_id": metadata["plan_id"],
                     "title": metadata.get("title") or metadata["plan_id"],
@@ -134,8 +156,11 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
                     "source_kind": "markdown", "source_path": _source_path(source, workspace),
                     "modified_at": modified_at,
                 })
-            task_id = metadata.get("task_id")
-            if task_id and SAFE_ID.fullmatch(task_id):
+            metadata_task_ids = [
+                item for item in str(metadata.get("task_ids") or metadata.get("task_id") or "").split(",")
+                if SAFE_ID.fullmatch(item)
+            ]
+            for task_id in metadata_task_ids:
                 key = (name, task_id)
                 record = tasks_by_project.get(key)
                 source_path = _source_path(source, workspace)
@@ -148,6 +173,8 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
                         "source_paths": [], "modified_at": modified_at,
                         "_status_explicit": bool(metadata.get("status")),
                         "_status_modified_at": modified_at if metadata.get("status") else "",
+                        "lifecycle_status": metadata.get("lifecycle_status"),
+                        "next_action": metadata.get("next_action"),
                     }
                     tasks_by_project[key] = record
                 elif metadata.get("status"):
@@ -161,9 +188,22 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
                 record["modified_at"] = max(record["modified_at"], modified_at)
                 if not record.get("plan_id") and metadata.get("plan_id"):
                     record["plan_id"] = metadata["plan_id"]
+                if metadata.get("lifecycle_status"):
+                    record["lifecycle_status"] = metadata["lifecycle_status"]
+                if metadata.get("next_action"):
+                    record["next_action"] = metadata["next_action"]
     for task in tasks_by_project.values():
         task.pop("_status_explicit", None)
         task.pop("_status_modified_at", None)
         task["source_paths"] = sorted(set(task["source_paths"]))
+        lifecycle = task.get("lifecycle_status")
+        next_action = task.get("next_action")
+        task["tracking_complete"] = lifecycle in LIFECYCLE_STATUSES and isinstance(next_action, str) and bool(next_action.strip())
+        matrix_source = any(path.endswith("/verification-matrix.md") for path in task["source_paths"])
+        if (lifecycle is not None or next_action is not None or matrix_source) and not task["tracking_complete"]:
+            warnings.append(
+                f"{task['project']}: task {task['task_id']} requires lifecycle_status "
+                "(continue/paused/blocked/cancelled/done) and next_action"
+            )
     return {"plans": plans, "tasks": sorted(tasks_by_project.values(), key=lambda item: (item["project"], item["task_id"])),
             "warnings": warnings}

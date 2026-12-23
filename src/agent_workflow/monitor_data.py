@@ -8,6 +8,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 from .workflow_config import load_workspace_workflow_config
+from .task_lifecycle import tracking_missing
 
 
 WORKFLOW_SEPARATOR = " ━━━▶ "
@@ -160,6 +161,8 @@ def execution_context_reason(task: dict, records: list[dict]) -> str | None:
 def unassigned_reason(task: dict, by_id: dict[str, dict], plans: dict[str, dict], records: list[dict]) -> str:
     if task.get("state") not in {None, "idle"} or task.get("task_status") not in {None, "planned", "ready"}:
         return f"状態={task.get('state', '?')}/{task.get('task_status', '?')}"
+    if tracking_missing(task):
+        return "tracking=missing"
     plan_id = task.get("plan_id")
     plan = plans.get(plan_id) if isinstance(plan_id, str) else None
     if not isinstance(plan, dict):
@@ -341,6 +344,8 @@ def unassigned_next_step(reason: str) -> str:
     """Translate an assignment blocker into the action visible to the operator."""
     if reason == "plan=missing":
         return "planの作成/登録"
+    if reason == "tracking=missing":
+        return "lifecycle_statusとnext_actionを記録"
     if reason.startswith("plan="):
         return "planレビュー/承認後に割当"
     if reason.startswith("revision-review=") and reason.endswith("-invalid"):
@@ -497,7 +502,9 @@ def workflow_artifact_lines(requirements: list[dict], plan_records: list[dict], 
         task_name = task.get("summary") or task.get("task_id") or "未作成"
         task_state = task.get("task_status") or task.get("state") or ""
         task_agent = task.get("agent") or "未割当"
-        task_detail = f"{task_name} [{task_state}] {task_agent}".strip()
+        lifecycle = task.get("lifecycle_status") or "tracking-missing"
+        next_action = short_text(task.get("next_action") or "next_action未記載", 32)
+        task_detail = f"{task_name} [{task_state}/{lifecycle}] {task_agent} 次={next_action}".strip()
         task_plan_id = task.get("plan_id")
         group = "current" if task_plan_id == plan_id else "legacy"
         group_changed = group != previous_group
@@ -1060,6 +1067,8 @@ def format_task_lines(root: Path | None = None, max_rows: int = 8, records: list
         next_action = short_text(record.get("next_action"), 48)
         detail_action = truncate_display(next_action or '-', 8) if checkpoint_info else next_action or '-'
         detail = f"次={detail_action}"
+        if record.get("lifecycle_status"):
+            detail += f" life={short_text(record.get('lifecycle_status'), 12)}"
         if checkpoint_info:
             detail += checkpoint_info
         if pr != "-":

@@ -22,6 +22,7 @@ from typing import Any
 from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
 from .workflow_config import load_workspace_workflow_config
+from .task_lifecycle import LIFECYCLE_STATUSES, lifecycle_error
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -248,7 +249,8 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         "agent": agent,
         "summary": args.summary,
         "goal": args.goal,
-        "next_action": args.next_action,
+        "next_action": args.next_action or args.goal,
+        "lifecycle_status": args.lifecycle_status or "continue",
         "repo": args.repo,
         "repo_dir": args.repo_dir,
         "branch": args.branch,
@@ -1458,7 +1460,8 @@ def command_revision_create(args: argparse.Namespace) -> int:
             raise ValueError("source task has invalid revision")
         values = {
             "task_id": task_id, "plan_id": plan_id, "agent": None,
-            "summary": args.summary, "goal": args.goal, "next_action": args.next_action,
+            "summary": args.summary, "goal": args.goal, "next_action": args.next_action or args.goal,
+            "lifecycle_status": source.get("lifecycle_status") or "continue",
             "acceptance_criteria": source.get("acceptance_criteria", []), "phase": "docs",
             "depends_on": source.get("depends_on", []),
             "state": "idle", "task_status": "ready", "pipeline_managed": True,
@@ -2544,9 +2547,11 @@ def common_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--phase")
     parser.add_argument("--state")
     parser.add_argument("--task-status")
+    parser.add_argument("--lifecycle-status", choices=sorted(LIFECYCLE_STATUSES))
     parser.add_argument("--review-status", choices=sorted(REVIEW_STATUSES))
     parser.add_argument("--review-summary")
     parser.add_argument("--goal")
+    parser.add_argument("--next-action")
     parser.add_argument("--branch")
     parser.add_argument("--base-branch")
     parser.add_argument("--purpose-key")
@@ -2635,6 +2640,7 @@ def task_create_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--summary", required=True)
     parser.add_argument("--goal", required=True)
     parser.add_argument("--next-action")
+    parser.add_argument("--lifecycle-status", choices=sorted(LIFECYCLE_STATUSES), default="continue")
     parser.add_argument("--acceptance-criteria", action="append", default=[])
     parser.add_argument("--depends-on", action="append", default=[])
     parser.add_argument("--agent")
@@ -2700,6 +2706,7 @@ def command_status(args: argparse.Namespace) -> int:
     validate_enum(args.state, STATES, "state")
     validate_enum(args.task_status, TASK_STATUSES, "task_status")
     validate_enum(args.review_status, REVIEW_STATUSES, "review_status")
+    validate_enum(args.lifecycle_status, LIFECYCLE_STATUSES, "lifecycle_status")
     for label, value in vars(args).items():
         if isinstance(value, str):
             reject_secret(value, label)
@@ -2734,10 +2741,17 @@ def command_status(args: argparse.Namespace) -> int:
     effective_task_status = task_status if task_status is not None else previous_task.get("task_status")
     effective_state = state if state is not None else previous_task.get("state")
     validate_combination(effective_phase, effective_state, effective_task_status)
+    effective_lifecycle = args.lifecycle_status if args.lifecycle_status is not None else previous_task.get("lifecycle_status")
+    effective_next_action = args.next_action if args.next_action is not None else previous_task.get("next_action")
+    tracking = {**previous_task, "phase": effective_phase, "lifecycle_status": effective_lifecycle,
+                "next_action": effective_next_action}
+    if lifecycle_error(tracking):
+        raise ValueError(f"design task requires lifecycle_status and next_action: {task_id}")
 
     task_updates = {
         "task_id": task_id, "agent": agent, "repo": args.repo, "repo_dir": args.repo_dir,
         "purpose_key": args.purpose_key, "phase": args.phase, "state": state, "task_status": task_status, "goal": args.goal,
+        "lifecycle_status": args.lifecycle_status, "next_action": args.next_action,
         "pr": args.pr, "branch": args.branch, "base_branch": args.base_branch, "commit": args.commit,
         "test": ({"status": args.test_status, "summary": args.test_summary}
                   if args.test_status or args.test_summary else None),
@@ -2786,7 +2800,7 @@ def command_status(args: argparse.Namespace) -> int:
         value is not None for value in (
             args.repo, args.repo_dir, args.phase, args.state, args.task_status, args.goal,
             args.branch, args.commit, args.pr, args.test_status, args.test_summary,
-            args.event, args.blocked_reason,
+            args.event, args.blocked_reason, args.lifecycle_status, args.next_action,
             args.review_status, args.review_summary,
         )
     )
