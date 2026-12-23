@@ -65,20 +65,21 @@ class MonitorDataTests(unittest.TestCase):
             "ai_review": {
                 "status": "needs_human",
                 "critic_findings": [
-                    "docs PR creation failed: target repository worktree is dirty; repo=/workspace/agent-workflow; expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp; dirty_files=src/a.py,docs/b.md; next=commit or stash the listed changes, then retry workflow-pipeline-advance"
+                    "dirty_files=src/a.py,docs/b.md; next=commit or stash then retry workflow-pipeline-advance; repo=/workspace/agent-workflow; branch=main; expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp; expected_docs_branch=docs/workflow-plan-ghapp"
                 ],
             },
             "workflow_automation": {
                 "blocked": {
-                    "reason": "docs PR creation failed: target repository worktree is dirty; repo=/workspace/agent-workflow; expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp; dirty_files=src/a.py,docs/b.md; next=commit or stash the listed changes, then retry workflow-pipeline-advance",
+                    "reason": "dirty_files=src/a.py,docs/b.md; next=commit or stash then retry workflow-pipeline-advance; repo=/workspace/agent-workflow; branch=main; expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp; expected_docs_branch=docs/workflow-plan-ghapp",
                     "retryable": True,
                 },
             },
         }]
         line = workflow_warning_line(plans)
-        self.assertIn("expected_docs_worktree=/w", line)
+        self.assertIn("dirty_files=src/a.py,docs/b.md", line)
+        self.assertIn("next=commit or stash then retry", line)
         action = workflow_human_action_line(plans)
-        self.assertIn("dirty_files=src/a.py,docs/b.md", action)
+        self.assertIn("dirty fileをcommit/stashして再試行", action)
 
     def test_workflow_warning_tolerates_malformed_findings_and_finds_older_stopped_plan(self):
         line = workflow_warning_line([

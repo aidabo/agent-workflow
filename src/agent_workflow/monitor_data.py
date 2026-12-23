@@ -805,7 +805,10 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
     if blocked.get("retryable") is not True:
         return "  人の操作: cross-review停止理由を確認 | 確認: @orch status"
     plan_id = copyable_id(plan.get("plan_id", "?"))
-    reason = short_text(blocked.get("reason") or "停止理由の解消", 240)
+    blocked_reason = str(blocked.get("reason") or "停止理由の解消")
+    if "dirty_files=" in blocked_reason:
+        return f"  人の操作: dirty fileをcommit/stashして再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
+    reason = short_text(blocked_reason, 240)
     return f"  人の操作: {reason}の解消後に再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
 
 
