@@ -479,11 +479,36 @@ class MonitorDataTests(unittest.TestCase):
                 "plan_work": True, "state": "busy", "task_status": "in_progress",
                 "agent": "deepseek", "updated_at": "2026-12-23T10:01:00Z",
             }))
-            lines = format_orchestrator_lines(root)
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 28))):
+                lines = format_orchestrator_lines(root)
             current = next(line for line in lines if "現在:" in line)
-            self.assertIn("Phase 0 GitHub App導入判断", current)
-            self.assertIn("plan-interview-2c874345", current)
+            self.assertIn("Phase 0 GitHub App", current)
+            self.assertIn("plan-interview-2c8743", current)
+            self.assertIn("担当=deepseek", current)
+            self.assertIn("次=完了後にreview確認", current)
             self.assertNotIn("plan=plan-interview", current)
+
+    def test_current_line_keeps_actions_visible_at_minimum_width(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            plan_id = "plan-interview-2c874345-152d-436b-9637-d59504cb8219"
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": plan_id, "status": "draft",
+                "title": "Phase 0 GitHub App導入判断とrate limit検証",
+            }))
+            (root / "tasks/work.json").write_text(json.dumps({
+                "task_id": "plan-work-draft-plan", "plan_id": plan_id,
+                "plan_work": True, "state": "busy", "task_status": "in_progress",
+                "agent": "deepseek",
+            }))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((112, 28))):
+                lines = format_orchestrator_lines(root)
+            current = next(line for line in lines if "現在:" in line)
+            self.assertIn("担当=deepseek", current)
+            self.assertIn("次=完了後にreview確認", current)
+            self.assertIn("plan-interview-2c8743", current)
 
     def test_workflow_plan_label_falls_back_to_id(self):
         self.assertEqual(workflow_plan_label({"plan_id": "plan-only"}), "plan-only")
