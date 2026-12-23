@@ -200,6 +200,9 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
         next_action = task.get("next_action")
         task["tracking_complete"] = lifecycle in LIFECYCLE_STATUSES and isinstance(next_action, str) and bool(next_action.strip())
         matrix_source = any(path.endswith("/verification-matrix.md") for path in task["source_paths"])
+        if not task["tracking_complete"]:
+            task["lifecycle_status"] = "paused"
+            task["next_action"] = "source docsにlifecycle_statusとnext_actionを記録して継続判断する"
         if (lifecycle is not None or next_action is not None or matrix_source) and not task["tracking_complete"]:
             warnings.append(
                 f"{task['project']}: task {task['task_id']} requires lifecycle_status "

@@ -152,6 +152,24 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
 
         self.assertEqual(result["tasks"], [])
 
+    def test_missing_design_tracking_is_explicitly_paused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "social"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": str(workspace), "projects": {
+                "social": {"repo_dir": str(repo)},
+            }}))
+            (docs / "verification-matrix.md").write_text(
+                "plan: relay-plan-1\n| AC | owner task | gate |\n|---|---|---|\n"
+                "| AC-01 | relay-phase0 | G0 |\n"
+            )
+            task = discover_project_artifacts(workspace)["tasks"][0]
+        self.assertFalse(task["tracking_complete"])
+        self.assertEqual(task["lifecycle_status"], "paused")
+        self.assertIn("lifecycle_status", task["next_action"])
+
 
 if __name__ == "__main__":
     unittest.main()
