@@ -96,7 +96,7 @@ plan IDの直後に置き、担当が人かagentかを明記する。agentがtas
 review完了後は`現在: review確認待ち | plan=... | 担当=... | 次=人がreview結果を確認`と表示する。plan操作待ちは
 `現在: 人:内容確認→approve | plan=plan-x`のように表示し、担当と次操作をlabel内の`人:`／`agent:`で示す。完了条件欄はまだ表示しない。
 artifact表とtask件数は根拠の詳細であり、現在地の代替ではない。review結果の返却はorchestratorの`@orch status`で確認し、
-確認後は`@orch review ack <event_id>`で消費する。`event_id`は`@orch status`の`review_returns[].event_id`から取得する。ackしない返却は未消費として次回statusにも残る。
+確認後は`@orch review ack <event_id>`で消費する。`event_id`は`@orch status`の`review_returns[].event_id`から取得する。ackしない返却は未消費として次回statusにも残るが、planが承認済みで、返却の完了時刻が承認時刻以前の解決済み返却は表示から自動除外する。承認時刻や完了時刻を判定できない返却は安全側で表示を残す。
 
 高さ28行以上・幅112列以上で計画が存在する場合、現在行の下に`FLOW interview(要件) ━━━▶ plan(計画) ━━━▶ task ━━━▶ provider`を表示する。その下に要件・plan・taskを同じ列位置で表示し、複数taskは有効なものを優先して最大2行表示する。幅112列未満では表を省略して既存の計画・task表示を優先する。確認済みの工程は緑、現在の工程は黄色、次に進む矢印だけをblinkで強調する。端末やtmuxがblinkに対応しない場合も、工程名と状態文字は残る。
 

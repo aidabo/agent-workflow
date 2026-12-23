@@ -1831,6 +1831,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
             if task.get("plan_id") != plan_id:
                 raise ValueError(f"task {task_id} does not belong to plan {plan_id}")
         plan["status"] = "approved"
+        plan["approved_at"] = now()
         plan["updated_at"] = now()
         write_assignment_record(path, plan)
     append_pipeline_event(root, {

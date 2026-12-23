@@ -306,6 +306,87 @@ agents:
             self.assertTrue(acknowledged["consumed"])
             self.assertEqual(execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})["review_returns"], [])
 
+    def test_status_hides_review_return_after_plan_is_approved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1",
+                "status": "approved",
+                "approved_at": "2026-12-23T01:00:00+00:00",
+                "ai_review": {"status": "approved"},
+            }))
+            returns = root / "returns/orchestrator"
+            returns.mkdir(parents=True)
+            (returns / "review-stale.json").write_text(json.dumps({
+                "event": "review_result",
+                "event_id": "review-stale",
+                "plan_id": "plan-1",
+                "completed_at": "2026-12-23T00:59:00+00:00",
+                "review": {"status": "needs_you"},
+            }))
+            result = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})
+            self.assertEqual(result["review_returns"], [])
+
+    def test_status_keeps_review_return_until_plan_is_approved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1",
+                "status": "draft",
+                "ai_review": {"status": "pending"},
+            }))
+            returns = root / "returns/orchestrator"
+            returns.mkdir(parents=True)
+            (returns / "review-current.json").write_text(json.dumps({
+                "event": "review_result",
+                "event_id": "review-current",
+                "plan_id": "plan-1",
+                "review": {"status": "needs_you"},
+            }))
+            result = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})
+            self.assertEqual(result["review_returns"][0]["event_id"], "review-current")
+
+    def test_status_keeps_review_return_completed_after_plan_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "status": "approved",
+                "approved_at": "2026-12-23T01:00:00+00:00",
+                "ai_review": {"status": "approved", "updated_at": "2026-12-23T00:59:00+00:00"},
+            }))
+            returns = root / "returns/orchestrator"
+            returns.mkdir(parents=True)
+            (returns / "review-after-approval.json").write_text(json.dumps({
+                "event": "review_result", "event_id": "review-after-approval", "plan_id": "plan-1",
+                "completed_at": "2026-12-23T01:01:00+00:00", "review": {"status": "changes_requested"},
+            }))
+            result = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})
+            self.assertEqual(result["review_returns"][0]["event_id"], "review-after-approval")
+
+    def test_status_keeps_review_return_when_approval_timestamp_is_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "status": "approved", "approved_at": "not-a-timestamp",
+                "ai_review": {"status": "approved"},
+            }))
+            returns = root / "returns/orchestrator"
+            returns.mkdir(parents=True)
+            (returns / "review-invalid-time.json").write_text(json.dumps({
+                "event": "review_result", "event_id": "review-invalid-time", "plan_id": "plan-1",
+                "completed_at": "2026-12-23T01:01:00+00:00", "review": {"status": "needs_you"},
+            }))
+            result = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})
+            self.assertEqual(result["review_returns"][0]["event_id"], "review-invalid-time")
+
     def test_review_ack_round_trip_uses_adapter_and_controller_queue(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

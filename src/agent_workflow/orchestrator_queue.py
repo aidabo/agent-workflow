@@ -392,6 +392,42 @@ def annotate_project_adoptions(artifacts: dict[str, Any], task_records: list[dic
             task["workflow_state"] = workflow_task.get("state") or "unknown"
 
 
+def _review_return_is_resolved(root: Path, event: dict[str, Any]) -> bool:
+    """Hide a completed review handoff after its plan has been approved.
+
+    Review returns are durable handoffs, but a plan approval can happen after
+    the review task has already emitted a ``needs_you`` return. Keeping that
+    old return visible made ``@orch status`` report a blocker forever even
+    though the plan's current review gate and docs PR were already resolved.
+    """
+    plan_id = event.get("plan_id")
+    if not isinstance(plan_id, str) or not plan_id:
+        return False
+    try:
+        plan = read_json(root / "plans" / f"{safe_id(plan_id, 'plan_id')}.json")
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return False
+    if not isinstance(plan, dict) or plan.get("status") != "approved":
+        return False
+    review = plan.get("ai_review")
+    if not isinstance(review, dict) or review.get("status") != "approved":
+        return False
+    completed_at = event.get("completed_at")
+    approval_at = plan.get("approved_at") or review.get("approved_at") or review.get("updated_at")
+    if not isinstance(completed_at, str) or not isinstance(approval_at, str):
+        return False
+    try:
+        completed = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
+        approved = datetime.fromisoformat(approval_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if completed.tzinfo is None:
+        completed = completed.replace(tzinfo=timezone.utc)
+    if approved.tzinfo is None:
+        approved = approved.replace(tzinfo=timezone.utc)
+    return completed <= approved
+
+
 def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
     verb = command.get("verb")
     params = command.get("params") if isinstance(command.get("params"), dict) else {}
@@ -412,7 +448,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 event = read_json(path)
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 continue
-            if isinstance(event, dict) and event.get("event") == "review_result" and not event.get("consumed_at"):
+            if (isinstance(event, dict) and event.get("event") == "review_result"
+                    and not event.get("consumed_at") and not _review_return_is_resolved(root, event)):
                 returns.append(event)
         returns = returns[:20]
         workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
