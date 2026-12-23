@@ -1981,10 +1981,10 @@ def command_assign(args: argparse.Namespace) -> int:
         indexed_owners = active_task_owners(root, task_id)
         if any(owner != agent for owner in indexed_owners):
             raise ValueError(f"task {task_id} is already indexed by {', '.join(indexed_owners)}")
+        lifecycle_block = assignment_error(task)
+        if lifecycle_block:
+            raise ValueError(f"cannot assign {task_id}: {lifecycle_block}")
         if task.get("pipeline_managed") is True:
-            lifecycle_block = assignment_error(task)
-            if lifecycle_block:
-                raise ValueError(f"cannot assign {task_id}: {lifecycle_block}")
             plan_id = task.get("plan_id")
             plan = read_object(plan_path(root, plan_id), "plan") if isinstance(plan_id, str) else {}
             if plan.get("status") != "approved":

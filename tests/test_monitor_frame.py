@@ -931,7 +931,7 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.sys, "stdout", _TTY()), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 20))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["summary", "Open", "PR #1"])))
-        self.assertIn("active-4", rendered)
+        self.assertIn("active-2", rendered)
         self.assertIn("PR #1", rendered)
 
     def test_short_board_keeps_copyable_plan_command_with_task_rows(self):
@@ -1023,6 +1023,7 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((40, 24))), \
              patch.object(STATUS.sys, "stdout", _TTY()):
             lines = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews())).splitlines()
+        self.assertLessEqual(STATUS.display_width(lines[0]), 40)
         self.assertLessEqual(STATUS.display_width(lines[2]), 40)
 
     def test_frame_accounts_for_wrapped_plan_action_rows(self):

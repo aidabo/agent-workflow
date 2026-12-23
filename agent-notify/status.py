@@ -682,7 +682,7 @@ class ReviewStatus:
 AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
-FRAME_FIXED_ROWS = 6
+FRAME_FIXED_ROWS = 7
 SECTION_RULE_ROWS = 1
 # cross-review output needs summary + Open + at least one PR row.  The board
 # adds its own section header separately, so two rows would hide every PR.
@@ -991,7 +991,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     plan_heading = truncate_display(f"計画・設計 | plan / review / 次{pipeline_count_label}", terminal_columns)
     task_summary_lines = [] if pipeline_details else [orchestrator[1]]
     output = [
-        gh_limit_line(),
+        truncate_display(gh_limit_line(), terminal_columns),
         header_line,
         *provider_lines,
         *header,
