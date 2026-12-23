@@ -81,7 +81,7 @@ bin/agent-workflow-docs-pr \
   --target-repo <repository-worktree>
 ```
 
-このcommandは対象repoがcleanで、`origin/<base-branch>`が取得済みであることを確認し、成果物をmaterializeしてdocs branchをpushし、既存の`bin/agent-pr-create`でPRを作成する。PR番号とURLは生成後の`workflow.json`へ記録する。対象repoがdirty、pathが安全でない、または既存workflow worktreeのbranchが異なる場合は停止する。`--dry-run`でworktreeとbranchだけを確認できる。monitor/controllerはplan-work draft完了後に実行し、修正後は`--force`で同じdocs PRを更新する。
+このcommandは対象repoがcleanで、`origin/<base-branch>`が取得済みであることを確認し、成果物をmaterializeしてdocs branchをpushし、既存の`bin/agent-pr-create`でPRを作成する。PR番号とURLは生成後の`workflow.json`へ記録する。対象repoがdirty、pathが安全でない、または既存workflow worktreeのbranchが異なる場合は停止する。dirty停止時はmonitor/@orchに対象repo、現在branch、dirty file、作成予定のdocs worktree/branch、再開commandを自動表示する。`--dry-run`でworktreeとbranchだけを確認できる。monitor/controllerはplan-work draft完了後に実行し、修正後は`--force`で同じdocs PRを更新する。
 
 実行には`gh`の認証と`CROSS_REVIEW_AGENT`（`claude`、`codex`、`deepseek`のいずれか）が必要である。既存の同じdocs branchにopen PRがある場合はPRを再作成せず、そのPR情報をmanifestへ記録する。closed PRやbase branchと同じdocs branchは停止する。既定のworktreeは`<repository>-workflow-<plan-id>`で、対象workspaceの配下に作成される。
 
@@ -122,7 +122,7 @@ docs PR未merge時（monitorの現在行はplan操作labelのまま）:
 | `code_human_review` | `code_human_review` / `ready_for_review` |
 | `done` | `done` / `done` |
 
-`needs_human`、provider error、review limit、task state矛盾、repository/branch不一致は自動で先へ進めず、理由と担当をmonitorへ表示する。
+`needs_human`、provider error、review limit、task state矛盾、repository/branch不一致は自動で先へ進めず、理由と担当をmonitorへ表示する。repository/worktree起因の場合は、対象repo、現在branch、dirty file、予定worktree/branch、再開commandまで表示し、人が別paneで調査しなくても復旧手順を判断できるようにする。
 
 ## stageと表示契約
 

@@ -3377,7 +3377,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
             else:
                 failure = "docs PR creation failed" if completed.returncode != 0 else ""
                 if completed.returncode != 0:
-                    detail = ((completed.stderr or completed.stdout).strip().splitlines() or [""])[0][:300]
+                    detail = " ".join(line.strip() for line in (completed.stderr or completed.stdout).splitlines() if line.strip())[:300]
                     if detail and not SECRET_VALUE.search(detail):
                         failure = f"{failure}: {detail}"
             if completed is None or completed.returncode != 0:

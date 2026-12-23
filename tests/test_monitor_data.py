@@ -57,6 +57,29 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("verification-matrix.md,provider-feasibility.md,security-decision.md", line)
         self.assertIn("次=指摘を確認してplan-workを再開", line)
 
+    def test_workflow_warning_preserves_worktree_recovery_details(self):
+        plans = [{
+            "plan_id": "plan-ghapp",
+            "status": "draft",
+            "updated_at": "2026-12-14T10:00:00Z",
+            "ai_review": {
+                "status": "needs_human",
+                "critic_findings": [
+                    "docs PR creation failed: target repository worktree is dirty; repo=/workspace/agent-workflow; expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp; dirty_files=src/a.py,docs/b.md; next=commit or stash the listed changes, then retry workflow-pipeline-advance"
+                ],
+            },
+            "workflow_automation": {
+                "blocked": {
+                    "reason": "docs PR creation failed: target repository worktree is dirty; repo=/workspace/agent-workflow; expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp; dirty_files=src/a.py,docs/b.md; next=commit or stash the listed changes, then retry workflow-pipeline-advance",
+                    "retryable": True,
+                },
+            },
+        }]
+        line = workflow_warning_line(plans)
+        self.assertIn("expected_docs_worktree=/w", line)
+        action = workflow_human_action_line(plans)
+        self.assertIn("dirty_files=src/a.py,docs/b.md", action)
+
     def test_workflow_warning_tolerates_malformed_findings_and_finds_older_stopped_plan(self):
         line = workflow_warning_line([
             {"plan_id": "new-plan", "status": "draft", "updated_at": "2026-12-14T11:00:00Z", "ai_review": {"status": "pending", "critic_findings": None}},

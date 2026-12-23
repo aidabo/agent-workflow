@@ -58,7 +58,6 @@ state_root="$(realpath -e "$state_root")"
 [[ "$target_repo" != "$workspace" ]] || { echo "target repository must not be the workflow workspace itself" >&2; exit 64; }
 [[ "$target_repo" == "$workspace"/* ]] || { echo "target repository must stay inside workspace" >&2; exit 64; }
 git -C "$target_repo" rev-parse --show-toplevel >/dev/null || { echo "target repository is not a git worktree" >&2; exit 64; }
-[[ -z "$(git -C "$target_repo" status --porcelain)" ]] || { echo "target repository worktree is dirty" >&2; exit 65; }
 git -C "$target_repo" show-ref --verify --quiet "refs/remotes/origin/$base_branch" || { echo "origin/$base_branch is not available in target repository" >&2; exit 65; }
 
 docs_branch="${docs_branch:-docs/workflow-$plan_id}"
@@ -68,6 +67,13 @@ target_parent="$(dirname "$target_repo")"
 target_name="$(basename "$target_repo")"
 worktree="$target_parent/${target_name}-workflow-$plan_id"
 [[ "$worktree" == "$workspace"/* ]] || { echo "workflow worktree must stay inside workspace" >&2; exit 64; }
+dirty_files="$(git -C "$target_repo" status --porcelain | awk '{$1=""; sub(/^ /, ""); print}' | paste -sd ',' - | cut -c1-180)"
+if [[ -n "$dirty_files" ]]; then
+  current_branch="$(git -C "$target_repo" branch --show-current 2>/dev/null || true)"
+  [[ -n "$current_branch" ]] || current_branch="detached"
+  echo "target repository worktree is dirty; repo=$target_repo; branch=$current_branch; expected_docs_worktree=$worktree; expected_docs_branch=$docs_branch; dirty_files=$dirty_files; next=commit or stash the listed changes, or select a clean worktree, then retry workflow-pipeline-advance" >&2
+  exit 65
+fi
 printf '%s\n' "workspace=$workspace" "target_repo=$target_repo" "worktree=$worktree" "branch=$docs_branch" "base=$base_branch"
 [[ "$dry_run" == true ]] && exit 0
 
