@@ -22,7 +22,7 @@ from typing import Any
 from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
 from .workflow_config import load_workspace_workflow_config
-from .task_lifecycle import LIFECYCLE_STATUSES, lifecycle_error
+from .task_lifecycle import LIFECYCLE_STATUSES, assignment_error, lifecycle_error
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -477,6 +477,10 @@ def command_assign_ready(args: argparse.Namespace) -> int:
                 continue
             if task.get("state") not in {None, "idle"} or task.get("task_status") not in {None, "planned", "ready"}:
                 continue
+            lifecycle_block = assignment_error(task)
+            if lifecycle_block:
+                waiting.append({"task_id": task_id, "reason": lifecycle_block})
+                continue
             plan_id = task.get("plan_id")
             plan = read_json(plan_path(root, plan_id)) if isinstance(plan_id, str) else {}
             if plan.get("status") != "approved":
@@ -699,7 +703,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
             task = {
                 "task_id": task_id, "plan_id": plan_id, "agent": None,
                 "summary": f"plan {plan_id} の{kind}作業", "goal": "人が判断できる計画とreview結果を整える",
-                "next_action": next_action, "repo_dir": str(workspace),
+                "next_action": next_action, "lifecycle_status": "continue", "repo_dir": str(workspace),
                 "review_findings": ([*review.get("critic_findings", []), *review.get("verifier_findings", [])]
                                     if kind == "review" and isinstance(review, dict) else []),
                 "purpose_key": plan.get("requirement_id") or plan_id,
@@ -1318,13 +1322,14 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
             tasks.append({
                 "task_id": task_id, "plan_id": plan_id, "agent": None,
                 "summary": item.get("summary", ""), "goal": item.get("goal", ""),
-                "next_action": item.get("next_action"),
+                "next_action": item.get("next_action") or item.get("goal"),
                 "repo": item.get("repo"), "repo_dir": item.get("repo_dir"),
                 "branch": item.get("branch"), "base_branch": item.get("base_branch"),
                 "purpose_key": item.get("purpose_key") or requirement_id,
                 "acceptance_criteria": criteria,
                 "depends_on": depends_on,
                 "phase": "docs", "state": "idle", "task_status": "ready",
+                "lifecycle_status": item.get("lifecycle_status") or "continue",
                 "pipeline_managed": True, "created_at": now(), "updated_at": now(),
             })
         if any(not task["summary"] or not task["goal"] for task in tasks):
@@ -1977,6 +1982,9 @@ def command_assign(args: argparse.Namespace) -> int:
         if any(owner != agent for owner in indexed_owners):
             raise ValueError(f"task {task_id} is already indexed by {', '.join(indexed_owners)}")
         if task.get("pipeline_managed") is True:
+            lifecycle_block = assignment_error(task)
+            if lifecycle_block:
+                raise ValueError(f"cannot assign {task_id}: {lifecycle_block}")
             plan_id = task.get("plan_id")
             plan = read_object(plan_path(root, plan_id), "plan") if isinstance(plan_id, str) else {}
             if plan.get("status") != "approved":

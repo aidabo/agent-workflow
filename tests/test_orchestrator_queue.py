@@ -1080,6 +1080,7 @@ agents:
             (root / "tasks/task-1.json").write_text(json.dumps({
                 "task_id": "task-1", "plan_id": "plan-1", "pipeline_managed": True,
                 "state": "idle", "task_status": "ready", "phase": "docs", "agent": None,
+                "lifecycle_status": "continue", "next_action": "実装を開始",
             }))
             enqueue(workspace, root, "claude", "assign", {"task_id": "task-1", "agent": "codex"}, "assign-key")
             result = process_once(root)[0]["result"]["assignment"]["task"]

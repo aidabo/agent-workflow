@@ -30,7 +30,7 @@ def _modified(path: Path) -> str | None:
         return None
 
 
-def _read_metadata(path: Path) -> tuple[dict[str, str], str | None]:
+def _read_metadata(path: Path, *, allow_matrix_metadata: bool = False) -> tuple[dict[str, str], str | None]:
     try:
         if path.is_symlink() or path.stat().st_size > MAX_MARKDOWN_BYTES:
             return {}, "skipped unsafe or oversized Markdown file"
@@ -60,12 +60,13 @@ def _read_metadata(path: Path) -> tuple[dict[str, str], str | None]:
                     task_ids.append(match.group(1))
                 if match.group(2):
                     result[key + "_status"] = match.group(2).strip()
-        inline_plan = PLAN_INLINE_RE.search(line)
-        if inline_plan:
-            result["plan_id"] = inline_plan.group(1).rstrip(".")
-        owner_task = OWNER_TASK_RE.search(line)
-        if owner_task:
-            task_ids.append(owner_task.group(1))
+        if allow_matrix_metadata:
+            inline_plan = PLAN_INLINE_RE.search(line)
+            if inline_plan and "plan_id" not in result:
+                result["plan_id"] = inline_plan.group(1).rstrip(".")
+            owner_task = OWNER_TASK_RE.search(line)
+            if owner_task:
+                task_ids.append(owner_task.group(1))
         match = STATUS_RE.match(line)
         if match:
             result["status"] = match.group(1).strip().strip("* ")
@@ -141,7 +142,7 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
             except (OSError, ValueError):
                 warnings.append(f"{name}: ignored Markdown path outside repository")
                 continue
-            metadata, warning = _read_metadata(source)
+            metadata, warning = _read_metadata(source, allow_matrix_metadata=source.name == "verification-matrix.md")
             if warning:
                 warnings.append(f"{name}: {source.name}: {warning}")
                 continue
@@ -208,5 +209,14 @@ def discover_project_artifacts(workspace: Path) -> dict[str, Any]:
                 f"{task['project']}: task {task['task_id']} requires lifecycle_status "
                 "(continue/paused/blocked/cancelled/done) and next_action"
             )
-    return {"plans": plans, "tasks": sorted(tasks_by_project.values(), key=lambda item: (item["project"], item["task_id"])),
+    unique_plans: dict[tuple[str, str], dict[str, Any]] = {}
+    for plan in plans:
+        key = (str(plan.get("project")), str(plan.get("plan_id")))
+        previous = unique_plans.get(key)
+        if previous is None or (
+            str(plan.get("source_path", "")).endswith("/plan.md")
+            and not str(previous.get("source_path", "")).endswith("/plan.md")
+        ):
+            unique_plans[key] = plan
+    return {"plans": list(unique_plans.values()), "tasks": sorted(tasks_by_project.values(), key=lambda item: (item["project"], item["task_id"])),
             "warnings": warnings}

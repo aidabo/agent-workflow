@@ -50,3 +50,15 @@ def tracking_missing(task: dict[str, Any]) -> bool:
             or not task.get("next_action", "").strip()
         )
     )
+
+
+def assignment_error(task: dict[str, Any]) -> str | None:
+    """Return a stable assignment blocker for design work."""
+    if task.get("phase") not in DESIGN_PHASES or is_cross_review_task(task):
+        return None
+    if tracking_missing(task):
+        return "tracking_missing"
+    status = task.get("lifecycle_status")
+    if status != "continue":
+        return f"lifecycle_{status}"
+    return None

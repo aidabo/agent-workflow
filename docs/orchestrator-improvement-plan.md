@@ -35,7 +35,7 @@ Continue stages 4–6 in the orchestrator worktree while Social Relay Phase 0 pr
 非cross-reviewの設計taskには lifecycle_status（continue / paused / blocked / cancelled / done）と
 next_actionを必須化する。新規pipeline taskは continue を初期値にし、legacy taskは読み取り可能なまま
 tracking=missingとして割当を止める。project artifactは tracking_complete を返し、未完了のsource taskは
-adoptを拒否する。Social Push Relayのように計画が別branchにだけ存在する場合は、checkout差分を
+pausedとして採用するが、lifecycle metadataが揃うまで割り当てない。Social Push Relayのように計画が別branchにだけ存在する場合は、checkout差分を
 「未追跡」として扱い、完了や停止と推測しない。
 
 ## Current limitation

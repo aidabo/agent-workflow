@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 from .status import assignment_lock, append_pipeline_event, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
-from .task_lifecycle import lifecycle_error
 
 
 COMMANDS = {"status", "tasks", "task", "interview", "answer", "assign", "plan", "task-draft", "adopt", "summary", "explain-video", "review-ack"}
