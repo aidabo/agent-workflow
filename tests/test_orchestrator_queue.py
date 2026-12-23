@@ -573,8 +573,8 @@ agents:
             self.assertEqual(json.loads(assign_ready.stdout)["assigned"], [])
             enqueue(workspace, root, "codex", "assign", {"task_id": "relay-phase0", "agent": "claude"}, "manual-assign")
             manual_assign = process_once(root, expected_workspace=workspace)[0]
-            self.assertEqual(manual_assign["state"], "succeeded")
-            self.assertEqual(manual_assign["result"]["assignment"]["task"]["agent"], "claude")
+            self.assertEqual(manual_assign["state"], "failed")
+            self.assertIn("lifecycle_paused", manual_assign["error"])
 
             phase_doc = docs / "phase0.md"
             stat = phase_doc.stat()
@@ -590,8 +590,8 @@ agents:
             self.assertIn("task_modified_at", retry["result"]["source_changed_fields"])
             self.assertIn("phase0-copy.md", " ".join(retry["result"]["current_source"]["task_source_paths"]))
             stored = json.loads((root / "tasks/relay-phase0.json").read_text())
-            self.assertEqual(stored["agent"], "claude")
-            self.assertEqual(stored["state"], "busy")
+            self.assertIsNone(stored["agent"])
+            self.assertEqual(stored["state"], "idle")
 
             (docs / "phase1.md").write_text("- Plan: relay-plan\n- Task: relay-phase1\n- Status: ready\n")
             enqueue(workspace, root, "codex", "adopt", {"project": "social", "task_id": "relay-phase1"}, "adopt-second")
@@ -606,7 +606,7 @@ agents:
             status = execute(root, {"workspace": str(workspace), "verb": "status", "params": {}})
             source_task = status["project_artifacts"]["tasks"][0]
             self.assertTrue(source_task["adopted"])
-            self.assertEqual(source_task["workflow_state"], "busy")
+            self.assertEqual(source_task["workflow_state"], "idle")
 
     def test_adopt_rejects_unapproved_source_and_existing_task_without_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1161,6 +1161,7 @@ agents:
             (root / "tasks/task-1.json").write_text(json.dumps({
                 "task_id": "task-1", "plan_id": "plan-1", "pipeline_managed": True,
                 "state": "idle", "task_status": "ready", "phase": "docs", "agent": None,
+                "lifecycle_status": "continue", "next_action": "実装を開始",
             }))
             enqueue(workspace, root, "claude", "assign", {"task_id": "task-1", "agent": "codex"}, "assign-key")
             result = process_once(root)[0]["result"]["assignment"]["task"]

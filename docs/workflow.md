@@ -172,6 +172,16 @@ stateDiagram-v2
 `in_progress`へ戻す。表にないphase/state/task_statusの組み合わせはschemaで拒否する。
 `idle`は未割当の`planned`/`ready` taskに使い、`blocked`/`stale`は他のphase/statusへ重畳する。
 
+### 設計taskの継続判断
+
+cross-reviewのfollow-up task（review-next-* または review_followup を持つtask）を除き、
+docs、docs_review、docs_human_review、detailed_design、design_review のtaskには
+lifecycle_status と next_action を必ず記録する。lifecycle_status は continue、paused、blocked、
+cancelled、done のいずれかとする。paused は再開条件、blocked は阻害要因と解消操作、
+cancelled/done は終了理由を next_action に残す。新規pipeline taskは lifecycle_status=continue を初期値にする。
+欠落したlegacy taskは読み取り可能だが、assign-readyでは tracking=missing として割り当てず、
+monitorに記録不備を表示する。
+
 ## stale状態
 
 初期設定:

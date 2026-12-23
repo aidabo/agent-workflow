@@ -105,6 +105,27 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
 
         self.assertEqual(result["tasks"], [])
 
+    def test_discovers_verification_matrix_owner_tasks_as_untracked_design_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "social"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": str(workspace), "projects": {
+                "social": {"repo_dir": str(repo)},
+            }}))
+            (docs / "verification-matrix.md").write_text(
+                "plan: relay-plan-1.\n"
+                "| AC | owner task | gate |\n"
+                "|---|---|---|\n"
+                "| AC-01 | relay-phase0 | G0 |\n"
+            )
+            result = discover_project_artifacts(workspace)
+        self.assertEqual(result["plans"][0]["plan_id"], "relay-plan-1")
+        self.assertEqual(result["tasks"][0]["task_id"], "relay-phase0")
+        self.assertFalse(result["tasks"][0]["tracking_complete"])
+        self.assertTrue(result["warnings"])
+
     def test_missing_or_invalid_context_returns_empty_discovery_with_warning(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
@@ -130,6 +151,24 @@ class ProjectArtifactDiscoveryTests(unittest.TestCase):
                 result = discover_project_artifacts(workspace)
 
         self.assertEqual(result["tasks"], [])
+
+    def test_missing_design_tracking_is_explicitly_paused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "social"
+            docs = repo / "docs"
+            docs.mkdir(parents=True)
+            (workspace / "agent-context.json").write_text(json.dumps({"workspace_root": str(workspace), "projects": {
+                "social": {"repo_dir": str(repo)},
+            }}))
+            (docs / "verification-matrix.md").write_text(
+                "plan: relay-plan-1\n| AC | owner task | gate |\n|---|---|---|\n"
+                "| AC-01 | relay-phase0 | G0 |\n"
+            )
+            task = discover_project_artifacts(workspace)["tasks"][0]
+        self.assertFalse(task["tracking_complete"])
+        self.assertEqual(task["lifecycle_status"], "paused")
+        self.assertIn("lifecycle_status", task["next_action"])
 
 
 if __name__ == "__main__":

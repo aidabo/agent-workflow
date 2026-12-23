@@ -1,0 +1,64 @@
+"""Explicit lifecycle tracking for non-review design work."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+LIFECYCLE_STATUSES = frozenset({"continue", "paused", "blocked", "cancelled", "done"})
+DESIGN_PHASES = frozenset({"docs", "docs_review", "docs_human_review", "detailed_design", "design_review"})
+
+
+def is_cross_review_task(task: dict[str, Any]) -> bool:
+    task_id = str(task.get("task_id") or "")
+    return task_id.startswith("review-next-") or isinstance(task.get("review_followup"), dict)
+
+
+def requires_lifecycle(task: dict[str, Any]) -> bool:
+    """Design tasks need an explicit continuation decision; review follow-ups do not."""
+    if task.get("phase") not in DESIGN_PHASES or is_cross_review_task(task):
+        return False
+    # New pipeline tasks are strict. A legacy record without either tracking key
+    # remains readable until it is explicitly migrated, preserving old sessions.
+    return (
+        task.get("pipeline_managed") is True
+        or task.get("lifecycle_status") is not None
+        or task.get("next_action") is not None
+    )
+
+
+def lifecycle_error(task: dict[str, Any]) -> str | None:
+    if not requires_lifecycle(task):
+        return None
+    status = task.get("lifecycle_status")
+    if status not in LIFECYCLE_STATUSES:
+        return "lifecycle_status is missing or invalid"
+    next_action = task.get("next_action")
+    if not isinstance(next_action, str) or not next_action.strip():
+        return "next_action is missing"
+    return None
+
+
+def tracking_missing(task: dict[str, Any]) -> bool:
+    """Strict monitor/adoption check, including legacy design records."""
+    return (
+        task.get("phase") in DESIGN_PHASES
+        and not is_cross_review_task(task)
+        and (
+            task.get("lifecycle_status") not in LIFECYCLE_STATUSES
+            or not isinstance(task.get("next_action"), str)
+            or not task.get("next_action", "").strip()
+        )
+    )
+
+
+def assignment_error(task: dict[str, Any]) -> str | None:
+    """Return a stable assignment blocker for design work."""
+    if task.get("phase") not in DESIGN_PHASES or is_cross_review_task(task):
+        return None
+    if tracking_missing(task):
+        return "tracking_missing"
+    status = task.get("lifecycle_status")
+    if status != "continue":
+        return f"lifecycle_{status}"
+    return None

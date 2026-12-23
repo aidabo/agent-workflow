@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,6 +37,19 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_gh_limit_line_uses_cached_rate_limit_command(self):
+        STATUS.GH_LIMIT_CACHE.update({"at": 0.0, "line": "gh: unavailable"})
+        completed = subprocess.CompletedProcess([], 0, stdout="123/5000 remaining 4877 reset 2026-12-23 12:00:00 JST\n", stderr="")
+        with patch.object(STATUS.subprocess, "run", return_value=completed) as run:
+            self.assertEqual(STATUS.gh_limit_line(), "gh: 123/5000 remaining 4877 reset 2026-12-23 12:00:00 JST")
+            run.assert_called_once()
+
+    def test_gh_limit_line_is_cached_for_five_minutes(self):
+        STATUS.GH_LIMIT_CACHE.update({"at": time.time(), "line": "gh: cached"})
+        with patch.object(STATUS.subprocess, "run") as run:
+            self.assertEqual(STATUS.gh_limit_line(), "gh: cached")
+            run.assert_not_called()
+
     def test_review_poll_intervals_default_to_balanced_values_and_support_environment_overrides(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30), 30)
@@ -917,7 +931,7 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.sys, "stdout", _TTY()), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 20))):
             rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["summary", "Open", "PR #1"])))
-        self.assertIn("active-4", rendered)
+        self.assertIn("active-2", rendered)
         self.assertIn("PR #1", rendered)
 
     def test_short_board_keeps_copyable_plan_command_with_task_rows(self):
@@ -1000,7 +1014,8 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS, "agent_lines", return_value=["  session  codex 作業中"]), \
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 24))):
             lines = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews())).splitlines()
-        self.assertIn("provider session  codex 作業中", lines[1])
+        self.assertTrue(lines[0].startswith("gh: "))
+        self.assertIn("provider session  codex 作業中", lines[2])
 
     def test_provider_line_is_width_bounded(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
@@ -1008,7 +1023,8 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((40, 24))), \
              patch.object(STATUS.sys, "stdout", _TTY()):
             lines = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews())).splitlines()
-        self.assertLessEqual(STATUS.display_width(lines[1]), 40)
+        self.assertLessEqual(STATUS.display_width(lines[0]), 40)
+        self.assertLessEqual(STATUS.display_width(lines[2]), 40)
 
     def test_frame_accounts_for_wrapped_plan_action_rows(self):
         with patch.object(STATUS, "task_records", return_value=[{

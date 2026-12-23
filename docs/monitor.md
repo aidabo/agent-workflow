@@ -82,6 +82,11 @@ monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`また�
 `r`は更新、`q`は終了、`tmux:prefix+L`は前のtmux sessionへ戻る操作である。標準tmuxではprefixが
 `Ctrl-b`なので、`Ctrl-b`を押してから`Shift-l`を押す。prefixは環境により変更できる。
 
+monitorの1行目にはGitHub Core APIの使用量を
+`gh: used/limit remaining N reset YYYY-MM-DD HH:MM:SS TZ`形式で表示する。取得は既定5分間隔で
+キャッシュし、`AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL`（秒）で変更できる。取得失敗時は
+`gh: unavailable`と表示し、monitorの描画は継続する。
+
 計画欄は、計画ID、次の操作、状態、review、task数を短い列として表示する。例えば
 `計画 plan-x 次=人:内容確認→approve draft review=approved task= 2` のように表示する。次の操作を
 plan IDの直後に置き、担当が人かagentかを明記する。agentがtask草案やreview指摘へ対応する段階は
@@ -185,6 +190,11 @@ plan IDを持たないpipeline管理外のlegacy taskは、広いpaneのartifact
 | `空きagent待ち` | agentが空けば自動assignされる |
 
 `割当済みtaskなし（未割当 N件）`は実行担当がまだ決まっていない状態を示す。端末高さ・幅により表示を省略する場合も、可能な範囲で`… 他 N 未割当: task-id(reason)`としてtask IDと待機理由を表示する。
+
+設計taskの行には life=<continue|paused|blocked|cancelled|done> と 次=<next_action> を表示する。
+life または next_action が欠落した非cross-reviewの設計taskは tracking=missing として割当待ちにし、
+計画欄の次操作を lifecycle_statusとnext_actionを記録 にする。設計だけ作られて継続・停止が不明な
+課題（例: Social Push Relay）をmonitorから消さず、再開・停止の判断を追跡する。
 
 ## 表示すべき状態
 

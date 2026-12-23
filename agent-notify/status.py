@@ -682,7 +682,7 @@ class ReviewStatus:
 AGENT_ROWS = [1]
 ORCHESTRATOR_ROWS = [2]
 TASK_ROWS = [1]
-FRAME_FIXED_ROWS = 6
+FRAME_FIXED_ROWS = 7
 SECTION_RULE_ROWS = 1
 # cross-review output needs summary + Open + at least one PR row.  The board
 # adds its own section header separately, so two rows would hide every PR.
@@ -690,6 +690,30 @@ MIN_REVIEW_ROWS = 3
 MAX_REVIEW_ROWS = 10
 MEDIUM_PANE_ROWS = 40
 LAST_TASK_OFFSET = 0
+GH_LIMIT_CACHE: dict[str, object] = {"at": 0.0, "line": "gh: unavailable"}
+
+
+def gh_limit_line() -> str:
+    """Return cached GitHub Core API usage for the monitor's first row."""
+    now = time.time()
+    try:
+        interval = max(1.0, float(os.environ.get("AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL", "300")))
+    except ValueError:
+        interval = 300.0
+    if now - float(GH_LIMIT_CACHE.get("at", 0.0)) < interval:
+        return str(GH_LIMIT_CACHE.get("line", "gh: unavailable"))
+    query = '.resources.core | "\\(.used)/\\(.limit) remaining \\(.remaining) reset \\(.reset | strflocaltime(\"%Y-%m-%d %H:%M:%S %Z\"))"'
+    try:
+        result = subprocess.run(
+            ["gh", "api", "rate_limit", "--jq", query],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        value = (result.stdout or "").strip().replace("\n", " ")
+        line = f"gh: {value}" if result.returncode == 0 and value else "gh: unavailable"
+    except (OSError, subprocess.TimeoutExpired):
+        line = "gh: unavailable"
+    GH_LIMIT_CACHE.update({"at": now, "line": line})
+    return line
 
 
 def positive_interval(value: float | None, env_name: str, default: float) -> float:
@@ -967,6 +991,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     plan_heading = truncate_display(f"計画・設計 | plan / review / 次{pipeline_count_label}", terminal_columns)
     task_summary_lines = [] if pipeline_details else [orchestrator[1]]
     output = [
+        truncate_display(gh_limit_line(), terminal_columns),
         header_line,
         *provider_lines,
         *header,

@@ -22,6 +22,7 @@ from typing import Any
 from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
 from .workflow_config import load_workspace_workflow_config
+from .task_lifecycle import LIFECYCLE_STATUSES, assignment_error, lifecycle_error
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -248,7 +249,8 @@ def _command_task_create_impl(args: argparse.Namespace) -> int:
         "agent": agent,
         "summary": args.summary,
         "goal": args.goal,
-        "next_action": args.next_action,
+        "next_action": args.next_action or args.goal,
+        "lifecycle_status": args.lifecycle_status or "continue",
         "repo": args.repo,
         "repo_dir": args.repo_dir,
         "branch": args.branch,
@@ -475,6 +477,10 @@ def command_assign_ready(args: argparse.Namespace) -> int:
                 continue
             if task.get("state") not in {None, "idle"} or task.get("task_status") not in {None, "planned", "ready"}:
                 continue
+            lifecycle_block = assignment_error(task)
+            if lifecycle_block:
+                waiting.append({"task_id": task_id, "reason": lifecycle_block})
+                continue
             plan_id = task.get("plan_id")
             plan = read_json(plan_path(root, plan_id)) if isinstance(plan_id, str) else {}
             if plan.get("status") != "approved":
@@ -697,7 +703,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
             task = {
                 "task_id": task_id, "plan_id": plan_id, "agent": None,
                 "summary": f"plan {plan_id} の{kind}作業", "goal": "人が判断できる計画とreview結果を整える",
-                "next_action": next_action, "repo_dir": str(workspace),
+                "next_action": next_action, "lifecycle_status": "continue", "repo_dir": str(workspace),
                 "review_findings": ([*review.get("critic_findings", []), *review.get("verifier_findings", [])]
                                     if kind == "review" and isinstance(review, dict) else []),
                 "purpose_key": plan.get("requirement_id") or plan_id,
@@ -1316,13 +1322,14 @@ def command_planner_fixture(args: argparse.Namespace) -> int:
             tasks.append({
                 "task_id": task_id, "plan_id": plan_id, "agent": None,
                 "summary": item.get("summary", ""), "goal": item.get("goal", ""),
-                "next_action": item.get("next_action"),
+                "next_action": item.get("next_action") or item.get("goal"),
                 "repo": item.get("repo"), "repo_dir": item.get("repo_dir"),
                 "branch": item.get("branch"), "base_branch": item.get("base_branch"),
                 "purpose_key": item.get("purpose_key") or requirement_id,
                 "acceptance_criteria": criteria,
                 "depends_on": depends_on,
                 "phase": "docs", "state": "idle", "task_status": "ready",
+                "lifecycle_status": item.get("lifecycle_status") or "continue",
                 "pipeline_managed": True, "created_at": now(), "updated_at": now(),
             })
         if any(not task["summary"] or not task["goal"] for task in tasks):
@@ -1458,7 +1465,8 @@ def command_revision_create(args: argparse.Namespace) -> int:
             raise ValueError("source task has invalid revision")
         values = {
             "task_id": task_id, "plan_id": plan_id, "agent": None,
-            "summary": args.summary, "goal": args.goal, "next_action": args.next_action,
+            "summary": args.summary, "goal": args.goal, "next_action": args.next_action or args.goal,
+            "lifecycle_status": source.get("lifecycle_status") or "continue",
             "acceptance_criteria": source.get("acceptance_criteria", []), "phase": "docs",
             "depends_on": source.get("depends_on", []),
             "state": "idle", "task_status": "ready", "pipeline_managed": True,
@@ -1974,6 +1982,9 @@ def command_assign(args: argparse.Namespace) -> int:
         indexed_owners = active_task_owners(root, task_id)
         if any(owner != agent for owner in indexed_owners):
             raise ValueError(f"task {task_id} is already indexed by {', '.join(indexed_owners)}")
+        lifecycle_block = assignment_error(task)
+        if lifecycle_block:
+            raise ValueError(f"cannot assign {task_id}: {lifecycle_block}")
         if task.get("pipeline_managed") is True:
             plan_id = task.get("plan_id")
             plan = read_object(plan_path(root, plan_id), "plan") if isinstance(plan_id, str) else {}
@@ -2545,9 +2556,11 @@ def common_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--phase")
     parser.add_argument("--state")
     parser.add_argument("--task-status")
+    parser.add_argument("--lifecycle-status", choices=sorted(LIFECYCLE_STATUSES))
     parser.add_argument("--review-status", choices=sorted(REVIEW_STATUSES))
     parser.add_argument("--review-summary")
     parser.add_argument("--goal")
+    parser.add_argument("--next-action")
     parser.add_argument("--branch")
     parser.add_argument("--base-branch")
     parser.add_argument("--purpose-key")
@@ -2636,6 +2649,7 @@ def task_create_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--summary", required=True)
     parser.add_argument("--goal", required=True)
     parser.add_argument("--next-action")
+    parser.add_argument("--lifecycle-status", choices=sorted(LIFECYCLE_STATUSES), default="continue")
     parser.add_argument("--acceptance-criteria", action="append", default=[])
     parser.add_argument("--depends-on", action="append", default=[])
     parser.add_argument("--agent")
@@ -2701,6 +2715,7 @@ def command_status(args: argparse.Namespace) -> int:
     validate_enum(args.state, STATES, "state")
     validate_enum(args.task_status, TASK_STATUSES, "task_status")
     validate_enum(args.review_status, REVIEW_STATUSES, "review_status")
+    validate_enum(args.lifecycle_status, LIFECYCLE_STATUSES, "lifecycle_status")
     for label, value in vars(args).items():
         if isinstance(value, str):
             reject_secret(value, label)
@@ -2735,10 +2750,17 @@ def command_status(args: argparse.Namespace) -> int:
     effective_task_status = task_status if task_status is not None else previous_task.get("task_status")
     effective_state = state if state is not None else previous_task.get("state")
     validate_combination(effective_phase, effective_state, effective_task_status)
+    effective_lifecycle = args.lifecycle_status if args.lifecycle_status is not None else previous_task.get("lifecycle_status")
+    effective_next_action = args.next_action if args.next_action is not None else previous_task.get("next_action")
+    tracking = {**previous_task, "phase": effective_phase, "lifecycle_status": effective_lifecycle,
+                "next_action": effective_next_action}
+    if lifecycle_error(tracking):
+        raise ValueError(f"design task requires lifecycle_status and next_action: {task_id}")
 
     task_updates = {
         "task_id": task_id, "agent": agent, "repo": args.repo, "repo_dir": args.repo_dir,
         "purpose_key": args.purpose_key, "phase": args.phase, "state": state, "task_status": task_status, "goal": args.goal,
+        "lifecycle_status": args.lifecycle_status, "next_action": args.next_action,
         "pr": args.pr, "branch": args.branch, "base_branch": args.base_branch, "commit": args.commit,
         "test": ({"status": args.test_status, "summary": args.test_summary}
                   if args.test_status or args.test_summary else None),
@@ -2787,7 +2809,7 @@ def command_status(args: argparse.Namespace) -> int:
         value is not None for value in (
             args.repo, args.repo_dir, args.phase, args.state, args.task_status, args.goal,
             args.branch, args.commit, args.pr, args.test_status, args.test_summary,
-            args.event, args.blocked_reason,
+            args.event, args.blocked_reason, args.lifecycle_status, args.next_action,
             args.review_status, args.review_summary,
         )
     )

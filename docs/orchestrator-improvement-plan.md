@@ -30,6 +30,14 @@ Make `@orch` the dependable front door for work across configured repositories: 
 
 Continue stages 4–6 in the orchestrator worktree while Social Relay Phase 0 proceeds. Continue independent work without waiting for merges, with 30 open merge-waiting PRs as the hard cap. Stop when configured-project plans/tasks are visible and adoptable through `@orch`, queued commands are inspectable/cancellable, review continuation honors the cap, monitor output matches the agreed TASK/MERGED behavior, and targeted verification passes. Do not use orchestration automation to approve plans, merge PRs, deploy, or publish.
 
+## Design-task lifecycle contract
+
+非cross-reviewの設計taskには lifecycle_status（continue / paused / blocked / cancelled / done）と
+next_actionを必須化する。新規pipeline taskは continue を初期値にし、legacy taskは読み取り可能なまま
+tracking=missingとして割当を止める。project artifactは tracking_complete を返し、未完了のsource taskは
+pausedとして採用するが、lifecycle metadataが揃うまで割り当てない。Social Push Relayのように計画が別branchにだけ存在する場合は、checkout差分を
+「未追跡」として扱い、完了や停止と推測しない。
+
 ## Current limitation
 
 Project discovery reads only checked-out files under each registered repository's `docs/` directory. It does not fetch or inspect unmerged PR branches, and it does not import Markdown declarations into workflow state. Until explicit adoption (Stage 3), discovered records are visibility-only; assignment and state transitions continue to require workflow JSON.
