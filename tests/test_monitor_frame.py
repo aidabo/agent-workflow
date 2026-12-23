@@ -50,6 +50,10 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertEqual(STATUS.gh_limit_line(), "gh: cached")
             run.assert_not_called()
 
+    def test_exhausted_gh_limit_line_is_highlighted(self):
+        self.assertIn(STATUS.RED + STATUS.BOLD, STATUS.color_gh_limit_line("gh: 5000/5000 remaining 0 reset now"))
+        self.assertNotIn(STATUS.RED, STATUS.color_gh_limit_line("gh: 100/5000 remaining 4900 reset now"))
+
     def test_review_poll_intervals_default_to_balanced_values_and_support_environment_overrides(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30), 30)

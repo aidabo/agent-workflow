@@ -716,6 +716,13 @@ def gh_limit_line() -> str:
     return line
 
 
+def color_gh_limit_line(line: str) -> str:
+    """Highlight an exhausted GitHub Core API quota without coloring failures."""
+    if re.search(r"\bremaining\s+0\b", line):
+        return f"{RED}{BOLD}{line}{RESET}"
+    return line
+
+
 def positive_interval(value: float | None, env_name: str, default: float) -> float:
     candidate = value if value is not None else os.environ.get(env_name, default)
     try:
@@ -991,7 +998,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     plan_heading = truncate_display(f"計画・設計 | plan / review / 次{pipeline_count_label}", terminal_columns)
     task_summary_lines = [] if pipeline_details else [orchestrator[1]]
     output = [
-        truncate_display(gh_limit_line(), terminal_columns),
+        color_gh_limit_line(truncate_display(gh_limit_line(), terminal_columns)),
         header_line,
         *provider_lines,
         *header,
