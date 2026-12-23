@@ -97,7 +97,7 @@ reviewが終わるまで人へ`@orch plan approve`を提示しない。
 monitorはdocs PRのmerge状態に関係なく、plan操作待ちを`現在: 人:内容確認→approve | 計画=<id> (<title>)`として表示する。次操作はlabel内の`人:`／`agent:`で示す。計画IDを先頭に固定し、titleは表示幅に合わせて省略する。`agent-status plan-approve`は対象workflowのdocs PRをGitHubで再確認し、product repoまたは決定的なworkflow専用worktreeのmanifestを使って、未mergeなら承認を拒否する。PR URLがmanifestにある場合はそのURLを使って対象repositoryを固定する。未merge状態は`workflow-artifacts`で確認する。
 
 ```text
-現在: 人:内容確認→approve | 計画=<plan-id> (<title>) | 担当=人
+現在: 人:内容確認→approve | 計画=<plan-id> (<title>)
 ```
 
 docs PR未merge時（monitorの現在行はplan操作labelのまま）:

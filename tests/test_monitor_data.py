@@ -482,7 +482,7 @@ class MonitorDataTests(unittest.TestCase):
             with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 28))):
                 lines = format_orchestrator_lines(root)
             current = next(line for line in lines if "現在:" in line)
-            self.assertIn("Phase 0 GitHub App", current)
+            self.assertIn("Phase 0 GitHub", current)
             self.assertIn("plan-interview-2c8743", current)
             self.assertIn("担当=deepseek", current)
             self.assertIn("次=完了後にreview確認", current)

@@ -396,6 +396,8 @@ def workflow_plan_label(plan: dict, limit: int = 48) -> str:
     title = plan.get("title") or plan.get("requirement") or plan.get("desired_outcome")
     if not title:
         return plan_id
+    # Normalize without a character limit first; truncate_display owns the
+    # terminal-column budget so CJK titles do not consume twice the space.
     title_limit = max(1, limit - display_width(plan_id) - 3)
     return f"{plan_id} ({truncate_display(short_text(title, 1_000_000), title_limit)})"
 
@@ -438,7 +440,7 @@ def _current_workflow_text(plan_records: list[dict], records: list[dict], requir
             return f"  現在: 人が停止理由を確認 | 担当={agent} | 次=再開または修正 | 計画={plan_label}"
         if is_active_plan_work(latest):
             kind = "task草案作成" if str(latest.get("task_id", "")).startswith("plan-work-draft-") else "plan/taskレビュー"
-            return f"  現在: {kind}中 | 担当={agent} | 次=完了後にreview確認 | 計画={plan_label} | 入力=自動送信済み"
+            return f"  現在: {kind}中 | 担当={agent} | 次=完了後にreview確認 | 計画={workflow_plan_label(selected, 42)} | 入力=自動"
         if latest.get("task_status") == "ready_for_review":
             return f"  現在: review確認待ち | 担当={agent} | 次=人がreview結果を確認 | 計画={plan_label}"
         if latest.get("agent"):
