@@ -410,7 +410,22 @@ def _review_return_is_resolved(root: Path, event: dict[str, Any]) -> bool:
     if not isinstance(plan, dict) or plan.get("status") != "approved":
         return False
     review = plan.get("ai_review")
-    return isinstance(review, dict) and review.get("status") == "approved"
+    if not isinstance(review, dict) or review.get("status") != "approved":
+        return False
+    completed_at = event.get("completed_at")
+    approval_at = plan.get("approved_at") or review.get("approved_at") or review.get("updated_at")
+    if not isinstance(completed_at, str) or not isinstance(approval_at, str):
+        return False
+    try:
+        completed = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
+        approved = datetime.fromisoformat(approval_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if completed.tzinfo is None:
+        completed = completed.replace(tzinfo=timezone.utc)
+    if approved.tzinfo is None:
+        approved = approved.replace(tzinfo=timezone.utc)
+    return completed <= approved
 
 
 def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
