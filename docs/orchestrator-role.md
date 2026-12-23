@@ -28,6 +28,9 @@ workspace context の解決方法とpath制約は[context and references](contex
 5. workerのtest・PR・review return・merge状態を同じtask identityへ反映し、次に人またはworkerが行う操作をmonitorとstatusで示す。
 6. cross-review以外の設計taskには lifecycle_status（continue / paused / blocked / cancelled / done）と
    next_actionを記録し、継続・停止が不明なtaskを割り当てず、monitorで人の判断点を表示する。
+7. 通常の実装taskはcross-reviewが現行HEADで終端（APPROVED、REVIEWED、NEEDS YOU、または
+   CHANGES REQUESTEDのfollow-up作成済み）になれば、PRのmergeを待たずにagentを解放し、依存関係を
+   満たす次のtaskを自動割当する。merge自体は人が行い、merge待ちPRの上限到達時だけ新規割当を停止する。
 
 変更commandはcontroller sessionへqueueし、state JSONを正本として処理する。read commandはqueueやsessionに依存しない。commandを受け付けたこととcommandが完了したことは区別して表示する。
 
