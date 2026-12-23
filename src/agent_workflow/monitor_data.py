@@ -390,6 +390,18 @@ def workflow_selected_plan(plan_records: list[dict], records: list[dict]) -> dic
     return max(candidates, key=lambda p: str(p.get("updated_at") or ""), default={})
 
 
+def workflow_plan_label(plan: dict, limit: int = 48) -> str:
+    """Return a bounded label with the stable plan ID kept at the front."""
+    plan_id = short_text(plan.get("plan_id") or "?", 22)
+    title = plan.get("title") or plan.get("requirement") or plan.get("desired_outcome")
+    if not title:
+        return plan_id
+    # Normalize without a character limit first; truncate_display owns the
+    # terminal-column budget so CJK titles do not consume twice the space.
+    title_limit = max(1, limit - display_width(plan_id) - 3)
+    return f"{plan_id} ({truncate_display(short_text(title, 1_000_000), title_limit)})"
+
+
 def _current_workflow_text(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None,
                            root: Path | None = None) -> str:
     """Summarize concurrent workflow work and the next human decision."""
@@ -404,7 +416,7 @@ def _current_workflow_text(plan_records: list[dict], records: list[dict], requir
                     and task.get("state") not in {"blocked", "waiting_user", "needs_human"}]
     for task in sorted(active_tasks, key=lambda item: str(item.get("updated_at") or ""), reverse=True)[:3]:
         plan = plan_by_id.get(task.get("plan_id"), {})
-        active_lines.append(f"task={short_text(task.get('task_id'), 22)} {short_text(task.get('task_status') or task.get('state'), 16)} {short_text(task.get('agent') or '未割当', 12)} plan={short_text(plan.get('plan_id'), 22)}")
+        active_lines.append(f"task={short_text(task.get('task_id'), 22)} {short_text(task.get('task_status') or task.get('state'), 16)} {short_text(task.get('agent') or '未割当', 12)} 計画={workflow_plan_label(plan, 40)}")
     if active_lines:
         return "  現在: " + " | ".join(active_lines)
 
@@ -422,24 +434,24 @@ def _current_workflow_text(plan_records: list[dict], records: list[dict], requir
             and t.get("state") not in {"done", "stale"} and t.get("task_status") != "done"]
     latest = max(work, key=lambda t: str(t.get("updated_at") or ""), default=None)
     if latest:
-        plan_id = short_text(latest.get("plan_id"), 30)
+        plan_label = workflow_plan_label(selected)
         agent = short_text(latest.get("agent") or "未割当", 16)
         if latest.get("state") in {"needs_human", "blocked", "waiting_user"} or latest.get("task_status") == "needs_human":
-            return f"  現在: 人が停止理由を確認 | plan={plan_id} | 担当={agent} | 次=再開または修正"
+            return f"  現在: 人が停止理由を確認 | 担当={agent} | 次=再開または修正 | 計画={plan_label}"
         if is_active_plan_work(latest):
             kind = "task草案作成" if str(latest.get("task_id", "")).startswith("plan-work-draft-") else "plan/taskレビュー"
-            return f"  現在: {kind}中 | plan={plan_id} | 担当={agent} | 入力=自動送信済み | 次=完了後にreview確認"
+            return f"  現在: {kind}中 | 担当={agent} | 次=完了後にreview確認 | 計画={workflow_plan_label(selected, 42)} | 入力=自動"
         if latest.get("task_status") == "ready_for_review":
-            return f"  現在: review確認待ち | plan={plan_id} | 担当={agent} | 次=人がreview結果を確認"
+            return f"  現在: review確認待ち | 担当={agent} | 次=人がreview結果を確認 | 計画={plan_label}"
         if latest.get("agent"):
-            return f"  現在: 計画task着手待ち | plan={plan_id} | 担当={agent} | 次=agentの作業開始"
-        return f"  現在: 計画task割当待ち | plan={plan_id} | 次=空きagentへ自動送信"
+            return f"  現在: 計画task着手待ち | 担当={agent} | 次=agentの作業開始 | 計画={plan_label}"
+        return f"  現在: 計画task割当待ち | 次=空きagentへ自動送信 | 計画={plan_label}"
     for plan in sorted(plan_records, key=lambda p: str(p.get("updated_at") or ""), reverse=True):
         if plan.get("status") not in {"draft", "approved"} or plan.get("external_source"):
             continue
         action = plan_user_action(plan, records)
         if action:
-            return f"  現在: {plan_action_label(action)} | plan={short_text(plan.get('plan_id'), 30)}"
+            return f"  現在: {plan_action_label(action)} | 計画={workflow_plan_label(plan)}"
     return "  現在: workflow待機中"
 
 

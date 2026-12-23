@@ -12,7 +12,7 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_selected_plan, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -462,6 +462,56 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn("summary確認待ち", current)
             self.assertIn("bot workflow", current)
             self.assertIn("requirements/req-1.json", current)
+
+    def test_current_line_shows_plan_title_with_stable_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            plan_id = "plan-interview-2c874345-152d-436b-9637-d59504cb8219"
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": plan_id, "status": "draft",
+                "title": "Phase 0 GitHub App導入判断とrate limit検証",
+                "updated_at": "2026-12-23T10:00:00Z",
+            }))
+            (root / "tasks/work.json").write_text(json.dumps({
+                "task_id": "plan-work-draft-plan", "plan_id": plan_id,
+                "plan_work": True, "state": "busy", "task_status": "in_progress",
+                "agent": "deepseek", "updated_at": "2026-12-23T10:01:00Z",
+            }))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 28))):
+                lines = format_orchestrator_lines(root)
+            current = next(line for line in lines if "現在:" in line)
+            self.assertIn("Phase 0 GitHub", current)
+            self.assertIn("plan-interview-2c8743", current)
+            self.assertIn("担当=deepseek", current)
+            self.assertIn("次=完了後にreview確認", current)
+            self.assertNotIn("plan=plan-interview", current)
+
+    def test_current_line_keeps_actions_visible_at_minimum_width(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "plans").mkdir(parents=True)
+            (root / "tasks").mkdir(parents=True)
+            plan_id = "plan-interview-2c874345-152d-436b-9637-d59504cb8219"
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": plan_id, "status": "draft",
+                "title": "Phase 0 GitHub App導入判断とrate limit検証",
+            }))
+            (root / "tasks/work.json").write_text(json.dumps({
+                "task_id": "plan-work-draft-plan", "plan_id": plan_id,
+                "plan_work": True, "state": "busy", "task_status": "in_progress",
+                "agent": "deepseek",
+            }))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((112, 28))):
+                lines = format_orchestrator_lines(root)
+            current = next(line for line in lines if "現在:" in line)
+            self.assertIn("担当=deepseek", current)
+            self.assertIn("次=完了後にreview確認", current)
+            self.assertIn("plan-interview-2c8743", current)
+
+    def test_workflow_plan_label_falls_back_to_id(self):
+        self.assertEqual(workflow_plan_label({"plan_id": "plan-only"}), "plan-only")
 
     def test_current_line_lists_multiple_active_worker_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:

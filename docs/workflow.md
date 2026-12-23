@@ -116,9 +116,9 @@ monitor / advance / resume が再読込
 ## monitorの計画・設計欄
 
 計画・設計欄はplanの履歴一覧ではなくworkflowの現在地カードである。blocking指摘なしのCOMMENTを受けたplanは「COMMENT確認・人のapprove待ち」と表示する。plan-work実行中は
-`現在: plan/taskレビュー中 | plan=<id> | 担当=<agent> | 入力=自動送信済み | 次=完了後にreview確認`、
-review完了後は`現在: review確認待ち | plan=<id> | 担当=<agent> | 次=人がreview結果を確認`となる。
-plan操作待ちは`現在: <label> | plan=<id>`形式で、担当と次操作をlabel内の`人:`／`agent:`で示す。docs PRのmerge状態はplan guidanceには出さず、`workflow-artifacts`で確認する。完了条件欄はまだ表示しない。
+`現在: plan/taskレビュー中 | 担当=<agent> | 次=完了後にreview確認 | 計画=<id> (<title>) | 入力=自動`、
+review完了後は`現在: review確認待ち | 担当=<agent> | 次=人がreview結果を確認 | 計画=<id> (<title>)`となる。
+plan操作待ちは`現在: <label> | 計画=<id> (<title>)`形式で表示し、次操作はlabel内の`人:`／`agent:`で示す。計画IDを先頭に固定し、titleは表示幅に合わせて省略する。docs PRのmerge状態はplan guidanceには出さず、`workflow-artifacts`で確認する。完了条件欄はまだ表示しない。
 独立した`docs確認待ち`という現在行はまだ実装していないため、docs PR merge待ちはplan guidanceの次操作で確認する。
 
 大型端末のFLOW工程図と要件/plan/task表は同じ現在planを表示する。plan-work taskが動いている間は、そのtaskが属するdraft planを優先する。task一覧には選択中planのtaskだけを表示し、別planのtaskは混ぜない。
