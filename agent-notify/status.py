@@ -652,7 +652,9 @@ class ReviewStatus:
         while True:
             columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 120
             # Keep the update stamp (" (HH:MM:SS 更新)") after cross-review summary rows.
-            review_width = max(1, columns - 17) if sys.stdout.isatty() else 0
+            # Every PR row can use the full pane width; only the summary row gets
+            # an update stamp and is truncated separately by ReviewStatus.render.
+            review_width = max(1, columns) if sys.stdout.isatty() else 0
             env = dict(os.environ, FORCE_COLOR="1", CR_MAX_LINES=str(review_lines_free()), CR_MAX_WIDTH=str(review_width))
             try:
                 res = subprocess.run(["bash", str(CROSS_REVIEW_STATUS)], capture_output=True, text=True,
@@ -672,10 +674,15 @@ class ReviewStatus:
             if not self.lines:
                 return []
             stamp = f"  {DIM}({datetime.fromtimestamp(self.updated):%H:%M:%S} 更新){RESET}" if self.updated else ""
-            first = self.lines[0] + stamp
             columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 0
-            if columns and display_width(ANSI.sub("", first)) > columns:
-                first = truncate_ansi(first, columns)
+            if columns and stamp:
+                stamp_width = display_width(ANSI.sub("", stamp))
+                summary = truncate_ansi(self.lines[0], max(1, columns - stamp_width))
+                first = summary + stamp
+            else:
+                first = self.lines[0] + stamp
+                if columns and display_width(ANSI.sub("", first)) > columns:
+                    first = truncate_ansi(first, columns)
             return [first, *self.lines[1:]]
 
 

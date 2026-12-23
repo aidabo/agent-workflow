@@ -8,10 +8,20 @@ if (( $# == 0 )); then
 fi
 
 failures=0
+cleanup_review_live() {
+  local session="${AGENT_WORKFLOW_MONITOR_SESSION:-}"
+  [[ -n "$session" ]] || return 0
+  command -v tmux >/dev/null 2>&1 || return 0
+  local live
+  live="$(tmux list-panes -t "=$session:status" -F '#{pane_id} #{pane_title}' 2>/dev/null \
+    | awk '$0 ~ / review — live$/ { print $1; exit }')"
+  [[ -z "$live" ]] || tmux kill-pane -t "$live" 2>/dev/null || true
+}
 while true; do
   "$@"
   result=$?
   if (( result == 0 )); then
+    cleanup_review_live
     exit 0
   fi
   failures=$((failures + 1))
