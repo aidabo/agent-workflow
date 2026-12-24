@@ -11,7 +11,11 @@
     "verification_matrix": "verification-matrix.md",
     "reviews": []
   },
-  "docs_pr": null,
+  "docs_pr": {
+    "number": 219,
+    "url": "https://github.com/aidabo/agent-workflow/pull/219",
+    "state": "open"
+  },
   "implementation_tasks": [
     "tenant-aware-cross-review",
     "gh-limit-source-inventory",
