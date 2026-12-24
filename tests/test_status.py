@@ -827,11 +827,15 @@ class StatusTests(unittest.TestCase):
             }))
             folder = target / "docs/workflows/plan"
             folder.mkdir(parents=True)
-            (folder / "workflow.json").write_text(json.dumps({"artifacts": {"architecture": "architecture.md"}}))
+            (folder / "workflow.json").write_text(json.dumps({"artifacts": {
+                "architecture": "architecture.md", "plan": "stale.md", "summary": None,
+            }}))
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(["workflow-artifacts", "--workspace", tmp, "--state-root", str(root), "--plan-id", "plan", "--target-workspace", str(target), "--force"]), 0)
             manifest = json.loads((folder / "workflow.json").read_text())
             self.assertEqual(manifest["artifacts"]["architecture"], "architecture.md")
+            self.assertEqual(manifest["artifacts"]["plan"], "plan.md")
+            self.assertEqual(manifest["artifacts"]["summary"], "summary.md")
             self.assertIn("depends_on: source", (folder / "task-plan.md").read_text())
             summary = (folder / "summary.md").read_text()
             self.assertIn("現在のreview状態", summary)

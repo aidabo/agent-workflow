@@ -31,11 +31,12 @@ class WorkflowSummaryTests(unittest.TestCase):
                 "task_id": "task-1", "summary": "実装", "goal": "完成",
                 "next_action": "test", "agent": "codex", "phase": "coding",
                 "state": "busy", "task_status": "in_progress",
+                "depends_on": ["source"],
                 "acceptance_criteria": ["test succeeds"],
             }))
             result = render_workflow_summary(root, "plan-1")
             self.assertEqual(result["task_count"], 1)
-            for expected in ("# Workflow summary: 計画", "## 仕様", "成果", "## Task", "`task-1`", "agent: codex"):
+            for expected in ("# Workflow summary: 計画", "## 仕様", "成果", "## Task", "`task-1`", "agent: codex", "depends_on: source"):
                 self.assertIn(expected, result["markdown"])
 
     def test_requires_plan_when_multiple_plans_exist(self):
@@ -73,3 +74,14 @@ class WorkflowSummaryTests(unittest.TestCase):
             (root / "plans/plan-1.json").write_text("[]")
             with self.assertRaisesRegex(ValueError, "not a JSON object"):
                 render_workflow_summary(root, "plan-1")
+
+    def test_malformed_depends_on_is_rendered_as_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            for kind in ("requirements", "plans", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({"requirement_id": "req-1", "status": "clarified"}))
+            (root / "plans/plan-1.json").write_text(json.dumps({"plan_id": "plan-1", "requirement_id": "req-1", "task_ids": ["task-1"]}))
+            (root / "tasks/task-1.json").write_text(json.dumps({"task_id": "task-1", "depends_on": "source"}))
+            result = render_workflow_summary(root, "plan-1")
+            self.assertIn("depends_on: なし", result["markdown"])
