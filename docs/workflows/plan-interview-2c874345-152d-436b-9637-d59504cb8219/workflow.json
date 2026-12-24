@@ -2,7 +2,7 @@
   "workflow_id": "plan-interview-2c874345-152d-436b-9637-d59504cb8219",
   "requirement_id": "interview-2c874345-152d-436b-9637-d59504cb8219",
   "plan_id": "plan-interview-2c874345-152d-436b-9637-d59504cb8219",
-  "stage": "plan_human_review",
+  "stage": "plan_review",
   "owner": null,
   "artifacts": {
     "summary": "summary.md",
@@ -24,6 +24,6 @@
     "github-app-cost-effectiveness",
     "github-app-webhook-theory"
   ],
-  "next_action": "review停止理由を人が確認",
+  "next_action": "review結果を待つ",
   "human_gate": "plan approve"
 }

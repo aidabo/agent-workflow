@@ -38,12 +38,18 @@
 - GitHub取得・review・label同期はcooldownし、reset/Retry-After後に再開する
 - GitHub Appは費用対効果を確認してから判断する
 
+### 現在のreview状態
+
+- docs PR: #219（同じworkflow docs PRを更新して再レビューする）
+- status: `changes_requested`（Claude/DeepSeek、秘密情報なし）
+- 対応中: machineを重複防止キーから外す、Phase 0のACを「契約・設計・検証観点の定義」に限定する、task依存関係を成果物へ明記する
+
 ### 完了条件
 
 - API発生源をmachine・process・repo・operation別に測定できる
 - polling/cache/cooldownによるリクエスト削減量を比較できる
-- monitor/@orchに停止理由、対象、次回再試行、復旧方法が表示される
-- machine + repo + PR + head SHA + workflow目的でcross-review重複を防げる
+- monitor/@orchの停止理由、対象、次回再試行、復旧方法の表示契約が定義される
+- tenant識別子 + repo + PR + head SHA + workflow目的でcross-review重複防止の設計と検証観点が定義される
 - tenantごとのtask/review/secret境界とInstallation/repo quota共有がdiagram化される
 - repo数・開発者数の増加を固定上限なしで段階検証できる
 - GitHub App導入・見送り・段階導入の費用対効果判断表がある
@@ -54,14 +60,14 @@
 
 ### 1. `tenant-aware-cross-review` — machine・tenant対応のcross-review重複防止とtenant/quota境界の設計
 
-- goal: machine名を基本識別子としてtenant/作業追跡を分けつつ、machine + repo + PR + head SHA + workflow目的の正本キーとreview lease/idempotencyで重複レビューを防ぎ、tenant間の秘密・task・review境界とInstallation/repo単位のquota/cache共有を設計する。
+- goal: tenant識別子を正本にtenant/作業追跡を分け、repo + PR + head SHA + workflow目的（必要ならplan/task）の正本キーとreview lease/idempotencyで重複レビューを防ぎ、machine名は診断用に保持する。tenant間の秘密・task・review境界とInstallation/repo単位のquota/cache共有を設計する。
 - next action: 公式仕様と現行state/PR label/lease構造を確認し、tenant識別子（Installation・organization/repository・workflow plan/task）とmachine fieldの役割、重複防止の正本キー、review lease/idempotency、secret/task/review分離、quota/cache共有、repo/開発者増加時の段階拡張をdocs/diagramとverification観点でまとめる。
 - agent: 未割当
 - status: docs / idle / ready
 - acceptance criteria:
 - tenant識別子はGitHub App Installation・organization/repository・workflow plan ID・task IDから決定し、machine名は監視・診断用の基本表示フィールドとして保持する
 - machine labelだけでtenant境界や重複を判定せず、欠落・古い・異なるmachine labelでも正本キーで同一PRの二重reviewを防ぐ
-- 重複防止の正本キーは machine + repository + PR番号 + head SHA + workflow目的（必要ならplan/task）とし、review lease/idempotency keyで正当な別tenantの利用とreviewer setの一意性を両立する
+- 重複防止の正本キーは tenant識別子 + repository + PR番号 + head SHA + workflow目的（必要ならplan/task）とし、machine labelはlease保持者・監視・診断用の付帯情報として扱う。review lease/idempotency keyで正当な別tenantの利用とreviewer setの一意性を両立する
 - tenantごとのtask/review/secret境界と、Installation/repository単位で共有するAPI quota/cache/cooldownの境界をdiagram化する
 - repo数・開発者数が増えても固定上限を埋め込まず、Installation対象repo・権限・request予算・cache/cooldown・monitor表示が段階的に追随する拡張手順を記述する
 
@@ -92,7 +98,7 @@
 ### 4. `gh-limit-phase0-docs` — Phase 0成果物の統合とworkflow docs PR
 
 - goal: 計測・tenant/cross-review設計・停止再開・費用対効果・Webhook理論の成果物をdocs/diagram/decision record/verification matrixとして統合し、workflow docs PRでcross-review可能にし、Phase 0後の本実装high-risk計画への引き継ぎを明示する
-- next action: 先行5タスクの成果物を確認・統合し、docs/workflows配下にsummary/plan/task-plan/verification-matrix、diagram、decision record、費用対効果表、t01 cw110手動停止の現状とGitHub App未導入の境界をまとめ、各ACの担当・evidence・release gateを対応付けたdocs PRを作成してcross-review状態を追跡できるようにする
+- next action: 先行5タスクの成果物を確認・統合し、既存workflow docs PR #219を更新する。summary/plan/task-plan/verification-matrix、diagram、decision record、費用対効果表、t01 cw110手動停止の現状とGitHub App未導入の境界をまとめ、各ACの担当・evidence・release gateを対応付けてcross-review状態を追跡できるようにする
 - agent: 未割当
 - status: docs / idle / ready
 - acceptance criteria:
