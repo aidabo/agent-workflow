@@ -9,6 +9,8 @@
     "plan": "plan.md",
     "task_plan": "task-plan.md",
     "verification_matrix": "verification-matrix.md",
+    "architecture": "architecture.md",
+    "decision_record": "decision-record.md",
     "reviews": []
   },
   "docs_pr": {
