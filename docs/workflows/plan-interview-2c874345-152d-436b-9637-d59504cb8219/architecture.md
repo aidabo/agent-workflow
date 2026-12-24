@@ -16,7 +16,9 @@ flowchart LR
   API[GitHub REST/GraphQL\nPR/review/label operations]
   M[monitor / @orch]
   GH --> B --> API
-  WH --> V --> D --> T --> C
+  WH --> V
+  V -->|valid| D --> T --> C
+  V -->|invalid: reject + audit only| X[No state update\nNo API fetch]
   C --> M
   C -. event payload is incomplete or stale .-> API
   API --> C
@@ -25,7 +27,7 @@ flowchart LR
 - Webhook受信とInstallation tokenは別の境界である。Webhookはイベント通知、Installation tokenはGitHub API操作の認証に使う。
 - 受信時はraw bodyを保持して署名を検証し、delivery IDを冪等性キーとしてredeliveryを重複適用しない。
 - tenantの正本識別子は`installation_id + repository_id/full_name`を起点にし、workflow目的・plan/taskを加える。machine名はlease保持者・監視・診断用であり、重複防止の正本キーにはしない。
-- Webhookが無い、署名失敗、対象外repo、必要なhead/permission情報が不足する場合はAPI取得へフォールバックする。ただしrate limit/cooldown契約を経由し、token値は状態・ログ・reviewへ保存しない。
+- 署名失敗または対象外repoは拒否・監査記録のみとし、状態更新もAPI取得も行わない。Webhookが欠落した場合、および署名検証済みイベントの情報が不足する場合だけ、deliveryとは独立した定期pollまたは必要時API取得へフォールバックする。いずれもrate limit/cooldown契約を経由し、token値は状態・ログ・reviewへ保存しない。
 
 ## Pollingとの比較
 

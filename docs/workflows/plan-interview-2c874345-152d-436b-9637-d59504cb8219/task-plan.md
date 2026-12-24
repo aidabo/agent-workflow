@@ -3,7 +3,7 @@
 ## tenant-aware-cross-review
 
 - summary: machine・tenant対応のcross-review重複防止とtenant/quota境界の設計
-- goal: tenant識別子を正本にtenant/作業追跡を分け、repo + PR + head SHA + workflow目的の正本キーとreview lease/idempotencyで重複レビューを防ぎ、machine名は診断用に保持する。
+- goal: tenant識別子を正本に別tenant・別workflow目的の同じrepository利用を分離し、repo + PR + head SHA + workflow目的（必要ならplan/task）の正本キーとreview lease/idempotencyで重複レビューを防ぎ、machine名は診断用に保持する。tenant間の秘密・task・review境界とInstallation/repo単位のquota/cache共有を設計する。
 - next_action: 公式仕様と現行state/PR label/lease構造を確認し、tenant識別子（Installation・organization/repository・workflow plan/task）とmachine fieldの役割、重複防止の正本キー、review lease/idempotency、secret/task/review分離、quota/cache共有、repo/開発者増加時の段階拡張をdocs/diagramとverification観点でまとめる。
 - status: docs / idle / ready
 - depends_on: gh-limit-source-inventory

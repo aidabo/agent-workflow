@@ -42,7 +42,7 @@
 
 - docs PR: #219（同じworkflow docs PRを更新して再レビューする）
 - status: `changes_requested`（Claude/DeepSeek、秘密情報なし）
-- 対応中: machineを重複防止キーから外す、Phase 0のACを「契約・設計・検証観点の定義」に限定する、task依存関係を成果物へ明記する
+- 対応済み（da8369b）、再レビュー待ち。生成器の再生成契約は別PRで補強する
 
 ### 完了条件
 
