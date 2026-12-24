@@ -15,7 +15,7 @@
 - 全マシンのcron/watch/monitor/review-liveとAPI発生源の棚卸し
 - polling・一覧取得・cache・共有cooldown・retryの効果測定
 - monitor/@orchの停止理由・再開時刻・next_action表示
-- machine名を基本識別子とするtenant/作業追跡
+- tenant識別子を正本とし、machine名は監視・診断用に保持する作業追跡
 - repo・PR・head SHA・workflow目的・review leaseによるcross-review重複防止
 - GitHub Appの認証枠・権限・token brokerの設計と費用対効果比較
 - docs/**・diagram・verification matrix・workflow docs PR
@@ -42,7 +42,7 @@
 
 - docs PR: #219（同じworkflow docs PRを更新して再レビューする）
 - status: `changes_requested`（Claude/DeepSeek、秘密情報なし）
-- 対応済み（da8369b）、再レビュー待ち。生成器の再生成契約は別PRで補強する
+- 対応済み（e9dfc11）、再レビュー待ち。生成器の再生成契約は別PR #220で補強する
 
 ### 完了条件
 
@@ -60,7 +60,7 @@
 
 ### 1. `tenant-aware-cross-review` — machine・tenant対応のcross-review重複防止とtenant/quota境界の設計
 
-- goal: tenant識別子を正本にtenant/作業追跡を分け、repo + PR + head SHA + workflow目的（必要ならplan/task）の正本キーとreview lease/idempotencyで重複レビューを防ぎ、machine名は診断用に保持する。tenant間の秘密・task・review境界とInstallation/repo単位のquota/cache共有を設計する。
+- goal: tenant識別子を正本に別tenant・別workflow目的の同じrepository利用を分離し、repo + PR + head SHA + workflow目的（必要ならplan/task）の正本キーとreview lease/idempotencyで重複レビューを防ぎ、machine名は診断用に保持する。tenant間の秘密・task・review境界とInstallation/repo単位のquota/cache共有を設計する。
 - next action: 公式仕様と現行state/PR label/lease構造を確認し、tenant識別子（Installation・organization/repository・workflow plan/task）とmachine fieldの役割、重複防止の正本キー、review lease/idempotency、secret/task/review分離、quota/cache共有、repo/開発者増加時の段階拡張をdocs/diagramとverification観点でまとめる。
 - agent: 未割当
 - status: docs / idle / ready

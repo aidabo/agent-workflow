@@ -35,7 +35,7 @@ flowchart LR
 |---|---|---|
 | 起点 | monitor/cross-reviewの定期取得 | GitHub event、必要時だけAPI取得 |
 | API削減 | cache/list取得/cooldownで削減 | eventで変更検知し、変更のないpollを削減 |
-| 失敗 | timeout/rate limit後に共有cooldown | 署名失敗・delivery欠落・redeliveryを監査し、必要時poll |
+| 失敗 | timeout/rate limit後に共有cooldown | 署名失敗・対象外repoは拒否/監査のみ。delivery欠落は監査し、deliveryとは独立した定期pollで補完 |
 | tenant | repo設定とmachine診断情報 | installation/repositoryを正本に解決 |
 | Phase 0 | 現行発生源と削減量を計測 | event契約と導入コストを設計のみ |
 
