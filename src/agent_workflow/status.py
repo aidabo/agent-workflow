@@ -3099,7 +3099,11 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         previous = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
         automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
-        if blocked and (blocked.get("no_docs_pr") or blocked.get("head_sha") is None or blocked.get("head_sha") == head):
+        resolved_review_block = (
+            cross_review_status == "approved" and not blocked.get("no_docs_pr")
+            and str(blocked.get("reason") or "").startswith("cross-review ")
+        ) if blocked else False
+        if blocked and not resolved_review_block and (blocked.get("no_docs_pr") or blocked.get("head_sha") is None or blocked.get("head_sha") == head):
             print(json.dumps({
                 "plan_id": plan_id, "review": previous, "blocked": blocked, "unchanged": True,
             }, ensure_ascii=False, indent=2))
