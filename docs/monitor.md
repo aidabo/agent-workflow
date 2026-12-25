@@ -109,6 +109,7 @@ artifact表とtask件数は根拠の詳細であり、現在地の代替では�
 高さ28行以上・幅112列以上で計画が存在する場合、現在行の下に`FLOW interview(要件) ━━━▶ plan(計画) ━━━▶ task ━━━▶ provider`を表示する。その下に要件・plan・taskを同じ列位置で表示し、複数taskは有効なものを優先して最大2行表示する。幅112列未満では表を省略して既存の計画・task表示を優先する。確認済みの工程は緑、現在の工程は黄色、次に進む矢印だけをblinkで強調する。端末やtmuxがblinkに対応しない場合も、工程名と状態文字は残る。
 
 `人:`／`人が`／`コマンド:`を含む次の操作は黄色太字で表示し、agentの自動処理・待機と区別する。
+幅の狭いmonitorの警告行は`⚠ WARNING | plan=<短い題名> (<id>) | <理由> | 次=plan-work再開`と短縮する。`@orch status`の警告は詳細を保持する。
 
 人の操作が必要な停止点では、monitorに自然文の案内と短い安全な確認commandを同じ行で表示する。例えば
 `人の操作: agent完了後に内容確認 | 確認: @orch status` のように表示する。
@@ -165,7 +166,7 @@ monitorはlocal workflow stateから次を計画セクション内に表示す�
 
 高さ24行以上・幅100列以上のpaneでは、計画・設計欄に`Active / Pending`と`Recent Pipeline Events`を追加する。案件行はrequirement/plan/taskの同じ系列をまとめ、Interviewの回答待ち・残質問数、PlanReviewのround・上限、Assignedのtask/provider、Queueの未割当件数・待機理由を表示する。plan/taskが完了した系列はActive一覧から外し、完了件数に含める。
 
-pipelineイベント欄は`<state-root>/pipeline/events.jsonl`の直近2件から、時刻、既知のstage/actionラベル、安全なtask/plan/requirement IDだけを表示する。配送完了eventでは検証済みのproviderとtmux pane IDも表示する。イベント欄では自由記述のreason、会話本文、provider promptを表示しない。Activeカードは題名をIDと状態より前に表示する。単独Interviewの題名は要件、runのsummary、最初の質問文の順に取得し、どれも無ければIDだけを表示する。Queue待機理由はtask stateから短く表示する。不正なJSONやsymbolic linkは無視する。terminalの空き行が少ない場合はActive行とイベント行を減らし、current actionやcross-reviewを優先する。高さ24行未満または幅100列未満では新しい欄を隠し、従来の短いmonitor表示を維持する。
+pipelineイベント欄は`<state-root>/pipeline/events.jsonl`の直近2件から、時刻、既知のstage/actionラベル、安全なtask/plan/requirement IDだけを表示する。配送完了eventでは検証済みのproviderとtmux pane IDも表示する。イベント欄では自由記述のreason、会話本文、provider promptを表示しない。Activeカードは題名をIDと状態より前に表示する。単独Interviewの題名は要件、runのsummary、最初の質問文の順に取得し、どれも無ければIDだけを表示する。質問文のみを使い、回答本文は表示しない。Queue待機理由はtask stateから短く表示する。不正なJSONやsymbolic linkは無視する。terminalの空き行が少ない場合はActive行とイベント行を減らし、current actionやcross-reviewを優先する。高さ24行未満または幅100列未満では新しい欄を隠し、従来の短いmonitor表示を維持する。
 
 ```text
 計画・設計 | plan / review / 次 | pipeline (未割当:2 / 実行中:1 / 完了:4)

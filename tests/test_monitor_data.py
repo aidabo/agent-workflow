@@ -72,6 +72,34 @@ class MonitorDataTests(unittest.TestCase):
         }])
         self.assertIn(plan_id, line)
 
+    def test_narrow_monitor_keeps_pipeline_stage_and_warning_action(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "pipeline").mkdir(parents=True)
+            requirement = {"requirement_id": "req-long", "status": "clarified", "confirmation_status": "confirmed",
+                           "desired_outcome": "計画設計確認" * 12}
+            plan = {"plan_id": "plan-interview-12345678901234", "requirement_id": "req-long",
+                    "title": "計画設計確認" * 12, "status": "draft",
+                    "ai_review": {"status": "needs_human", "critic_findings": ["missing verification-matrix.md"]}}
+            for width in (100, 120):
+                pipeline = workflow_pipeline_lines(root, [requirement], [plan], [], max_rows=3, width=width)
+                with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((width, 24))):
+                    lines = format_orchestrator_lines(root=root, records=[], requirements=[requirement],
+                                                      plan_records=[plan], pipeline_lines=pipeline, include_flow=False)
+                stage = next(line for line in lines if "  pipeline:" in line)
+                warning = next(line for line in lines if "⚠ WARNING" in line)
+                self.assertIn("PlanReview", stage)
+                self.assertIn("verification", warning)
+                self.assertIn("次=plan-work再開", warning)
+                self.assertIn(plan["plan_id"], warning)
+                self.assertTrue(all(display_width(line) <= width for line in lines))
+            self.assertLessEqual(display_width(workflow_plan_label(plan, 42, id_limit=30)), 42)
+            dirty = dict(plan, ai_review={"status": "needs_human", "critic_findings": [
+                "docs PR creation failed: target repository worktree is dirty"]})
+            warning = workflow_warning_line([dirty], width=100)
+            self.assertIn("worktree is dirty", warning)
+            self.assertIn("次=plan-work再開", warning)
+
     def test_workflow_warning_preserves_worktree_recovery_details(self):
         plans = [{
             "plan_id": "plan-ghapp",
@@ -381,7 +409,7 @@ class MonitorDataTests(unittest.TestCase):
                 "questions": [{"text": "プロジェクトページの作業台をどう設計しますか"}],
             }), encoding="utf-8")
             lines = workflow_pipeline_lines(root, [], [], [], max_rows=4)
-            self.assertIn("プロジェクトページの作業台をどう設計しますか | run-project", "\n".join(lines))
+            self.assertIn("プロジェクトページの作業台をどう設… | run-project", "\n".join(lines))
             (run_dir / "run-bad-summary.json").write_text(json.dumps({
                 "run_id": "run-bad-summary", "state": "awaiting_answer", "summary": "{bad-json",
                 "questions": [{"text": "social push relay を確認しますか"}],
@@ -395,6 +423,12 @@ class MonitorDataTests(unittest.TestCase):
             }), encoding="utf-8")
             lines = workflow_pipeline_lines(root, requirements, [], [], max_rows=5)
             self.assertIn("GitHub App の利用計画 | run-ghapp", "\n".join(lines))
+            (run_dir / "run-invalid.json").write_text(json.dumps({
+                "run_id": "run-invalid", "state": "awaiting_answer", "summary": ["untrusted"],
+                "questions": ["untrusted"],
+            }), encoding="utf-8")
+            lines = workflow_pipeline_lines(root, [], [], [], max_rows=6)
+            self.assertIn("pipeline: run-invalid  Interview:", "\n".join(lines))
 
     def test_pipeline_event_budgets_keep_latest_event_first(self):
         with tempfile.TemporaryDirectory() as tmp:

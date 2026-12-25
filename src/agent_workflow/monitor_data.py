@@ -56,6 +56,20 @@ def truncate_display(text: str, limit: int) -> str:
     return "".join(out) + "…"
 
 
+def truncate_display_tail(text: str, limit: int) -> str:
+    if display_width(text) <= limit:
+        return text
+    out: list[str] = []
+    used = 1
+    for char in reversed(text):
+        char_width = display_width(char)
+        if used + char_width > limit:
+            break
+        out.append(char)
+        used += char_width
+    return "…" + "".join(reversed(out))
+
+
 def state_root() -> Path:
     explicit = os.environ.get("AGENT_WORKFLOW_STATE_ROOT")
     if explicit:
@@ -395,10 +409,12 @@ def workflow_plan_label(plan: dict, limit: int = 48, id_limit: int = 22) -> str:
     plan_id = short_text(plan.get("plan_id") or "?", id_limit)
     title = plan.get("title") or plan.get("requirement") or plan.get("desired_outcome")
     if not title:
-        return plan_id
+        return truncate_display(plan_id, limit)
     # Normalize without a character limit first; truncate_display owns the
     # terminal-column budget so CJK titles do not consume twice the space.
-    title_limit = max(1, limit - display_width(plan_id) - 3)
+    title_limit = limit - display_width(plan_id) - 3
+    if title_limit < 2:
+        return truncate_display(plan_id, limit)
     return f"{truncate_display(short_text(title, 1_000_000), title_limit)} ({plan_id})"
 
 
@@ -571,8 +587,20 @@ def pipeline_event_lines(root: Path, limit: int = 3, events: list[dict] | None =
     return rendered
 
 
+def _pipeline_subject_line(title: object, item_id: str, label: str, width: int) -> str:
+    """Reserve the stage label and ID before spending columns on the subject."""
+    prefix = "  pipeline: "
+    identity = short_text(item_id, 24)
+    fixed = f"{identity}  {label}"
+    subject_width = width - display_width(prefix) - display_width(fixed) - 3
+    if subject_width < 2:
+        return truncate_display(f"{prefix}{fixed}", width)
+    subject = truncate_display(short_text(title, 1_000_000), min(36, subject_width))
+    return f"{prefix}{subject} | {fixed}" if subject else f"{prefix}{fixed}"
+
+
 def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: list[dict], records: list[dict],
-                           max_review_rounds: int, event_history: list[dict]) -> list[tuple[str, str]]:
+                           max_review_rounds: int, event_history: list[dict], width: int) -> list[tuple[str, str]]:
     by_requirement = {
         item.get("requirement_id"): item for item in requirements
         if isinstance(item.get("requirement_id"), str) and SAFE_ID.fullmatch(item["requirement_id"])
@@ -653,7 +681,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             label = f"Queue {plan_display_id} (task割当待ち)"
         else:
             label = f"Plan {plan_display_id} (task未作成)"
-        items.append((str(plan.get("updated_at") or ""), f"  pipeline: {title} | {short_text(requirement_id or plan_id, 24)}  {label}"))
+        items.append((str(plan.get("updated_at") or ""), _pipeline_subject_line(title, requirement_id or plan_id, label, width)))
 
     for requirement in requirements:
         requirement_id = requirement.get("requirement_id")
@@ -686,7 +714,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
         else:
             stage = "Plan"
             label = "plan作成待ち"
-        items.append((str(requirement.get("updated_at") or ""), f"  pipeline: {title} | {short_text(requirement_id, 24)}  {stage}: {label}"))
+        items.append((str(requirement.get("updated_at") or ""), _pipeline_subject_line(title, requirement_id, f"{stage}: {label}", width)))
     for run_id, run in run_records.items():
         if run_id in seen_runs or run.get("state") not in {"interactive", "awaiting_answer", "answered", "awaiting_confirmation"}:
             continue
@@ -712,8 +740,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
                 title = summary.get("desired_outcome") or summary.get("problem")
         if not title and questions and isinstance(questions[0], dict):
             title = questions[0].get("text")
-        subject = f"{short_text(title, 36)} | " if title else ""
-        items.append((str(run.get("updated_at") or ""), f"  pipeline: {subject}{short_text(run_id, 24)}  Interview: {label}"))
+        items.append((str(run.get("updated_at") or ""), _pipeline_subject_line(title, run_id, f"Interview: {label}", width)))
     items.sort(key=lambda item: item[0], reverse=True)
     return [(stamp, line) for stamp, line in items]
 
@@ -743,7 +770,8 @@ def read_pipeline_events(root: Path, limit: int = 20) -> list[dict]:
     return events[-max(1, limit):]
 
 
-def workflow_pipeline_lines(root: Path, requirements: list[dict], plan_records: list[dict], records: list[dict], max_rows: int = 0) -> list[str]:
+def workflow_pipeline_lines(root: Path, requirements: list[dict], plan_records: list[dict], records: list[dict], max_rows: int = 0,
+                            width: int | None = None) -> list[str]:
     """Show active upstream work and a bounded, safe event timeline."""
     if max_rows <= 0:
         return []
@@ -753,7 +781,8 @@ def workflow_pipeline_lines(root: Path, requirements: list[dict], plan_records: 
     except (OSError, ValueError, TypeError):
         max_review_rounds = 3
     event_history = read_pipeline_events(root, 200)
-    active = _pipeline_active_items(root, requirements, plan_records, records, max_review_rounds, event_history)
+    active = _pipeline_active_items(root, requirements, plan_records, records, max_review_rounds, event_history,
+                                    width or shutil.get_terminal_size((120, 24)).columns)
     events = pipeline_event_lines(root, 2, event_history)
     if not active and not events:
         return []
@@ -808,13 +837,26 @@ def _workflow_warning_target(plan_records: list[dict]) -> tuple[dict, str] | Non
     return None
 
 
-def workflow_warning_line(plan_records: list[dict]) -> str | None:
+def workflow_warning_line(plan_records: list[dict], width: int | None = None) -> str | None:
     """Explain why a draft plan cannot advance automatically."""
     target = _workflow_warning_target(plan_records)
     if not target:
         return None
     plan, detail = target
-    return f"  ⚠ WARNING 人の判断が必要 | plan={workflow_plan_label(plan, 72, id_limit=30)} | {detail} | 次=指摘を確認してplan-workを再開"
+    if width is None:
+        return f"  ⚠ WARNING 人の判断が必要 | plan={workflow_plan_label(plan, 72, id_limit=30)} | {detail} | 次=指摘を確認してplan-workを再開"
+    prefix = "  ⚠ WARNING | plan="
+    suffix = " | 次=plan-work再開"
+    available = max(1, width - display_width(prefix) - display_width(suffix) - 3)
+    plan_budget = min(42, max(33, available - 22))
+    plan_label = workflow_plan_label(plan, min(plan_budget, available), id_limit=30)
+    detail_budget = max(1, available - display_width(plan_label))
+    reason = short_text(detail, 1_000_000)
+    if ": " in reason:
+        reason = truncate_display_tail(reason.rsplit(": ", 1)[-1], detail_budget)
+    else:
+        reason = truncate_display(reason, detail_budget)
+    return f"{prefix}{plan_label} | {reason}{suffix}"
 
 
 def workflow_human_action_line(plan_records: list[dict]) -> str | None:
@@ -862,7 +904,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     ]
     if pipeline_lines:
         lines.extend(pipeline_lines)
-    warning = workflow_warning_line(plan_records)
+    warning = workflow_warning_line(plan_records, width=width)
     if warning:
         lines.append(warning)
         action = workflow_human_action_line(plan_records)
