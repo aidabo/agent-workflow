@@ -106,6 +106,44 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(json.loads(output.getvalue())["workflows"][0]["state"], "needs_human")
             self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
 
+    def test_workflow_review_sync_clears_old_round_limit_after_current_head_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, _old_head = self._auto_plan_fixture(workspace)
+            current_head = "b" * 40
+            plan = json.loads(plan_path.read_text())
+            plan["ai_review"]["status"] = "needs_human"
+            plan["workflow_automation"] = {"blocked": {
+                "reason": "cross-review reached its round limit", "head_sha": current_head,
+                "no_docs_pr": False, "retryable": False,
+            }}
+            plan_path.write_text(json.dumps(plan))
+            review = {"github_repo": "owner/repo", "number": 17, "head_sha": current_head,
+                      "status": "approved", "pr_state": "MERGED",
+                      "expected_reviewers": ["claude", "deepseek"], "missing_reviewers": [],
+                      "reviews": {"claude": {"verdict": "APPROVE"}, "deepseek": {"verdict": "APPROVE"}}}
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(review), stderr="")), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["workflow-review-sync", "--workspace", str(workspace),
+                                       "--state-root", str(root), "--plan-id", "plan-1"]), 0)
+            updated = json.loads(plan_path.read_text())
+            self.assertEqual(updated["ai_review"]["status"], "approved")
+            self.assertEqual(updated["ai_review"]["reviewed_head"], current_head)
+            self.assertNotIn("blocked", updated["workflow_automation"])
+
+            updated["workflow_automation"] = {"blocked": {
+                "reason": "target repository worktree is dirty", "head_sha": current_head,
+                "no_docs_pr": False, "retryable": True,
+            }}
+            plan_path.write_text(json.dumps(updated))
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(review), stderr="")), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["workflow-review-sync", "--workspace", str(workspace),
+                                       "--state-root", str(root), "--plan-id", "plan-1"]), 0)
+            preserved = json.loads(plan_path.read_text())
+            self.assertEqual(preserved["workflow_automation"]["blocked"]["reason"],
+                             "target repository worktree is dirty")
+
     def test_task_transition_events_are_private_and_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

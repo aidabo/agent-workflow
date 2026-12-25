@@ -593,7 +593,11 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     elif any(
         review.get("verdict") == "CHANGES_REQUESTED"
         or review.get("tests_failed") or review.get("secrets")
-        or any((review.get("sev") or {}).get(level, 0) for level in ("高", "中"))
+        # A reviewer may mention an already resolved medium finding while
+        # approving the current head. The explicit verdict is authoritative;
+        # a high finding, failed test, or secret still blocks approval.
+        or (review.get("sev") or {}).get("高", 0)
+        or (review.get("verdict") != "APPROVE" and (review.get("sev") or {}).get("中", 0))
         for review in reviews.values()
     ):
         review_status = "needs_human" if pr_state == "MERGED" else "changes_requested"

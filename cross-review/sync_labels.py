@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-from gh_api_guard import run_gh
+from gh_api_guard import ApiLockTimeout, run_gh
 
 from status import summarize_report
 
@@ -52,16 +52,14 @@ def report_verdict(path: Path) -> tuple[str, bool]:
 
 def classify_review_label(report_dir: Path, state_dir: Path, repo_name: str, pr: int,
                           head: str, reviewers: list[str]) -> str:
-    if (state_dir / f"{repo_name}-{pr}.limit").exists():
-        return "needs-you"
     results = []
     for reviewer in reviewers:
         path = report_dir / f"{repo_name}-pr{pr}-{head}-{reviewer}.md"
         if not path.is_file():
-            return "review-pending"
+            return "needs-you" if (state_dir / f"{repo_name}-{pr}.limit").exists() else "review-pending"
         results.append(report_verdict(path))
     if not results:
-        return "review-pending"
+        return "needs-you" if (state_dir / f"{repo_name}-{pr}.limit").exists() else "review-pending"
     if any(verdict == "CHANGES_REQUESTED" or failed for verdict, failed in results):
         return "changes-requested"
     if all(verdict == "APPROVE" and not failed for verdict, failed in results):
@@ -75,10 +73,6 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
         lock_wait = max(0.0, float(os.environ.get("CR_GH_LABEL_LOCK_WAIT_SECONDS", "1")))
     except ValueError:
         lock_wait = 1.0
-    run_gh(
-        ["gh", "label", "create", label, "-R", repo, "--color", color, "--force"],
-        capture_output=True, text=True, timeout=15, lock_wait=lock_wait, check=True,
-    )
     metadata = run_gh(
         ["gh", "api", f"repos/{repo}/pulls/{pr}"],
         capture_output=True, text=True, timeout=15, lock_wait=lock_wait, check=True,
@@ -94,12 +88,6 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
         metadata_labels.append(f"provider:{provider}")
     labels_to_add = set()
     for metadata_label in metadata_labels:
-        color = METADATA_LABEL_COLORS.get(metadata_label, "8E44AD")
-        run_gh(
-            ["gh", "label", "create", metadata_label, "-R", repo, "--color", color,
-             "--description", "PR target branch" if metadata_label.startswith("base:") else "LLM provider that created the PR", "--force"],
-            capture_output=True, text=True, timeout=15, lock_wait=lock_wait, check=True,
-        )
         if metadata_label not in existing:
             labels_to_add.add(metadata_label)
     labels_to_remove = set()
@@ -115,6 +103,13 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
                 labels_to_remove.add(other)
     if label not in existing:
         labels_to_add.add(label)
+    for missing_label in sorted(labels_to_add):
+        label_color = color if missing_label == label else METADATA_LABEL_COLORS.get(missing_label, "8E44AD")
+        command = ["gh", "label", "create", missing_label, "-R", repo, "--color", label_color]
+        if missing_label != label:
+            command.extend(["--description", "PR target branch" if missing_label.startswith("base:") else "LLM provider that created the PR"])
+        run_gh(command + ["--force"], capture_output=True, text=True,
+               timeout=15, lock_wait=lock_wait, check=True)
     issue_labels_url = f"repos/{repo}/issues/{pr}/labels"
     if labels_to_add:
         run_gh(
@@ -165,6 +160,10 @@ def main() -> int:
     # was first reviewed. sync_labels() verifies and repairs them idempotently.
     try:
         sync_labels(args.repo, args.pr, state, args.provider)
+    except ApiLockTimeout:
+        # Optional labels are retried on a later pass; lock contention must not
+        # turn an otherwise successful review into a warning storm.
+        return 0
     except (subprocess.CalledProcessError, RuntimeError, subprocess.TimeoutExpired) as exc:
         print(f"[cross-review] label sync failed: {(getattr(exc, 'stderr', '') or str(exc)).strip()}", file=sys.stderr)
         return 1

@@ -377,6 +377,30 @@ class StatusCacheTests(unittest.TestCase):
             self.assertEqual(result["status"], "needs_human")
             self.assertEqual(result["reason"], "docs PR merged before cross-review was fully approved")
 
+    def test_workflow_review_json_accepts_approved_merged_head_despite_resolved_medium_mention(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state, reports = root / "state", root / "reports"
+            state.mkdir()
+            reports.mkdir()
+            cfg = {"state_dir": str(state), "report_dir": str(reports)}
+            head = "f" * 40
+            pr = {"title": "Workflow docs", "state": "MERGED", "headRefOid": head,
+                  "labels": [{"name": "author:codex"}], "url": "https://github.com/owner/repo/pull/17"}
+            for reviewer in ("claude", "deepseek"):
+                (state / f"repo-17-{head[:8]}-{reviewer}.done").touch()
+                (reports / f"repo-pr17-{head[:8]}-{reviewer}.md").write_text(
+                    f"- head: {head} / author: codex / reviewed: now\n"
+                    "- tests: passed\n- secrets: none\n\n## 判定\nAPPROVE\n\n"
+                    "## 指摘\n- [中] 前回の指摘は解消\n", encoding="utf-8")
+            (state / "repo-17.limit").touch()
+            output = io.StringIO()
+            with patch.object(S, "pull_request_metadata", return_value=pr), contextlib.redirect_stdout(output):
+                self.assertEqual(S.workflow_review_json("repo", 17, "owner/repo", cfg), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["status"], "approved")
+            self.assertEqual(result["missing_reviewers"], [])
+
     def test_workflow_review_json_allows_approval_only_after_full_current_head_review(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -432,6 +456,7 @@ class StatusCacheTests(unittest.TestCase):
         for verdict, finding, expected in (
             ("CHANGES_REQUESTED", "- [低] `src/file.py:1` — requested change", "changes_requested"),
             ("COMMENT", "- [高] `src/file.py:1` — blocking issue", "changes_requested"),
+            ("APPROVE", "- [高] `src/file.py:1` — blocking issue", "changes_requested"),
             ("UNKNOWN", "- [低] `src/file.py:1` — unclear verdict", "needs_human"),
         ):
             with self.subTest(verdict=verdict), tempfile.TemporaryDirectory() as tmp:

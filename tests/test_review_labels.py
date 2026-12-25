@@ -17,7 +17,8 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cross-review"))
 
-from sync_labels import LABELS, REVIEW_STATES, classify_review_label, resolve_author, sync_labels
+from sync_labels import LABELS, REVIEW_STATES, classify_review_label, main, resolve_author, sync_labels
+from gh_api_guard import ApiLockTimeout
 
 
 def report(verdict: str, tests: str = "- exit=0: make test", secrets: str = "none") -> str:
@@ -52,6 +53,28 @@ class ReviewLabelTests(unittest.TestCase):
         self.assertTrue({"author:deepseek", "provider:deepseek", "base:develop"}.issubset(added))
         self.assertEqual(removed, set())
         self.assertEqual(sum(command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"] for command, _ in calls), 1)
+
+    def test_sync_with_existing_labels_only_reads_pr_metadata(self):
+        calls = []
+        def run(command, **kwargs):
+            calls.append((command, kwargs))
+            return SimpleNamespace(stdout=json.dumps({"base": {"ref": "main"}, "labels": [
+                {"name": name} for name in ("workflow:approved", "author:codex", "provider:codex", "base:main")
+            ]}), returncode=0)
+        with patch("sync_labels.subprocess.run", side_effect=run):
+            sync_labels("owner/repo", 17, "approved", "codex")
+        self.assertEqual([command for command, _ in calls], [["gh", "api", "repos/owner/repo/pulls/17"]])
+
+    def test_busy_optional_label_sync_is_deferred_without_cache_or_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "state"
+            with patch("sys.argv", ["sync_labels.py", "--repo", "owner/repo", "--pr", "17",
+                                    "--repo-name", "repo", "--head", "abcdef12", "--provider", "codex",
+                                    "--report-dir", tmp, "--state-dir", str(state), "--state", "approved"]), \
+                    patch("sync_labels.sync_labels", side_effect=ApiLockTimeout(["gh", "api"], 1)), \
+                    redirect_stderr(StringIO()):
+                self.assertEqual(main(), 0)
+            self.assertFalse(list(state.glob("*.workflow-review-label")))
 
     def test_sync_removes_conflicting_author_and_provider_labels(self):
         calls = []
@@ -217,7 +240,7 @@ class ReviewLabelTests(unittest.TestCase):
             (reports / "repo-pr1-abcd-deepseek.md").write_text(report("APPROVE"))
             self.assertEqual(classify_review_label(reports, state, "repo", 1, "abcd", reviewers), "approved")
             (state / "repo-1.limit").write_text("limit")
-            self.assertEqual(classify_review_label(reports, state, "repo", 1, "abcd", reviewers), "needs-you")
+            self.assertEqual(classify_review_label(reports, state, "repo", 1, "abcd", reviewers), "approved")
 
     def test_failed_tests_override_approve(self):
         with tempfile.TemporaryDirectory() as tmp:
