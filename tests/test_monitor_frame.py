@@ -132,6 +132,8 @@ class MonitorFrameTests(unittest.TestCase):
         queue = STATUS.color_pipeline_line("  pipeline: plan  Queue 2件 | Queue summary")
         self.assertEqual(queue.count(STATUS.RED + STATUS.BOLD), 1)
         self.assertIn("Queue summary", queue)
+        titled = STATUS.color_pipeline_line("  pipeline: GitHub App | interview-123  PlanReview 2/3 (確認中)")
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD + "PlanReview", titled)
 
     def test_human_next_action_has_distinct_color(self):
         line = "  現在: draft | 次=人:内容確認→approve"

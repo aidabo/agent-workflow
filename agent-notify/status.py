@@ -1054,7 +1054,8 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     remaining_after_plans = max(0, available_without_pipeline - rendered_plan_rows)
     pipeline_reserve = 1 if unassigned_count and terminal_rows >= 24 else 0
     pipeline_capacity = min(8, max(0, remaining_after_plans - pipeline_reserve)) if terminal_rows >= 24 and terminal_columns >= 100 else 0
-    pipeline_details = workflow_pipeline_lines(state_root(), requirement_records, plan_records, records, pipeline_capacity)
+    pipeline_details = workflow_pipeline_lines(state_root(), requirement_records, plan_records, records,
+                                               pipeline_capacity, width=terminal_columns)
     pipeline_rows = visual_rows(pipeline_details, terminal_columns)
     remaining_orchestrator_rows = max(0, remaining_after_plans - pipeline_rows)
     max_unassigned = min(4, unassigned_count, max(0, remaining_orchestrator_rows - (1 if unassigned_count else 0)))
