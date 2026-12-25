@@ -12,7 +12,7 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_display_id, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -64,7 +64,8 @@ class MonitorDataTests(unittest.TestCase):
             "status": "draft",
             "ai_review": {"status": "needs_human", "critic_findings": ["確認が必要"]},
         }])
-        self.assertLess(line.index("GitHub App"), line.index("plan-interview"))
+        self.assertLess(line.index("GitHub App"), line.index("plan:2c874345"))
+        self.assertNotIn("plan-interview-2c874345", line)
         plan_id = "plan-interview-12345678901234"
         line = workflow_warning_line([{
             "plan_id": plan_id, "title": "GitHub App", "status": "draft",
@@ -510,7 +511,7 @@ class MonitorDataTests(unittest.TestCase):
                                    "agent": "codex", "state": "done", "task_status": "done"}
             lines = workflow_pipeline_lines(root, [req_draft], [plan_draft], [completed_plan_work], max_rows=8)
             rendered = "\n".join(lines)
-            self.assertIn("計画作成中 | req-draft  Plan plan-draft (草案・review待ち)", rendered)
+            self.assertIn("計画作成中 | plan-draft  Plan plan-draft (草案・review待ち)", rendered)
             self.assertNotIn("Assigned", rendered)
 
     def test_pipeline_event_reader_ignores_bad_lines_and_symlinks(self):
@@ -619,7 +620,7 @@ class MonitorDataTests(unittest.TestCase):
                 lines = format_orchestrator_lines(root)
             current = next(line for line in lines if "現在:" in line)
             self.assertIn("Phase 0 GitHub", current)
-            self.assertIn("plan-interview-2c8743", current)
+            self.assertIn("plan:2c874345", current)
             self.assertIn("担当=deepseek", current)
             self.assertIn("次=完了後にreview確認", current)
             self.assertNotIn("plan=plan-interview", current)
@@ -644,10 +645,35 @@ class MonitorDataTests(unittest.TestCase):
             current = next(line for line in lines if "現在:" in line)
             self.assertIn("担当=deepseek", current)
             self.assertIn("次=完了後にreview確認", current)
-            self.assertIn("plan-interview-2c8743", current)
+            self.assertIn("plan:2c874345", current)
 
     def test_workflow_plan_label_falls_back_to_id(self):
         self.assertEqual(workflow_plan_label({"plan_id": "plan-only"}), "plan-only")
+
+    def test_generated_workflow_ids_are_short_only_in_monitor_labels(self):
+        uuid = "2c874345-152d-436b-9637-d59504cb8219"
+        self.assertEqual(workflow_display_id(f"plan-interview-{uuid}"), "plan:2c874345")
+        self.assertEqual(workflow_display_id(f"interview-{uuid}"), "interview:2c874345")
+        self.assertEqual(workflow_display_id(uuid), "interview:2c874345")
+        self.assertEqual(workflow_display_id("plan-interview-custom"), "plan-interview-custom")
+        self.assertEqual(workflow_plan_label({"plan_id": f"plan-interview-{uuid}", "title": "GitHub App の利用計画"}),
+                         "GitHub App の利用計画 (plan:2c874345)")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            plan = {"plan_id": f"plan-interview-{uuid}", "status": "draft", "title": "GitHub App の利用計画"}
+            line = "\n".join(workflow_pipeline_lines(root, [], [plan], [], max_rows=3, width=120))
+            self.assertIn("GitHub App の利用計画 | plan:2c874345", line)
+            self.assertNotIn(f"plan-interview-{uuid}", line)
+            run_dir = root / "orchestrator/runs"
+            run_dir.mkdir(parents=True)
+            (run_dir / f"{uuid}.json").write_text(json.dumps({
+                "run_id": uuid, "state": "awaiting_answer", "summary": "{\"desired_outcome\": \"GitHub App\"}",
+            }), encoding="utf-8")
+            lines = "\n".join(workflow_pipeline_lines(root, [], [], [], max_rows=3, width=120))
+            self.assertIn("GitHub App | interview:2c874345", lines)
+            action = workflow_human_action_line([dict(plan, ai_review={"status": "needs_human"},
+                workflow_automation={"blocked": {"reason": "dirty_files=docs/plan.md", "retryable": True}})])
+            self.assertIn(f"--plan-id plan-interview-{uuid}", action)
 
     def test_current_line_lists_multiple_active_worker_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
