@@ -15,6 +15,8 @@ WORKFLOW_SEPARATOR = " ━━━▶ "
 WORKFLOW_TABLE_MIN_WIDTH = 112
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
+UUID_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+GENERATED_WORKFLOW_ID = re.compile(rf"^(?:(plan-interview|interview)-)?({UUID_ID})$")
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 TASK_COLUMN_GAP = "  "
 
@@ -404,9 +406,19 @@ def workflow_selected_plan(plan_records: list[dict], records: list[dict]) -> dic
     return max(candidates, key=lambda p: str(p.get("updated_at") or ""), default={})
 
 
+def workflow_display_id(value: object, limit: int = 24, kind: str = "") -> str:
+    """Shorten generated IDs only in labels; state and action IDs stay complete."""
+    value = short_text(value, 1_000_000)
+    match = GENERATED_WORKFLOW_ID.fullmatch(value)
+    if match:
+        prefix = "plan" if match.group(1) == "plan-interview" else kind or "interview"
+        return f"{prefix}:{match.group(2)[:8]}"
+    return short_text(value, limit)
+
+
 def workflow_plan_label(plan: dict, limit: int = 48, id_limit: int = 22) -> str:
     """Put the plan's purpose before its ID so narrow monitors remain readable."""
-    plan_id = short_text(plan.get("plan_id") or "?", id_limit)
+    plan_id = workflow_display_id(plan.get("plan_id") or "?", id_limit, "plan")
     title = plan.get("title") or plan.get("requirement") or plan.get("desired_outcome")
     if not title:
         return truncate_display(plan_id, limit)
@@ -590,7 +602,7 @@ def pipeline_event_lines(root: Path, limit: int = 3, events: list[dict] | None =
 def _pipeline_subject_line(title: object, item_id: str, label: str, width: int) -> str:
     """Reserve the stage label and ID before spending columns on the subject."""
     prefix = "  pipeline: "
-    identity = short_text(item_id, 24)
+    identity = workflow_display_id(item_id, 24)
     fixed = f"{identity}  {label}"
     subject_width = width - display_width(prefix) - display_width(fixed) - 3
     if subject_width < 2:
@@ -629,7 +641,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
         plan_id = plan.get("plan_id")
         if not isinstance(plan_id, str) or not SAFE_ID.fullmatch(plan_id) or plan.get("status") not in {"draft", "approved"} or plan.get("external_source"):
             continue
-        plan_display_id = short_text(plan_id, 30)
+        plan_display_id = workflow_display_id(plan_id, 30, "plan")
         requirement_id = plan.get("requirement_id")
         requirement = by_requirement.get(requirement_id) if isinstance(requirement_id, str) else None
         if requirement:
@@ -681,7 +693,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             label = f"Queue {plan_display_id} (task割当待ち)"
         else:
             label = f"Plan {plan_display_id} (task未作成)"
-        items.append((str(plan.get("updated_at") or ""), _pipeline_subject_line(title, requirement_id or plan_id, label, width)))
+        items.append((str(plan.get("updated_at") or ""), _pipeline_subject_line(title, plan_id, label, width)))
 
     for requirement in requirements:
         requirement_id = requirement.get("requirement_id")
