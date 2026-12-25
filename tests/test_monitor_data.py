@@ -99,6 +99,14 @@ class MonitorDataTests(unittest.TestCase):
             warning = workflow_warning_line([dirty], width=100)
             self.assertIn("worktree is dirty", warning)
             self.assertIn("次=plan-work再開", warning)
+            self.assertIn("docs PR creation failed: target repository worktree is dirty",
+                          workflow_warning_line([dirty], width=200))
+            narrow_warning = workflow_warning_line([plan], width=71)
+            self.assertLessEqual(display_width(narrow_warning), 71)
+            self.assertIn("次=plan-work再開", narrow_warning)
+            source_finding = dict(plan, ai_review={"status": "needs_human", "critic_findings": [
+                "src/app.py: missing test coverage for workflow status"]})
+            self.assertIn("src/app.py", workflow_warning_line([source_finding], width=100))
 
     def test_workflow_warning_preserves_worktree_recovery_details(self):
         plans = [{
@@ -121,8 +129,29 @@ class MonitorDataTests(unittest.TestCase):
         line = workflow_warning_line(plans)
         self.assertIn("dirty_files=src/a.py,docs/b.md", line)
         self.assertIn("next=commit or stash then retry", line)
+        self.assertIn("expected_docs_worktree=/workspace/agent-workflow-workflow-plan-ghapp", line)
+        self.assertIn("expected_docs_branch=docs/workflow-plan-ghapp", line)
         action = workflow_human_action_line(plans)
         self.assertIn("dirty fileをcommit/stashして再試行", action)
+
+    def test_compact_workflow_warning_keeps_dirty_file_cause(self):
+        plan = {"plan_id": "plan-ghapp", "title": "GitHub App", "status": "draft",
+                "ai_review": {"status": "needs_human", "critic_findings": [
+                    "docs PR creation failed: dirty_files=docs/a.md,src/b.py; next=commit or stash; "
+                    "repo=/workspace/agent-workflow; expected_docs_branch=docs/workflow-plan-ghapp"]}}
+        for width in (100, 120):
+            line = workflow_warning_line([plan], width=width)
+            self.assertIn("dirty_files=", line)
+            self.assertIn("次=plan-work再開", line)
+            self.assertLessEqual(display_width(line), width)
+
+    def test_workflow_warning_prefers_current_blocked_reason(self):
+        plan = {"plan_id": "plan-current", "status": "draft",
+                "ai_review": {"status": "needs_human", "critic_findings": ["old review finding"]},
+                "workflow_automation": {"blocked": {"reason": "docs PR creation failed: dirty_files=docs/current.md"}}}
+        line = workflow_warning_line([plan])
+        self.assertIn("dirty_files=docs/current.md", line)
+        self.assertNotIn("old review finding", line)
 
     def test_workflow_warning_tolerates_malformed_findings_and_finds_older_stopped_plan(self):
         line = workflow_warning_line([
@@ -409,6 +438,9 @@ class MonitorDataTests(unittest.TestCase):
                 "questions": [{"text": "プロジェクトページの作業台をどう設計しますか"}],
             }), encoding="utf-8")
             lines = workflow_pipeline_lines(root, [], [], [], max_rows=4)
+            self.assertIn("プロジェクトページの作業台をどう設… | run-project", "\n".join(lines))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((80, 24))):
+                lines = workflow_pipeline_lines(root, [], [], [], max_rows=4)
             self.assertIn("プロジェクトページの作業台をどう設… | run-project", "\n".join(lines))
             (run_dir / "run-bad-summary.json").write_text(json.dumps({
                 "run_id": "run-bad-summary", "state": "awaiting_answer", "summary": "{bad-json",

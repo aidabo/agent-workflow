@@ -782,7 +782,7 @@ def workflow_pipeline_lines(root: Path, requirements: list[dict], plan_records: 
         max_review_rounds = 3
     event_history = read_pipeline_events(root, 200)
     active = _pipeline_active_items(root, requirements, plan_records, records, max_review_rounds, event_history,
-                                    width or shutil.get_terminal_size((120, 24)).columns)
+                                    width if width is not None else 120)
     events = pipeline_event_lines(root, 2, event_history)
     if not active and not events:
         return []
@@ -830,9 +830,14 @@ def _workflow_warning_target(plan_records: list[dict]) -> tuple[dict, str] | Non
             malformed_findings = malformed_findings or any(not isinstance(item, str) for item in value)
         if review.get("status") not in {"needs_human", "changes_requested"} and not findings and not malformed_findings:
             continue
+        automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
+        blocked_reason = blocked.get("reason")
+        if isinstance(blocked_reason, str) and blocked_reason.strip():
+            return plan, short_text(blocked_reason, 1_000_000)
         joined = " ".join(findings)
         missing = [name for name in evidence_names if name in joined]
-        detail = f"不足={','.join(missing)}" if missing else (short_text(findings[0], 120) if findings else "review指摘・evidenceを確認")
+        detail = f"不足={','.join(missing)}" if missing else (short_text(findings[0], 1_000_000) if findings else "review指摘・evidenceを確認")
         return plan, detail
     return None
 
@@ -848,14 +853,19 @@ def workflow_warning_line(plan_records: list[dict], width: int | None = None) ->
     prefix = "  ⚠ WARNING | plan="
     suffix = " | 次=plan-work再開"
     available = max(1, width - display_width(prefix) - display_width(suffix) - 3)
+    if available < 2:
+        return truncate_display(f"{prefix}{suffix}", width)
     plan_budget = min(42, max(33, available - 22))
-    plan_label = workflow_plan_label(plan, min(plan_budget, available), id_limit=30)
-    detail_budget = max(1, available - display_width(plan_label))
+    plan_label = workflow_plan_label(plan, min(plan_budget, available - 1), id_limit=30)
+    detail_budget = available - display_width(plan_label)
     reason = short_text(detail, 1_000_000)
-    if ": " in reason:
-        reason = truncate_display_tail(reason.rsplit(": ", 1)[-1], detail_budget)
-    else:
-        reason = truncate_display(reason, detail_budget)
+    if display_width(reason) > detail_budget:
+        if reason.startswith("docs PR creation failed: "):
+            cause = reason.split(": ", 1)[-1]
+            reason = (truncate_display(cause, detail_budget) if cause.startswith("dirty_files=")
+                      else truncate_display_tail(cause, detail_budget))
+        else:
+            reason = truncate_display(reason, detail_budget)
     return f"{prefix}{plan_label} | {reason}{suffix}"
 
 

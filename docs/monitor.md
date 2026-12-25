@@ -111,7 +111,7 @@ artifact表とtask件数は根拠の詳細であり、現在地の代替では�
 高さ28行以上・幅112列以上で計画が存在する場合、現在行の下に`FLOW interview(要件) ━━━▶ plan(計画) ━━━▶ task ━━━▶ provider`を表示する。その下に要件・plan・taskを同じ列位置で表示し、複数taskは有効なものを優先して最大2行表示する。幅112列未満では表を省略して既存の計画・task表示を優先する。確認済みの工程は緑、現在の工程は黄色、次に進む矢印だけをblinkで強調する。端末やtmuxがblinkに対応しない場合も、工程名と状態文字は残る。
 
 `人:`／`人が`／`コマンド:`を含む次の操作は黄色太字で表示し、agentの自動処理・待機と区別する。
-幅の狭いmonitorの警告行は`⚠ WARNING | plan=<短い題名> (<id>) | <理由> | 次=plan-work再開`と短縮する。`@orch status`の警告は詳細を保持する。
+monitorの警告行は幅に関係なく`⚠ WARNING | plan=<短い題名> (<id>) | <理由> | 次=plan-work再開`と短縮する。理由が省略された場合は`@orch status`の`workflow_warning`で全文を確認できる。
 
 人の操作が必要な停止点では、monitorに自然文の案内と短い安全な確認commandを同じ行で表示する。例えば
 `人の操作: agent完了後に内容確認 | 確認: @orch status` のように表示する。
@@ -119,8 +119,8 @@ artifact表とtask件数は根拠の詳細であり、現在地の代替では�
 JSONの内部state操作を直接覚える必要はない。
 
 draft planのAI reviewが`needs_human`／`changes_requested`、fanoutが`needs_human`、またはcritic/verifierの指摘が残っている場合は、計画欄に赤太字の
-`⚠ WARNING 人の判断が必要`を表示する。`不足=...`が付く場合は、不足しているevidenceファイルを示す。これは「待機」ではなく、指摘を確認して
-plan-workを再開する停止点である。対象repo/worktreeが原因の場合は、dirty file・予定docs worktree/branch・再開commandも同じwarning/actionに含める。`@orch status`のJSONにも同じ内容を`workflow_warning`として含める。
+`⚠ WARNING`を表示する。`不足=...`が付く場合は、不足しているevidenceファイルを示す。これは「待機」ではなく、指摘を確認して
+plan-workを再開する停止点である。対象repo/worktreeが原因の場合は、monitorには短い理由と再開操作を表示する。dirty file・予定docs worktree/branchなどの詳細は`@orch status`の`workflow_warning`で確認する。
 
 未割当taskは状態、待機理由、次のステップを順に表示する。例えば `plan=draft` のtaskは
 `次=planレビュー/承認後に割当`と表示し、計画欄でagentか人の担当を確認できるようにする。
