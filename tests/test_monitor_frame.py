@@ -65,6 +65,55 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30), 45)
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL", 10), 15)
 
+    def test_review_poll_lock_allows_one_monitor_and_rejects_duplicate(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CROSS_REVIEW_STATE_DIR": tmp}, clear=False):
+            with STATUS.review_poll_lock() as owner:
+                self.assertTrue(owner)
+                with STATUS.review_poll_lock() as duplicate:
+                    self.assertFalse(duplicate)
+
+    def test_review_snapshot_is_shared_until_expired(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CROSS_REVIEW_STATE_DIR": tmp}, clear=False):
+            STATUS.write_review_snapshot(["cross-review APPROVED", "Open", "none"])
+            self.assertEqual(STATUS.read_review_snapshot()[0], ["cross-review APPROVED", "Open", "none"])
+
+    def test_two_monitors_share_one_poll_and_refresh_after_interval(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CROSS_REVIEW_STATE_DIR": tmp}, clear=False):
+            reviews = []
+            for _ in range(2):
+                item = STATUS.ReviewStatus.__new__(STATUS.ReviewStatus)
+                item.interval, item.busy_interval = 30, 10
+                item.lines, item.updated = [], 0
+                item.lock = STATUS.threading.Lock()
+                item.once = False
+                reviews.append(item)
+            result = subprocess.CompletedProcess([], 0, "cross-review APPROVED\nOpen\nnone\n", "")
+            with patch.object(STATUS.subprocess, "run", return_value=result) as run:
+                reviews[0].refresh_once()
+                reviews[1].refresh_once()
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(reviews[1].updated, STATUS.review_snapshot_path().stat().st_mtime)
+                os.utime(STATUS.review_snapshot_path(), (time.time() - 31, time.time() - 31))
+                reviews[1].refresh_once()
+                self.assertEqual(run.call_count, 2)
+
+    def test_once_forces_poll_and_lock_contention_reads_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CROSS_REVIEW_STATE_DIR": tmp}, clear=False):
+            STATUS.write_review_snapshot(["cross-review old"])
+            item = STATUS.ReviewStatus.__new__(STATUS.ReviewStatus)
+            item.interval, item.busy_interval = 1e9, 1e9
+            item.lines, item.updated = [], 0
+            item.lock = STATUS.threading.Lock()
+            item.once = True
+            result = subprocess.CompletedProcess([], 0, "cross-review new\n", "")
+            with STATUS.review_poll_lock(), patch.object(STATUS.subprocess, "run", return_value=result) as run:
+                self.assertEqual(item.refresh_once(force=True), 0.5)
+                self.assertEqual(item.lines, [])
+                run.assert_not_called()
+            with patch.object(STATUS.subprocess, "run", return_value=result):
+                item.refresh_once(force=True)
+            self.assertEqual(item.lines, ["cross-review new"])
+
     def test_review_summary_keeps_update_stamp_when_pr_rows_use_full_width(self):
         review = STATUS.ReviewStatus.__new__(STATUS.ReviewStatus)
         review.lines = ["cross-review " + ("APPROVED " * 20)]

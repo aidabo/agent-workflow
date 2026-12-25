@@ -18,6 +18,8 @@ Keys: r = refresh now, q = quit.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import math
 import os
@@ -27,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import termios
+import tempfile
 import threading
 import time
 import tty
@@ -42,6 +45,69 @@ from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks,
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
 WORKFLOW_STATUS = HERE.parent / "bin" / "agent-status"
+
+
+def review_state_dir() -> Path:
+    configured = os.environ.get("CROSS_REVIEW_STATE_DIR")
+    return Path(configured).expanduser() if configured else (
+        Path.home() / ".cache/agent-workflow/cross-review/state"
+    )
+
+
+@contextlib.contextmanager
+def review_poll_lock():
+    """Allow only one monitor process to poll GitHub at a time.
+
+    Multiple monitor panes are useful for different views, but they should not
+    multiply the GitHub request stream.  A non-blocking flock keeps a second
+    board on its last successful snapshot instead of waiting on the shared
+    cross-review API lock and producing a misleading timeout.
+    """
+    state_dir = review_state_dir()
+    lock_path = state_dir / "monitor-review-poll.lock"
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with lock_path.open("a", encoding="utf-8") as lock:
+        os.chmod(lock_path, 0o600)
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def review_snapshot_path() -> Path:
+    return review_state_dir() / "monitor-review-status.txt"
+
+
+def read_review_snapshot() -> tuple[list[str], float] | None:
+    path = review_snapshot_path()
+    try:
+        updated = path.stat().st_mtime
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None
+    return (lines, updated) if lines else None
+
+
+def write_review_snapshot(lines: list[str]) -> None:
+    path = review_snapshot_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, temporary = tempfile.mkstemp(prefix=".monitor-review-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write("\n".join(lines))
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
 RED, GREEN, YELLOW, MAGENTA, CYAN, BLINK = "\033[31m", "\033[32m", "\033[33m", "\033[35m", "\033[36m", "\033[5m"
@@ -643,30 +709,76 @@ class ReviewStatus:
         self.updated = 0.0
         self.lock = threading.Lock()
         self.wake = threading.Event()
+        self.force_refresh = False
+        self.once = interval >= 1e9
         if CROSS_REVIEW_STATUS.is_file():
             threading.Thread(target=self.loop, daemon=True).start()
         else:
             self.lines = []
 
+    def refresh_once(self, force: bool = False) -> float:
+        """Refresh from the shared snapshot or poll once; return seconds until next check."""
+        snapshot = read_review_snapshot()
+        if snapshot and not force:
+            lines, updated = snapshot
+            busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
+            interval = min(self.busy_interval, self.interval) if busy else self.interval
+            age = max(0.0, time.time() - updated)
+            if age < interval:
+                with self.lock:
+                    self.lines, self.updated = lines, updated
+                return max(0.05, interval - age)
+        try:
+            with review_poll_lock() as acquired:
+                if not acquired:
+                    if snapshot and not (force and self.once):
+                        lines, updated = snapshot
+                        with self.lock:
+                            self.lines, self.updated = lines, updated
+                    return 0.5 if self.once else 1.0
+                # Recheck under the lock: another monitor may have finished
+                # between our initial snapshot read and acquiring the lock.
+                cached = read_review_snapshot()
+                if cached and not force:
+                    lines, updated = cached
+                    busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
+                    interval = min(self.busy_interval, self.interval) if busy else self.interval
+                    age = max(0.0, time.time() - updated)
+                    if age < interval:
+                        with self.lock:
+                            self.lines, self.updated = lines, updated
+                        return max(0.05, interval - age)
+                env = dict(os.environ, FORCE_COLOR="1", CR_MAX_LINES="100", CR_MAX_WIDTH="0")
+                try:
+                    res = subprocess.run(["bash", str(CROSS_REVIEW_STATUS)], capture_output=True, text=True,
+                                         timeout=120, env=env)
+                    lines = (res.stdout or res.stderr).rstrip("\n").splitlines()
+                    updated = time.time()
+                    if lines:
+                        try:
+                            write_review_snapshot(lines)
+                            updated = review_snapshot_path().stat().st_mtime
+                        except OSError:
+                            pass
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    lines, updated = [f"{RED}cross-review: {exc}{RESET}"], time.time()
+        except OSError as exc:
+            lines, updated = [f"{RED}cross-review: {exc}{RESET}"], time.time()
+        with self.lock:
+            self.lines, self.updated = lines, updated
+        busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
+        return min(self.busy_interval, self.interval) if busy else self.interval
+
+    def request_refresh(self) -> None:
+        self.force_refresh = True
+        self.wake.set()
+
     def loop(self) -> None:
         while True:
-            columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 120
-            # Keep the update stamp (" (HH:MM:SS 更新)") after cross-review summary rows.
-            # Every PR row can use the full pane width; only the summary row gets
-            # an update stamp and is truncated separately by ReviewStatus.render.
-            review_width = max(1, columns) if sys.stdout.isatty() else 0
-            env = dict(os.environ, FORCE_COLOR="1", CR_MAX_LINES=str(review_lines_free()), CR_MAX_WIDTH=str(review_width))
-            try:
-                res = subprocess.run(["bash", str(CROSS_REVIEW_STATUS)], capture_output=True, text=True,
-                                     timeout=120, env=env)
-                lines = (res.stdout or res.stderr).rstrip("\n").splitlines()
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                lines = [f"{RED}cross-review: {exc}{RESET}"]
-            with self.lock:
-                self.lines, self.updated = lines, time.time()
-            # while a review runs, refresh fast so its progress (current step, active/quiet) moves
-            busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
-            self.wake.wait(min(self.busy_interval, self.interval) if busy else self.interval)
+            force = self.force_refresh or self.once
+            self.force_refresh = False
+            delay = self.refresh_once(force=force)
+            self.wake.wait(delay)
             self.wake.clear()
 
     def render(self) -> list[str]:
@@ -683,7 +795,7 @@ class ReviewStatus:
                 first = self.lines[0] + stamp
                 if columns and display_width(ANSI.sub("", first)) > columns:
                     first = truncate_ansi(first, columns)
-            return [first, *self.lines[1:]]
+            return [first, *(truncate_ansi(line, columns) if columns else line for line in self.lines[1:])]
 
 
 AGENT_ROWS = [1]
@@ -1179,7 +1291,7 @@ def main() -> int:
                         task_offset = max(0, task_offset - 1)
                         break
                     if "r" in keys or "R" in keys:
-                        reviews.wake.set()
+                        reviews.request_refresh()
                         break
                 if reviews.updated != shown_review:          # new cross-review result: show it now
                     break

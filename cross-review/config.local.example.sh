@@ -60,6 +60,8 @@ test_cmds_for() {
 # 通常のmonitor/watch更新間隔は変えず、monitorは最後に取得したPR一覧cacheを表示する。
 # ghコマンド実行と直列化lock待ちのtimeout（既定12秒）。lock待ちtimeoutはAPI cooldownにしない。
 # export CR_GH_TIMEOUT=12
+# label同期はAPI取得を塞がないよう、共有lockの待機を既定1秒で打ち切り、次回巡回で再試行する。
+# export CR_GH_LABEL_LOCK_WAIT_SECONDS=1
 # export CR_GH_RATE_LIMIT_BACKOFF_SECONDS=60
 # export CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS=1800
 # export CR_GH_TIMEOUT_BACKOFF_SECONDS=30
