@@ -830,9 +830,14 @@ def _workflow_warning_target(plan_records: list[dict]) -> tuple[dict, str] | Non
             malformed_findings = malformed_findings or any(not isinstance(item, str) for item in value)
         if review.get("status") not in {"needs_human", "changes_requested"} and not findings and not malformed_findings:
             continue
+        automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
+        blocked_reason = blocked.get("reason")
+        if isinstance(blocked_reason, str) and blocked_reason.strip():
+            return plan, short_text(blocked_reason, 1_000_000)
         joined = " ".join(findings)
         missing = [name for name in evidence_names if name in joined]
-        detail = f"不足={','.join(missing)}" if missing else (short_text(findings[0], 120) if findings else "review指摘・evidenceを確認")
+        detail = f"不足={','.join(missing)}" if missing else (short_text(findings[0], 1_000_000) if findings else "review指摘・evidenceを確認")
         return plan, detail
     return None
 
@@ -856,7 +861,9 @@ def workflow_warning_line(plan_records: list[dict], width: int | None = None) ->
     reason = short_text(detail, 1_000_000)
     if display_width(reason) > detail_budget:
         if reason.startswith("docs PR creation failed: "):
-            reason = truncate_display_tail(reason.split(": ", 1)[-1], detail_budget)
+            cause = reason.split(": ", 1)[-1]
+            reason = (truncate_display(cause, detail_budget) if cause.startswith("dirty_files=")
+                      else truncate_display_tail(cause, detail_budget))
         else:
             reason = truncate_display(reason, detail_budget)
     return f"{prefix}{plan_label} | {reason}{suffix}"
