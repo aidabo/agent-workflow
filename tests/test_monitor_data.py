@@ -65,6 +65,12 @@ class MonitorDataTests(unittest.TestCase):
             "ai_review": {"status": "needs_human", "critic_findings": ["確認が必要"]},
         }])
         self.assertLess(line.index("GitHub App"), line.index("plan-interview"))
+        plan_id = "plan-interview-12345678901234"
+        line = workflow_warning_line([{
+            "plan_id": plan_id, "title": "GitHub App", "status": "draft",
+            "ai_review": {"status": "needs_human", "critic_findings": ["確認が必要"]},
+        }])
+        self.assertIn(plan_id, line)
 
     def test_workflow_warning_preserves_worktree_recovery_details(self):
         plans = [{
@@ -376,6 +382,19 @@ class MonitorDataTests(unittest.TestCase):
             }), encoding="utf-8")
             lines = workflow_pipeline_lines(root, [], [], [], max_rows=4)
             self.assertIn("プロジェクトページの作業台をどう設計しますか | run-project", "\n".join(lines))
+            (run_dir / "run-bad-summary.json").write_text(json.dumps({
+                "run_id": "run-bad-summary", "state": "awaiting_answer", "summary": "{bad-json",
+                "questions": [{"text": "social push relay を確認しますか"}],
+            }), encoding="utf-8")
+            lines = workflow_pipeline_lines(root, [], [], [], max_rows=5)
+            self.assertIn("social push relay を確認しますか | run-bad-summary", "\n".join(lines))
+            requirements = [{"requirement_id": "req-ghapp", "desired_outcome": "GitHub App の利用計画"}]
+            (run_dir / "run-ghapp.json").write_text(json.dumps({
+                "run_id": "run-ghapp", "requirement_id": "req-ghapp", "state": "awaiting_answer",
+                "questions": [{"text": "質問文"}],
+            }), encoding="utf-8")
+            lines = workflow_pipeline_lines(root, requirements, [], [], max_rows=5)
+            self.assertIn("GitHub App の利用計画 | run-ghapp", "\n".join(lines))
 
     def test_pipeline_event_budgets_keep_latest_event_first(self):
         with tempfile.TemporaryDirectory() as tmp:

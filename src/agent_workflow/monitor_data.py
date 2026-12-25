@@ -390,10 +390,10 @@ def workflow_selected_plan(plan_records: list[dict], records: list[dict]) -> dic
     return max(candidates, key=lambda p: str(p.get("updated_at") or ""), default={})
 
 
-def workflow_plan_label(plan: dict, limit: int = 48) -> str:
+def workflow_plan_label(plan: dict, limit: int = 48, id_limit: int = 22) -> str:
     """Put the plan's purpose before its ID so narrow monitors remain readable."""
-    plan_id = short_text(plan.get("plan_id") or "?", 22)
-    title = plan.get("display_title") or plan.get("title") or plan.get("requirement") or plan.get("desired_outcome")
+    plan_id = short_text(plan.get("plan_id") or "?", id_limit)
+    title = plan.get("title") or plan.get("requirement") or plan.get("desired_outcome")
     if not title:
         return plan_id
     # Normalize without a character limit first; truncate_display owns the
@@ -814,7 +814,7 @@ def workflow_warning_line(plan_records: list[dict]) -> str | None:
     if not target:
         return None
     plan, detail = target
-    return f"  ⚠ WARNING 人の判断が必要 | plan={workflow_plan_label(plan, 64)} | {detail} | 次=指摘を確認してplan-workを再開"
+    return f"  ⚠ WARNING 人の判断が必要 | plan={workflow_plan_label(plan, 72, id_limit=30)} | {detail} | 次=指摘を確認してplan-workを再開"
 
 
 def workflow_human_action_line(plan_records: list[dict]) -> str | None:

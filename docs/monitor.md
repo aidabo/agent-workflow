@@ -100,9 +100,9 @@ plan IDの直後に置き、担当が人かagentかを明記する。agentがtas
 計画はplan ID／次の担当・操作／状態／review／task数、未割当taskはtask ID／次のステップ／状態／待機理由を表示する。
 未割当一覧では、極端に短縮された内容列を省き、内容の詳細は`a`の全task表示で確認する。狭いpaneでは見出し行を省き、従来の短い形式を使う。
 
-計画・設計欄は履歴一覧ではなく、workflowの現在地カードである。実例は`現在: plan/taskレビュー中 | 担当=codex | 次=完了後にreview確認 | 計画=plan-x (計画名) | 入力=自動`、
-review完了後は`現在: review確認待ち | 担当=... | 次=人がreview結果を確認 | 計画=plan-x (計画名)`と表示する。plan操作待ちは
-`現在: 人:内容確認→approve | 計画=plan-x (計画名)`のように表示し、次操作はlabel内の`人:`／`agent:`で示す。計画IDを先頭に固定し、タイトルは表示幅に合わせて省略する。完了条件欄はまだ表示しない。
+計画・設計欄は履歴一覧ではなく、workflowの現在地カードである。実例は`現在: plan/taskレビュー中 | 担当=codex | 次=完了後にreview確認 | 計画=計画名 (plan-x) | 入力=自動`、
+review完了後は`現在: review確認待ち | 担当=... | 次=人がreview結果を確認 | 計画=計画名 (plan-x)`と表示する。plan操作待ちは
+`現在: 人:内容確認→approve | 計画=計画名 (plan-x)`のように表示し、次操作はlabel内の`人:`／`agent:`で示す。題名を先頭に置き、後ろに計画IDを残す。題名は表示幅に合わせて省略する。完了条件欄はまだ表示しない。
 artifact表とtask件数は根拠の詳細であり、現在地の代替ではない。review結果の返却はorchestratorの`@orch status`で確認し、
 確認後は`@orch review ack <event_id>`で消費する。`event_id`は`@orch status`の`review_returns[].event_id`から取得する。ackしない返却は未消費として次回statusにも残るが、planが承認済みで、返却の完了時刻が承認時刻以前の解決済み返却は表示から自動除外する。承認時刻や完了時刻を判定できない返却は安全側で表示を残す。
 
@@ -165,14 +165,14 @@ monitorはlocal workflow stateから次を計画セクション内に表示す�
 
 高さ24行以上・幅100列以上のpaneでは、計画・設計欄に`Active / Pending`と`Recent Pipeline Events`を追加する。案件行はrequirement/plan/taskの同じ系列をまとめ、Interviewの回答待ち・残質問数、PlanReviewのround・上限、Assignedのtask/provider、Queueの未割当件数・待機理由を表示する。plan/taskが完了した系列はActive一覧から外し、完了件数に含める。
 
-pipelineイベント欄は`<state-root>/pipeline/events.jsonl`の直近2件から、時刻、既知のstage/actionラベル、安全なtask/plan/requirement IDだけを表示する。配送完了eventでは検証済みのproviderとtmux pane IDも表示する。イベント欄では自由記述のreason、会話本文、provider promptを表示しない。Activeカードの案件名とQueue待機理由はrequirement/task stateから短く表示する。不正なJSONやsymbolic linkは無視する。terminalの空き行が少ない場合はActive行とイベント行を減らし、current actionやcross-reviewを優先する。高さ24行未満または幅100列未満では新しい欄を隠し、従来の短いmonitor表示を維持する。
+pipelineイベント欄は`<state-root>/pipeline/events.jsonl`の直近2件から、時刻、既知のstage/actionラベル、安全なtask/plan/requirement IDだけを表示する。配送完了eventでは検証済みのproviderとtmux pane IDも表示する。イベント欄では自由記述のreason、会話本文、provider promptを表示しない。Activeカードは題名をIDと状態より前に表示する。単独Interviewの題名は要件、runのsummary、最初の質問文の順に取得し、どれも無ければIDだけを表示する。Queue待機理由はtask stateから短く表示する。不正なJSONやsymbolic linkは無視する。terminalの空き行が少ない場合はActive行とイベント行を減らし、current actionやcross-reviewを優先する。高さ24行未満または幅100列未満では新しい欄を隠し、従来の短いmonitor表示を維持する。
 
 ```text
 計画・設計 | plan / review / 次 | pipeline (未割当:2 / 実行中:1 / 完了:4)
   Active / Pending
-  pipeline: req-004 Interview: 回答待ち R2 残質問2件 | 課金フロー
-  pipeline: req-002 PlanReview 2/3 (critic/verifier確認中) | 通知機能
-  pipeline: req-001 Assigned plan-001 → task-a (codex 実行中) | 自律workflow設定
+  pipeline: 課金フロー | req-004  Interview: 回答待ち R2 残質問2件
+  pipeline: 通知機能 | req-002  PlanReview 2/3 (critic/verifier確認中)
+  pipeline: 自律workflow設定 | req-001  Assigned plan-001 → task-a (codex 実行中)
   Recent Pipeline Events
   event: 23:35:02 Interview req-004 — 回答を記録
 ```
