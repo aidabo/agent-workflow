@@ -71,13 +71,17 @@ def classify_review_label(report_dir: Path, state_dir: Path, repo_name: str, pr:
 
 def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
     label, color = LABELS[state]
+    try:
+        lock_wait = max(0.0, float(os.environ.get("CR_GH_LABEL_LOCK_WAIT_SECONDS", "1")))
+    except ValueError:
+        lock_wait = 1.0
     run_gh(
         ["gh", "label", "create", label, "-R", repo, "--color", color, "--force"],
-        capture_output=True, text=True, timeout=15, check=True,
+        capture_output=True, text=True, timeout=15, lock_wait=lock_wait, check=True,
     )
     metadata = run_gh(
         ["gh", "api", f"repos/{repo}/pulls/{pr}"],
-        capture_output=True, text=True, timeout=15, check=True,
+        capture_output=True, text=True, timeout=15, lock_wait=lock_wait, check=True,
     )
     metadata_values = json.loads(metadata.stdout)
     existing = {item.get("name") for item in metadata_values.get("labels", []) if isinstance(item, dict)}
@@ -94,7 +98,7 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
         run_gh(
             ["gh", "label", "create", metadata_label, "-R", repo, "--color", color,
              "--description", "PR target branch" if metadata_label.startswith("base:") else "LLM provider that created the PR", "--force"],
-            capture_output=True, text=True, timeout=15, check=True,
+            capture_output=True, text=True, timeout=15, lock_wait=lock_wait, check=True,
         )
         if metadata_label not in existing:
             labels_to_add.add(metadata_label)
@@ -116,12 +120,12 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
         run_gh(
             ["gh", "api", "-X", "POST", issue_labels_url, "--input", "-"],
             input=json.dumps({"labels": sorted(labels_to_add)}),
-            capture_output=True, text=True, timeout=15, check=True,
+            capture_output=True, text=True, timeout=15, lock_wait=lock_wait, check=True,
         )
     for old_label in sorted(labels_to_remove):
         result = run_gh(
             ["gh", "api", "-X", "DELETE", f"{issue_labels_url}/{quote(old_label, safe='')}"],
-            capture_output=True, text=True, timeout=15, check=False,
+            capture_output=True, text=True, timeout=15, lock_wait=lock_wait, check=False,
         )
         stderr = getattr(result, "stderr", "") or ""
         stdout = getattr(result, "stdout", "") or ""

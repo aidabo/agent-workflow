@@ -44,6 +44,7 @@ A separate tmux session, `agent-workflow-monitor`, shows the cross-review status
 - below that, one line per session with each AI pane (claude / codex / deepseek, found from the pane's processes): 作業中 / 確認待ち (dialog or permission prompt) / 入力途中 / 待機
 - `python3 status.py --once` prints the board once; `AGENTS_MONITOR_SESSION` changes the session name
 - the first monitor row shows cached GitHub Core API usage; `AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL` controls the refresh interval (default 300 seconds)
+- multiple monitor panes on the same machine share one cross-review poll: the owner uses `monitor-review-poll.lock` and writes `monitor-review-status.txt` under `CROSS_REVIEW_STATE_DIR`; other panes reuse that snapshot instead of competing for `gh-api.lock`
 - task section: `a` toggles whether unassigned/pending tasks are included (completed tasks remain visible); `j`/`k` or Up/Down scrolls, and `g`/`G` jumps to the beginning/end
 
 ## Turning Discord off / on

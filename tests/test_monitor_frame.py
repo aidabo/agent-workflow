@@ -65,6 +65,19 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30), 45)
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL", 10), 15)
 
+    def test_review_poll_lock_allows_one_monitor_and_rejects_duplicate(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CROSS_REVIEW_STATE_DIR": tmp}, clear=False):
+            with STATUS.review_poll_lock() as owner:
+                self.assertTrue(owner)
+                with STATUS.review_poll_lock() as duplicate:
+                    self.assertFalse(duplicate)
+
+    def test_review_snapshot_is_shared_until_expired(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CROSS_REVIEW_STATE_DIR": tmp}, clear=False):
+            STATUS.write_review_snapshot(["cross-review APPROVED", "Open", "none"])
+            self.assertEqual(STATUS.read_review_snapshot(30), ["cross-review APPROVED", "Open", "none"])
+            self.assertIsNone(STATUS.read_review_snapshot(0))
+
     def test_review_summary_keeps_update_stamp_when_pr_rows_use_full_width(self):
         review = STATUS.ReviewStatus.__new__(STATUS.ReviewStatus)
         review.lines = ["cross-review " + ("APPROVED " * 20)]

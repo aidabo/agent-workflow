@@ -18,6 +18,8 @@ Keys: r = refresh now, q = quit.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import math
 import os
@@ -27,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import termios
+import tempfile
 import threading
 import time
 import tty
@@ -42,6 +45,70 @@ from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks,
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
 WORKFLOW_STATUS = HERE.parent / "bin" / "agent-status"
+
+
+def review_state_dir() -> Path:
+    configured = os.environ.get("CROSS_REVIEW_STATE_DIR")
+    return Path(configured).expanduser() if configured else (
+        Path.home() / ".cache/agent-workflow/cross-review/state"
+    )
+
+
+@contextlib.contextmanager
+def review_poll_lock():
+    """Allow only one monitor process to poll GitHub at a time.
+
+    Multiple monitor panes are useful for different views, but they should not
+    multiply the GitHub request stream.  A non-blocking flock keeps a second
+    board on its last successful snapshot instead of waiting on the shared
+    cross-review API lock and producing a misleading timeout.
+    """
+    state_dir = review_state_dir()
+    lock_path = state_dir / "monitor-review-poll.lock"
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with lock_path.open("a", encoding="utf-8") as lock:
+        os.chmod(lock_path, 0o600)
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def review_snapshot_path() -> Path:
+    return review_state_dir() / "monitor-review-status.txt"
+
+
+def read_review_snapshot(max_age: float) -> list[str] | None:
+    path = review_snapshot_path()
+    try:
+        if time.time() - path.stat().st_mtime > max_age:
+            return None
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None
+    return lines or None
+
+
+def write_review_snapshot(lines: list[str]) -> None:
+    path = review_snapshot_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, temporary = tempfile.mkstemp(prefix=".monitor-review-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write("\n".join(lines))
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
 RED, GREEN, YELLOW, MAGENTA, CYAN, BLINK = "\033[31m", "\033[32m", "\033[33m", "\033[35m", "\033[36m", "\033[5m"
@@ -656,12 +723,29 @@ class ReviewStatus:
             # an update stamp and is truncated separately by ReviewStatus.render.
             review_width = max(1, columns) if sys.stdout.isatty() else 0
             env = dict(os.environ, FORCE_COLOR="1", CR_MAX_LINES=str(review_lines_free()), CR_MAX_WIDTH=str(review_width))
-            try:
-                res = subprocess.run(["bash", str(CROSS_REVIEW_STATUS)], capture_output=True, text=True,
-                                     timeout=120, env=env)
-                lines = (res.stdout or res.stderr).rstrip("\n").splitlines()
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                lines = [f"{RED}cross-review: {exc}{RESET}"]
+            with review_poll_lock() as acquired:
+                if not acquired:
+                    # Another monitor already owns the poll.  Preserve this
+                    # board's last snapshot and avoid competing for gh-api.lock.
+                    self.wake.wait(min(self.busy_interval, self.interval))
+                    self.wake.clear()
+                    continue
+                cache_ttl = max(1.0, min(self.interval, self.busy_interval))
+                cached = read_review_snapshot(cache_ttl)
+                if cached is not None:
+                    with self.lock:
+                        self.lines, self.updated = cached, time.time()
+                    self.wake.wait(min(self.busy_interval, self.interval))
+                    self.wake.clear()
+                    continue
+                try:
+                    res = subprocess.run(["bash", str(CROSS_REVIEW_STATUS)], capture_output=True, text=True,
+                                         timeout=120, env=env)
+                    lines = (res.stdout or res.stderr).rstrip("\n").splitlines()
+                    if lines:
+                        write_review_snapshot(lines)
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    lines = [f"{RED}cross-review: {exc}{RESET}"]
             with self.lock:
                 self.lines, self.updated = lines, time.time()
             # while a review runs, refresh fast so its progress (current step, active/quiet) moves
