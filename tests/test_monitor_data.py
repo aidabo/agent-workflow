@@ -99,6 +99,14 @@ class MonitorDataTests(unittest.TestCase):
             warning = workflow_warning_line([dirty], width=100)
             self.assertIn("worktree is dirty", warning)
             self.assertIn("次=plan-work再開", warning)
+            self.assertIn("docs PR creation failed: target repository worktree is dirty",
+                          workflow_warning_line([dirty], width=200))
+            narrow_warning = workflow_warning_line([plan], width=71)
+            self.assertLessEqual(display_width(narrow_warning), 71)
+            self.assertIn("次=plan-work再開", narrow_warning)
+            source_finding = dict(plan, ai_review={"status": "needs_human", "critic_findings": [
+                "src/app.py: missing test coverage for workflow status"]})
+            self.assertIn("src/app.py", workflow_warning_line([source_finding], width=100))
 
     def test_workflow_warning_preserves_worktree_recovery_details(self):
         plans = [{
@@ -409,6 +417,9 @@ class MonitorDataTests(unittest.TestCase):
                 "questions": [{"text": "プロジェクトページの作業台をどう設計しますか"}],
             }), encoding="utf-8")
             lines = workflow_pipeline_lines(root, [], [], [], max_rows=4)
+            self.assertIn("プロジェクトページの作業台をどう設… | run-project", "\n".join(lines))
+            with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((80, 24))):
+                lines = workflow_pipeline_lines(root, [], [], [], max_rows=4)
             self.assertIn("プロジェクトページの作業台をどう設… | run-project", "\n".join(lines))
             (run_dir / "run-bad-summary.json").write_text(json.dumps({
                 "run_id": "run-bad-summary", "state": "awaiting_answer", "summary": "{bad-json",
