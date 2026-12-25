@@ -391,15 +391,15 @@ def workflow_selected_plan(plan_records: list[dict], records: list[dict]) -> dic
 
 
 def workflow_plan_label(plan: dict, limit: int = 48) -> str:
-    """Return a bounded label with the stable plan ID kept at the front."""
+    """Put the plan's purpose before its ID so narrow monitors remain readable."""
     plan_id = short_text(plan.get("plan_id") or "?", 22)
-    title = plan.get("title") or plan.get("requirement") or plan.get("desired_outcome")
+    title = plan.get("display_title") or plan.get("title") or plan.get("requirement") or plan.get("desired_outcome")
     if not title:
         return plan_id
     # Normalize without a character limit first; truncate_display owns the
     # terminal-column budget so CJK titles do not consume twice the space.
     title_limit = max(1, limit - display_width(plan_id) - 3)
-    return f"{plan_id} ({truncate_display(short_text(title, 1_000_000), title_limit)})"
+    return f"{truncate_display(short_text(title, 1_000_000), title_limit)} ({plan_id})"
 
 
 def _current_workflow_text(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None,
@@ -653,7 +653,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             label = f"Queue {plan_display_id} (task割当待ち)"
         else:
             label = f"Plan {plan_display_id} (task未作成)"
-        items.append((str(plan.get("updated_at") or ""), f"  pipeline: {short_text(requirement_id or plan_id, 24)}  {label} | {title}"))
+        items.append((str(plan.get("updated_at") or ""), f"  pipeline: {title} | {short_text(requirement_id or plan_id, 24)}  {label}"))
 
     for requirement in requirements:
         requirement_id = requirement.get("requirement_id")
@@ -686,7 +686,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
         else:
             stage = "Plan"
             label = "plan作成待ち"
-        items.append((str(requirement.get("updated_at") or ""), f"  pipeline: {short_text(requirement_id, 24)}  {stage}: {label} | {title}"))
+        items.append((str(requirement.get("updated_at") or ""), f"  pipeline: {title} | {short_text(requirement_id, 24)}  {stage}: {label}"))
     for run_id, run in run_records.items():
         if run_id in seen_runs or run.get("state") not in {"interactive", "awaiting_answer", "answered", "awaiting_confirmation"}:
             continue
@@ -700,7 +700,20 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             label = f"回答待ち R{round_no} 残質問{remaining}件"
         else:
             label = "対話中・次の質問待ち"
-        items.append((str(run.get("updated_at") or ""), f"  pipeline: {short_text(run_id, 24)}  Interview: {label}"))
+        run_requirement_id = run.get("requirement_id")
+        requirement = by_requirement.get(run_requirement_id) if isinstance(run_requirement_id, str) else None
+        title = (requirement or {}).get("desired_outcome") or (requirement or {}).get("problem")
+        if not title and isinstance(run.get("summary"), str):
+            try:
+                summary = json.loads(run["summary"])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                summary = {}
+            if isinstance(summary, dict):
+                title = summary.get("desired_outcome") or summary.get("problem")
+        if not title and questions and isinstance(questions[0], dict):
+            title = questions[0].get("text")
+        subject = f"{short_text(title, 36)} | " if title else ""
+        items.append((str(run.get("updated_at") or ""), f"  pipeline: {subject}{short_text(run_id, 24)}  Interview: {label}"))
     items.sort(key=lambda item: item[0], reverse=True)
     return [(stamp, line) for stamp, line in items]
 
@@ -801,7 +814,7 @@ def workflow_warning_line(plan_records: list[dict]) -> str | None:
     if not target:
         return None
     plan, detail = target
-    return f"  ⚠ WARNING 人の判断が必要 | plan={short_text(plan.get('plan_id'), 30)} | {detail} | 次=指摘を確認してplan-workを再開"
+    return f"  ⚠ WARNING 人の判断が必要 | plan={workflow_plan_label(plan, 64)} | {detail} | 次=指摘を確認してplan-workを再開"
 
 
 def workflow_human_action_line(plan_records: list[dict]) -> str | None:

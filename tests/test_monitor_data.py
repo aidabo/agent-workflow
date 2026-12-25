@@ -57,6 +57,15 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("verification-matrix.md,provider-feasibility.md,security-decision.md", line)
         self.assertIn("次=指摘を確認してplan-workを再開", line)
 
+    def test_workflow_warning_puts_plan_title_before_id(self):
+        line = workflow_warning_line([{
+            "plan_id": "plan-interview-2c874345-152d-436b-9637-d59504cb8219",
+            "title": "GitHub App の利用計画",
+            "status": "draft",
+            "ai_review": {"status": "needs_human", "critic_findings": ["確認が必要"]},
+        }])
+        self.assertLess(line.index("GitHub App"), line.index("plan-interview"))
+
     def test_workflow_warning_preserves_worktree_recovery_details(self):
         plans = [{
             "plan_id": "plan-ghapp",
@@ -336,7 +345,7 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn("Interview: 回答待ち R2 残質問2件", rendered)
             interview_line = next(line for line in lines if "req-interview" in line)
             self.assertEqual(interview_line.count("Interview:"), 1)
-            self.assertIn("| 課金フロー", interview_line)
+            self.assertIn("pipeline: 課金フロー | req-interview", interview_line)
             self.assertIn("PlanReview 2/3", rendered)
             self.assertIn("Queue 1件", rendered)
             self.assertIn("空きagent待ち", rendered)
@@ -349,6 +358,24 @@ class MonitorDataTests(unittest.TestCase):
                 rendered = "\n".join(workflow_pipeline_lines(root, requirements, plans, records, max_rows=8))
             self.assertIn("PlanReview 2/5", rendered)
             self.assertNotIn("PlanReview 2/3", rendered)
+
+    def test_standalone_interview_shows_summary_subject_before_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            run_dir = root / "orchestrator/runs"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run-ghapp.json").write_text(json.dumps({
+                "run_id": "run-ghapp", "state": "awaiting_answer",
+                "summary": json.dumps({"desired_outcome": "GitHub App 計画"}),
+            }), encoding="utf-8")
+            lines = workflow_pipeline_lines(root, [], [], [], max_rows=3)
+            self.assertIn("GitHub App 計画 | run-ghapp  Interview:", "\n".join(lines))
+            (run_dir / "run-project.json").write_text(json.dumps({
+                "run_id": "run-project", "state": "awaiting_answer",
+                "questions": [{"text": "プロジェクトページの作業台をどう設計しますか"}],
+            }), encoding="utf-8")
+            lines = workflow_pipeline_lines(root, [], [], [], max_rows=4)
+            self.assertIn("プロジェクトページの作業台をどう設計しますか | run-project", "\n".join(lines))
 
     def test_pipeline_event_budgets_keep_latest_event_first(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -398,7 +425,7 @@ class MonitorDataTests(unittest.TestCase):
                                    "agent": "codex", "state": "done", "task_status": "done"}
             lines = workflow_pipeline_lines(root, [req_draft], [plan_draft], [completed_plan_work], max_rows=8)
             rendered = "\n".join(lines)
-            self.assertIn("Plan plan-draft (草案・review待ち)", rendered)
+            self.assertIn("計画作成中 | req-draft  Plan plan-draft (草案・review待ち)", rendered)
             self.assertNotIn("Assigned", rendered)
 
     def test_pipeline_event_reader_ignores_bad_lines_and_symlinks(self):
