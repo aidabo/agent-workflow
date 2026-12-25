@@ -2966,8 +2966,13 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
         "", "## 目的", "", str(plan.get("requirement") or requirement.get("desired_outcome") or "未記載"), "",
         "## 完了条件", "", "\n".join(f"- {item}" for item in plan.get("acceptance_criteria", []) or ["未記載"]), "",
     ])
+    def dependency_text(task: dict[str, Any]) -> str:
+        values = task.get("depends_on")
+        if not isinstance(values, list):
+            return "なし"
+        return ", ".join(str(item) for item in values if item) or "なし"
     task_md = "\n".join(["# Task plan", "", *[
-        f"## {task.get('task_id')}\n\n- summary: {task.get('summary') or '未記載'}\n- goal: {task.get('goal') or '未記載'}\n- next_action: {task.get('next_action') or '未記載'}\n- status: {task.get('phase', 'unknown')} / {task.get('state', 'unknown')} / {task.get('task_status', 'unknown')}"
+        f"## {task.get('task_id')}\n\n- summary: {task.get('summary') or '未記載'}\n- goal: {task.get('goal') or '未記載'}\n- next_action: {task.get('next_action') or '未記載'}\n- depends_on: {dependency_text(task)}\n- status: {task.get('phase', 'unknown')} / {task.get('state', 'unknown')} / {task.get('task_status', 'unknown')}"
         for task in tasks], ""])
     criteria = plan.get("acceptance_criteria") or requirement.get("acceptance_criteria") or []
     def matrix_cell(value: object) -> str:
@@ -2990,10 +2995,13 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
             if not args.force:
                 raise ValueError("existing workflow.json must contain an object; use --force to replace")
             existing_manifest = {}
+    default_artifacts = {"summary": "summary.md", "plan": "plan.md", "task_plan": "task-plan.md", "verification_matrix": "verification-matrix.md", "reviews": []}
+    prior_artifacts = existing_manifest.get("artifacts") if isinstance(existing_manifest.get("artifacts"), dict) else {}
+    artifacts = {**prior_artifacts, **default_artifacts}
     manifest = {
         "workflow_id": plan_id, "requirement_id": requirement_id, "plan_id": plan_id,
         "stage": stage, "owner": owner,
-        "artifacts": {"summary": "summary.md", "plan": "plan.md", "task_plan": "task-plan.md", "verification_matrix": "verification-matrix.md", "reviews": []},
+        "artifacts": artifacts,
         "docs_pr": existing_manifest.get("docs_pr"), "implementation_tasks": [task.get("task_id") for task in tasks],
         "next_action": next_action,
         "human_gate": "plan approve",

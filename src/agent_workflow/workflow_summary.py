@@ -40,6 +40,13 @@ def _bullet(values: Any) -> str:
     return "\n".join(f"- {value}" for value in values)
 
 
+def _depends_on(task: dict[str, Any]) -> str:
+    values = task.get("depends_on")
+    if not isinstance(values, list):
+        return "なし"
+    return ", ".join(str(item) for item in values if item) or "なし"
+
+
 def render_workflow_summary(root: Path, plan_id: str | None = None) -> dict[str, Any]:
     plan = _choose_plan(root, plan_id)
     resolved_plan_id = safe_id(str(plan.get("plan_id") or ""), "plan_id")
@@ -74,6 +81,10 @@ def render_workflow_summary(root: Path, plan_id: str | None = None) -> dict[str,
         "",
         _bullet(requirement.get("non_goals")),
         "",
+        "### 現在のreview状態",
+        "",
+        f"- status: `{(plan.get('ai_review') or {}).get('status', 'not_started') if isinstance(plan.get('ai_review'), dict) else 'not_started'}`",
+        "",
         "### 制約",
         "",
         _bullet(requirement.get("constraints")),
@@ -93,6 +104,7 @@ def render_workflow_summary(root: Path, plan_id: str | None = None) -> dict[str,
             "",
             f"- goal: {task.get('goal') or '未記載'}",
             f"- next action: {task.get('next_action') or '未記載'}",
+            f"- depends_on: {_depends_on(task)}",
             f"- agent: {task.get('agent') or '未割当'}",
             f"- status: {task.get('phase', 'unknown')} / {task.get('state', 'unknown')} / {task.get('task_status', 'unknown')}",
             "- acceptance criteria:",

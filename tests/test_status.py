@@ -789,7 +789,7 @@ class StatusTests(unittest.TestCase):
             }))
             (root / "tasks/task.json").write_text(json.dumps({
                 "task_id": "task", "plan_id": "plan", "summary": "S", "goal": "G",
-                "next_action": "N", "phase": "docs", "state": "idle", "task_status": "ready",
+                "next_action": "N", "depends_on": ["source"], "phase": "docs", "state": "idle", "task_status": "ready",
             }))
             args = ["workflow-artifacts", "--workspace", tmp, "--state-root", str(root),
                     "--plan-id", "plan", "--target-workspace", str(target)]
@@ -808,6 +808,38 @@ class StatusTests(unittest.TestCase):
             self.assertTrue((folder / "verification-matrix.md").is_file())
             manifest = json.loads((folder / "workflow.json").read_text())
             self.assertEqual(manifest["stage"], "plan_review")
+
+    def test_workflow_artifacts_preserve_extra_artifacts_and_dependencies_on_force_regeneration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            target = Path(tmp) / "product"
+            target.mkdir()
+            for kind in ("plans", "requirements", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req.json").write_text(json.dumps({"requirement_id": "req", "status": "clarified"}))
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": ["task"],
+                "ai_review": {"status": "needs_human", "head_sha": "a" * 40},
+            }))
+            (root / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "summary": "S", "goal": "G", "next_action": "N",
+                "depends_on": ["source"], "phase": "docs", "state": "idle", "task_status": "ready",
+            }))
+            folder = target / "docs/workflows/plan"
+            folder.mkdir(parents=True)
+            (folder / "workflow.json").write_text(json.dumps({"artifacts": {
+                "architecture": "architecture.md", "plan": "stale.md", "summary": None,
+            }}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["workflow-artifacts", "--workspace", tmp, "--state-root", str(root), "--plan-id", "plan", "--target-workspace", str(target), "--force"]), 0)
+            manifest = json.loads((folder / "workflow.json").read_text())
+            self.assertEqual(manifest["artifacts"]["architecture"], "architecture.md")
+            self.assertEqual(manifest["artifacts"]["plan"], "plan.md")
+            self.assertEqual(manifest["artifacts"]["summary"], "summary.md")
+            self.assertIn("depends_on: source", (folder / "task-plan.md").read_text())
+            summary = (folder / "summary.md").read_text()
+            self.assertIn("現在のreview状態", summary)
+            self.assertIn("needs_human", summary)
 
     def test_workflow_artifacts_derive_approved_plan_assignment_stage(self):
         with tempfile.TemporaryDirectory() as tmp:
