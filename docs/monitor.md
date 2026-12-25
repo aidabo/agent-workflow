@@ -34,11 +34,11 @@ local task/heartbeat表示は更新する。screenshot/referenceのdirectory sca
 
 GitHub REST APIがrate limitを返した場合、cross-reviewは`$STATE_DIR/gh-rate-limit.json`へ共有cooldownを記録し、
 monitor・watch・label/comment同期からのGitHub要求を抑止する。ghコマンドの実行自体がtimeoutした場合も、別設定の短いcooldownを適用して同じtimeoutの連続を抑える。lock取得待ちだけがtimeoutした場合はネットワーク要求が未実行のため、API cooldownにしない。monitorの描画周期は維持し、PR一覧は既存cacheから表示して
-stale状態とcooldown残秒数を示す。API要求はstate directory内で直列化し、lock取得待ちはそのAPI要求のtimeoutと同じ長さとする（通常は`CR_GH_TIMEOUT`の既定12秒、label同期は固定15秒）。lock待ち後のAPI要求にも同じtimeoutが適用されるため、stale cacheへの切替まで最大でおよそ2倍のtimeoutを使う。
+stale状態とcooldown残秒数を示す。API要求はstate directory内で直列化し、lock取得待ちはそのAPI要求のtimeoutと同じ長さとする（通常は`CR_GH_TIMEOUT`の既定12秒、label同期は`CR_GH_LABEL_LOCK_WAIT_SECONDS`の既定1秒）。lock待ち後のAPI要求にもその要求の実行timeoutが適用される。
 待機は既定60秒から始まり、再試行後も制限が続く場合は指数的に延長し、最大30分で止める。
 `CR_GH_RATE_LIMIT_BACKOFF_SECONDS`と`CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS`でrate limit待機を変更できる。gh実行timeout時のcooldownは既定30秒から始まり最大5分で、`CR_GH_TIMEOUT_BACKOFF_SECONDS`と`CR_GH_TIMEOUT_BACKOFF_MAX_SECONDS`で変更できる。通常のmonitor/watch更新間隔には影響しない。
 
-同じマシンでmonitorを複数起動してもGitHubポーリングは重複させない。`monitor-review-poll.lock`で1プロセスだけが取得を担当し、取得結果を`monitor-review-status.txt`へ共有する。他のmonitorはこのsnapshotを表示するため、同時起動したmonitorが`gh-api.lock`を奪い合ってロック待ちtimeoutになることを防ぐ。snapshotが古くなった場合は、ロックを取得した次のmonitorが再取得する。
+同じマシンでmonitorを複数起動してもGitHubポーリングは重複させない。`monitor-review-poll.lock`で同時取得を防ぎ、取得結果と実取得時刻を`monitor-review-status.txt`へ共有する。通常30秒、レビュー実行中10秒の有効期間内は他のmonitorもsnapshotを表示する。期限切れではlock内で再確認し、先に取得したmonitorがいればその結果を使う。`r`と`--once`は再取得を要求する。snapshotには幅制限をかけず、各paneの描画時に幅を合わせる。
 
 monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`code_human_review`、または`ready_for_review`のtaskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。記録済みPRがMERGEDなら、未完了taskをphase/stateに関係なくdoneへ進める（stale/blockedを含む）。設計・契約docs taskもこの経路で完了する。PRを自動検出して紐付ける対象は従来どおりreview待ちの実装taskに限る。merge操作は行わない。
 

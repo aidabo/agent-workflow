@@ -83,15 +83,14 @@ def review_snapshot_path() -> Path:
     return review_state_dir() / "monitor-review-status.txt"
 
 
-def read_review_snapshot(max_age: float) -> list[str] | None:
+def read_review_snapshot() -> tuple[list[str], float] | None:
     path = review_snapshot_path()
     try:
-        if time.time() - path.stat().st_mtime > max_age:
-            return None
+        updated = path.stat().st_mtime
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
         return None
-    return lines or None
+    return (lines, updated) if lines else None
 
 
 def write_review_snapshot(lines: list[str]) -> None:
@@ -710,47 +709,76 @@ class ReviewStatus:
         self.updated = 0.0
         self.lock = threading.Lock()
         self.wake = threading.Event()
+        self.force_refresh = False
+        self.once = interval >= 1e9
         if CROSS_REVIEW_STATUS.is_file():
             threading.Thread(target=self.loop, daemon=True).start()
         else:
             self.lines = []
 
-    def loop(self) -> None:
-        while True:
-            columns = shutil.get_terminal_size((120, 24)).columns if sys.stdout.isatty() else 120
-            # Keep the update stamp (" (HH:MM:SS 更新)") after cross-review summary rows.
-            # Every PR row can use the full pane width; only the summary row gets
-            # an update stamp and is truncated separately by ReviewStatus.render.
-            review_width = max(1, columns) if sys.stdout.isatty() else 0
-            env = dict(os.environ, FORCE_COLOR="1", CR_MAX_LINES=str(review_lines_free()), CR_MAX_WIDTH=str(review_width))
+    def refresh_once(self, force: bool = False) -> float:
+        """Refresh from the shared snapshot or poll once; return seconds until next check."""
+        snapshot = read_review_snapshot()
+        if snapshot and not force:
+            lines, updated = snapshot
+            busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
+            interval = min(self.busy_interval, self.interval) if busy else self.interval
+            age = max(0.0, time.time() - updated)
+            if age < interval:
+                with self.lock:
+                    self.lines, self.updated = lines, updated
+                return max(0.05, interval - age)
+        try:
             with review_poll_lock() as acquired:
                 if not acquired:
-                    # Another monitor already owns the poll.  Preserve this
-                    # board's last snapshot and avoid competing for gh-api.lock.
-                    self.wake.wait(min(self.busy_interval, self.interval))
-                    self.wake.clear()
-                    continue
-                cache_ttl = max(1.0, min(self.interval, self.busy_interval))
-                cached = read_review_snapshot(cache_ttl)
-                if cached is not None:
-                    with self.lock:
-                        self.lines, self.updated = cached, time.time()
-                    self.wake.wait(min(self.busy_interval, self.interval))
-                    self.wake.clear()
-                    continue
+                    if snapshot and not (force and self.once):
+                        lines, updated = snapshot
+                        with self.lock:
+                            self.lines, self.updated = lines, updated
+                    return 0.5 if self.once else 1.0
+                # Recheck under the lock: another monitor may have finished
+                # between our initial snapshot read and acquiring the lock.
+                cached = read_review_snapshot()
+                if cached and not force:
+                    lines, updated = cached
+                    busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
+                    interval = min(self.busy_interval, self.interval) if busy else self.interval
+                    age = max(0.0, time.time() - updated)
+                    if age < interval:
+                        with self.lock:
+                            self.lines, self.updated = lines, updated
+                        return max(0.05, interval - age)
+                env = dict(os.environ, FORCE_COLOR="1", CR_MAX_LINES="100", CR_MAX_WIDTH="0")
                 try:
                     res = subprocess.run(["bash", str(CROSS_REVIEW_STATUS)], capture_output=True, text=True,
                                          timeout=120, env=env)
                     lines = (res.stdout or res.stderr).rstrip("\n").splitlines()
+                    updated = time.time()
                     if lines:
-                        write_review_snapshot(lines)
+                        try:
+                            write_review_snapshot(lines)
+                            updated = review_snapshot_path().stat().st_mtime
+                        except OSError:
+                            pass
                 except (OSError, subprocess.TimeoutExpired) as exc:
-                    lines = [f"{RED}cross-review: {exc}{RESET}"]
-            with self.lock:
-                self.lines, self.updated = lines, time.time()
-            # while a review runs, refresh fast so its progress (current step, active/quiet) moves
-            busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
-            self.wake.wait(min(self.busy_interval, self.interval) if busy else self.interval)
+                    lines, updated = [f"{RED}cross-review: {exc}{RESET}"], time.time()
+        except OSError as exc:
+            lines, updated = [f"{RED}cross-review: {exc}{RESET}"], time.time()
+        with self.lock:
+            self.lines, self.updated = lines, updated
+        busy = any("IN REVIEW" in ANSI.sub("", line) for line in lines[1:])
+        return min(self.busy_interval, self.interval) if busy else self.interval
+
+    def request_refresh(self) -> None:
+        self.force_refresh = True
+        self.wake.set()
+
+    def loop(self) -> None:
+        while True:
+            force = self.force_refresh or self.once
+            self.force_refresh = False
+            delay = self.refresh_once(force=force)
+            self.wake.wait(delay)
             self.wake.clear()
 
     def render(self) -> list[str]:
@@ -767,7 +795,7 @@ class ReviewStatus:
                 first = self.lines[0] + stamp
                 if columns and display_width(ANSI.sub("", first)) > columns:
                     first = truncate_ansi(first, columns)
-            return [first, *self.lines[1:]]
+            return [first, *(truncate_ansi(line, columns) if columns else line for line in self.lines[1:])]
 
 
 AGENT_ROWS = [1]
@@ -1263,7 +1291,7 @@ def main() -> int:
                         task_offset = max(0, task_offset - 1)
                         break
                     if "r" in keys or "R" in keys:
-                        reviews.wake.set()
+                        reviews.request_refresh()
                         break
                 if reviews.updated != shown_review:          # new cross-review result: show it now
                     break

@@ -68,7 +68,7 @@ monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で�
 
 cooldown状態はローカルmachineのstate directory単位で共有する。複数machineが同じGitHub accountを使う場合、各machineは自身で最初のrate limit応答またはgh実行timeoutを受けた後にcooldownへ入る。残り秒数と理由の確認は`CR_STATE_DIR="$STATE_DIR" python3 "$CROSS_REVIEW_HOME/pr_metadata.py" --cooldown-remaining`と`--cooldown-reason`を使う。`gh_api_guard.py -- gh ...` 経由の呼び出しはcooldown中に終了コード75を返す。手動解除は原因が解消したことを確認した後に`rm "$STATE_DIR/gh-rate-limit.json"`。
 
-GitHub API要求はstate directory内の`gh-api.lock`で直列化する。lock取得待ちは各API要求に渡されたtimeoutと同じ秒数で、通常は`CR_GH_TIMEOUT`の既定12秒、label同期は固定15秒。lock待ちがtimeoutした場合はロック取得失敗として記録し、GitHub API timeout cooldownには入らない（その時点でネットワーク要求は未実行）。lock取得後のghコマンド自体がtimeoutした場合は共有cooldownに入り、他プロセスからの要求を抑える。通常時の最大待機はlock待ちとAPI実行を合わせておよそ2倍のtimeout。PR一覧は100件ごとに別のAPI要求として取得し、ページ間ではlockを解放して他のGitHub操作を通す。
+GitHub API要求はstate directory内の`gh-api.lock`で直列化する。lock取得待ちは各API要求に渡されたtimeoutと同じ秒数で、通常は`CR_GH_TIMEOUT`の既定12秒、label同期は`CR_GH_LABEL_LOCK_WAIT_SECONDS`の既定1秒。lock待ちがtimeoutした場合はロック取得失敗として記録し、GitHub API timeout cooldownには入らない（その時点でネットワーク要求は未実行）。lock取得後のghコマンド自体がtimeoutした場合は共有cooldownに入り、他プロセスからの要求を抑える。PR一覧は100件ごとに別のAPI要求として取得し、ページ間ではlockを解放して他のGitHub操作を通す。
 
 monitorは`monitor-review-poll.lock`で同一マシンの重複pollを抑止し、`monitor-review-status.txt`のsnapshotを共有する。label同期は`CR_GH_LABEL_LOCK_WAIT_SECONDS`（既定1秒）だけ共有lockを待ち、競合時は次回巡回へ譲ってPR一覧取得を塞がない。
 
