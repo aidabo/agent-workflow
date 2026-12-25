@@ -405,6 +405,18 @@ def all_approved(revs: dict[str, dict]) -> bool:
                               for s in revs.values())
 
 
+def report_has_blocking_findings(review: dict) -> bool:
+    severity = review.get("sev") or {}
+    # An APPROVE report can mention resolved medium findings from an earlier head.
+    return bool(
+        review.get("verdict") == "CHANGES_REQUESTED"
+        or review.get("tests_failed")
+        or review.get("secrets")
+        or severity.get("高", 0)
+        or (review.get("verdict") != "APPROVE" and severity.get("中", 0))
+    )
+
+
 def flag_names(revs: dict[str, dict]) -> list[str]:
     """Which checks failed in these reports: tests✗ / secrets✗."""
     return [f for f, hit in (("tests✗", any(s["tests_failed"] for s in revs.values())),
@@ -590,16 +602,7 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
         review_status = "pending"
     elif unsupported_verdict:
         review_status = "needs_human"
-    elif any(
-        review.get("verdict") == "CHANGES_REQUESTED"
-        or review.get("tests_failed") or review.get("secrets")
-        # A reviewer may mention an already resolved medium finding while
-        # approving the current head. The explicit verdict is authoritative;
-        # a high finding, failed test, or secret still blocks approval.
-        or (review.get("sev") or {}).get("高", 0)
-        or (review.get("verdict") != "APPROVE" and (review.get("sev") or {}).get("中", 0))
-        for review in reviews.values()
-    ):
+    elif any(report_has_blocking_findings(review) for review in reviews.values()):
         review_status = "needs_human" if pr_state == "MERGED" else "changes_requested"
     elif all_approved({name: reviews[name] for name in expected}):
         review_status = "approved"

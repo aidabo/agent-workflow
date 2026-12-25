@@ -614,7 +614,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                     automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
                     automation["blocked"] = {
                         "reason": reason, "head_sha": review.get("reviewed_head") or review.get("head_sha"),
-                        "no_docs_pr": False, "retryable": True, "blocked_at": now(),
+                        "source": "plan_review", "no_docs_pr": False, "retryable": True, "blocked_at": now(),
                     }
                     plan["workflow_automation"] = automation
                     plan["updated_at"] = now()
@@ -3100,9 +3100,11 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
         resolved_review_block = (
-            cross_review_status == "approved" and not blocked.get("no_docs_pr")
-            and str(blocked.get("reason") or "").startswith("cross-review ")
-        ) if blocked else False
+            cross_review_status == "approved"
+            and blocked is not None
+            and not blocked.get("no_docs_pr")
+            and is_plan_review_block(blocked)
+        )
         if blocked and not resolved_review_block and (blocked.get("no_docs_pr") or blocked.get("head_sha") is None or blocked.get("head_sha") == head):
             print(json.dumps({
                 "plan_id": plan_id, "review": previous, "blocked": blocked, "unchanged": True,
@@ -3135,7 +3137,8 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         if status == "needs_human":
             automation["blocked"] = {
                 "reason": reason or "cross-review requires human attention",
-                "head_sha": head, "no_docs_pr": False, "retryable": False, "blocked_at": now(),
+                "source": "plan_review", "head_sha": head,
+                "no_docs_pr": False, "retryable": False, "blocked_at": now(),
             }
         review_keys = (
             "status", "cross_review_status", "human_review_reason", "critic_findings", "verifier_findings",
@@ -3153,9 +3156,24 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
     return 0
 
 
+def is_plan_review_block(blocked: dict) -> bool:
+    if "source" in blocked:
+        return blocked["source"] == "plan_review"
+    reason = str(blocked.get("reason") or "")
+    # Compatibility for plan records written before block sources were saved.
+    return (
+        reason.startswith("cross-review ")
+        or reason in {
+            "docs PR merged before cross-review was fully approved",
+            "docs PR is closed without merge",
+        }
+        or re.fullmatch(r"max_plan_review_rounds reached \(\d+\)", reason) is not None
+    )
+
+
 def mark_workflow_plan_needs_human(root: Path, path: Path, reason: str,
                                    head_sha: str | None = None, no_docs_pr: bool = False,
-                                   retryable: bool = True) -> None:
+                                   retryable: bool = True, *, source: str | None = None) -> None:
     with assignment_lock(root):
         current = read_object(path, "plan")
         prior = current.get("ai_review") if isinstance(current.get("ai_review"), dict) else {}
@@ -3174,6 +3192,8 @@ def mark_workflow_plan_needs_human(root: Path, path: Path, reason: str,
                            and automation["blocked"].get("head_sha") == head_sha
                            else now()),
         }
+        if source:
+            automation["blocked"]["source"] = source
         current["workflow_automation"] = automation
         current["updated_at"] = now()
         write_assignment_record(path, current)
@@ -3334,7 +3354,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
             reason = f"max_plan_review_rounds reached ({max_review_rounds})"
             mark_workflow_plan_needs_human(root, path, reason,
                                            head_sha=review.get("reviewed_head") or review.get("head_sha"),
-                                           retryable=True)
+                                           source="plan_review")
             results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
             continue
         if blocked and args.retry:
@@ -3436,7 +3456,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                 reason = f"max_plan_review_rounds reached ({max_review_rounds})"
                 mark_workflow_plan_needs_human(root, path, reason,
                                                head_sha=synced_review.get("reviewed_head") or synced_review.get("head_sha"),
-                                               retryable=True)
+                                               source="plan_review")
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
                 continue
             if config["auto_plan_to_assign"] and synced_status == "approved":

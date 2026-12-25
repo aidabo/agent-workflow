@@ -80,9 +80,9 @@ max_plan_review_rounds: 3
 docs PRの全reviewerがblocking指摘なしのCOMMENTを返した場合、cross-review状態は`reviewed`になる。planは自動承認せず`needs_human`として表示する。reportと指摘を確認後、`agent-status plan-review --plan-id <id> --review-status approved --clear-findings`でreviewを明示承認し、docs PRをmergeしてから`agent-status plan-approve --plan-id <id>`を実行する。
 
 `max_plan_review_rounds`はplan docs PRのcross-review/revision往復の上限である。上限で指摘が残ると`needs_human`になり、自動再割当を止める。人が追加roundを許可する場合はworkflow.yamlの上限を増やし、対象planだけを`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開する。`auto_continue_after_merge`は現時点では設定値の読み込みだけで、merge後dispatchへの実行時効果はない。
-上限到達後でも現HEADの全reviewerがAPPROVEし、テスト失敗・秘密・高指摘が無ければ、古い上限停止はreview同期時に解除する。APPROVE report内の解消済み中指摘への言及は新しいblocking指摘として数えない。docs PRのmerge後も、承認済みHEADとplanの`reviewed_head`を一致させてからplan承認へ進む。
+現HEADの全reviewerがAPPROVEし、テスト失敗・秘密・高指摘が無ければ、review同期時にreview由来の停止を解除する。たとえば、cross-reviewやplan reviewの上限で停止した場合や、docs PRがmergeされた後に承認が揃った場合に自動で復旧する。docs PRのmerge後も、承認済みHEADとplanの`reviewed_head`を一致させてからplan承認へ進む。
 
-`blocking`はCHANGES_REQUESTED、[高]／[中]指摘、テスト失敗、秘密値検出をfollow-up対象にする。`all`はこれに加えてreviewerの提案も対象にする。既存taskがある場合はtaskを上書きせず、欠けたfollow-up eventだけを補修する。
+`blocking`はCHANGES_REQUESTED、[高]指摘、APPROVE以外のreportにある[中]指摘、テスト失敗、秘密値検出をfollow-up対象にする。たとえば、APPROVE reportの「[中] 前回の指摘は解消」という記載だけでは、review同期での承認を妨げず、blocking follow-upも作成しない。`all`はこれに加えてreviewerの提案も対象にする。既存taskがある場合はtaskを上書きせず、欠けたfollow-up eventだけを補修する。
 
 ## worker完了とorchestratorの関係
 
