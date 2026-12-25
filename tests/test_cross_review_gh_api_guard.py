@@ -50,6 +50,20 @@ class GitHubApiGuardTests(unittest.TestCase):
         self.assertEqual(raised.exception.timeout, 3)
         run.assert_not_called()
 
+    def test_explicit_lock_wait_does_not_change_request_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch("gh_api_guard.state_dir", return_value=Path(tmp)),
+                patch("gh_api_guard.fcntl.flock", side_effect=BlockingIOError),
+                patch("gh_api_guard.time.monotonic", side_effect=[0.0, 1.1]),
+                patch("gh_api_guard.time.sleep"),
+                patch("gh_api_guard.subprocess.run") as run,
+            ):
+                with self.assertRaises(ApiLockTimeout) as raised:
+                    run_gh(["gh", "api"], timeout=15, lock_wait=1)
+            self.assertEqual(raised.exception.timeout, 1)
+            run.assert_not_called()
+
     def test_request_timeout_records_short_shared_cooldown(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / "gh-rate-limit.json"
