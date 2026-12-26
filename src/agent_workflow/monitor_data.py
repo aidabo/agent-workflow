@@ -920,14 +920,20 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     by_id = {record.get("task_id"): record for record in records if isinstance(record.get("task_id"), str)}
     unfinished = [record for record in records if record.get("state") != "done" and record.get("task_status") != "done"]
     unassigned = [record for record in unfinished if is_pipeline_unassigned(record)]
-    assigned = [record for record in unfinished if record.get("agent") and not is_assignment_pending(record)]
+    stale = [record for record in unfinished if record.get("state") == "stale"]
+    assigned = [record for record in unfinished if record.get("agent") and record.get("state") != "stale"
+                and not is_assignment_pending(record)]
     completed = [record for record in records if record.get("state") == "done" or record.get("task_status") == "done"]
     width = shutil.get_terminal_size((120, 24)).columns
     lines = [
         f"  要件 {status_summary(requirements)} | 計画 {status_summary(plan_records)}",
-        f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)}",
+        f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} stale={len(stale)} 完了={len(completed)}",
         current_workflow_line(plan_records, records, requirements, base),
     ]
+    if stale:
+        first = stale[0]
+        lines.append(f"  stale: {short_text(first.get('task_id'), 32)} 担当={short_text(first.get('agent'), 16)}"
+                     f" | 次=checkpointと担当paneを確認して復旧 ({len(stale)}件)")
     if pipeline_lines:
         lines.extend(pipeline_lines)
     warning = workflow_warning_line(plan_records, width=width)
@@ -948,7 +954,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
         task_id = short_text(task.get("task_id", "?"), 24)
         reason = short_text(unassigned_reason(task, by_id, plans, records), 28)
         lines[1] = truncate_display(
-            f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} 完了={len(completed)} "
+            f"  task 未割当={len(unassigned)} 割当済/実行中={len(assigned)} stale={len(stale)} 完了={len(completed)} "
             f"先頭={task_id}({reason})",
             width,
         )

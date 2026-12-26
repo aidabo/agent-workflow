@@ -1062,6 +1062,16 @@ class MonitorDataTests(unittest.TestCase):
             self.assertNotIn("task-2", lines[-1])
             self.assertIn("空きagent待ち", lines[-1])
 
+    def test_orchestrator_summary_separates_stale_from_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            records = [
+                {"task_id": "stale-task", "agent": "codex", "state": "stale", "task_status": "in_progress"},
+                {"task_id": "active-task", "agent": "claude", "state": "busy", "task_status": "in_progress"},
+            ]
+            lines = format_orchestrator_lines(Path(tmp), records=records)
+            self.assertIn("割当済/実行中=1 stale=1", lines[1])
+            self.assertTrue(any("stale-task" in line and "checkpoint" in line for line in lines))
+
     def test_orchestrator_summary_sanitizes_status_and_terminal_width(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

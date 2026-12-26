@@ -531,11 +531,13 @@ class MonitorFrameTests(unittest.TestCase):
 
     def test_assignment_prompt_contains_work_context(self):
         prompt = STATUS.assignment_prompt({
-            "task_id": "task-1", "plan_id": "plan-1", "summary": "Implement", "goal": "Done",
+            "task_id": "task-1", "assignment_id": "current-assignment", "plan_id": "plan-1", "summary": "Implement", "goal": "Done",
             "next_action": "Run tests", "repo": "owner/repo", "repo_dir": "/work/repo",
             "branch": "feat/task", "acceptance_criteria": ["tests pass"],
         })
         self.assertIn("task_id: task-1", prompt)
+        self.assertIn("assignment_id: current-assignment", prompt)
+        self.assertIn("--assignment-id", prompt)
         self.assertIn("branch: feat/task", prompt)
         self.assertIn("- tests pass", prompt)
         self.assertIn("agent-context.json", prompt)

@@ -470,7 +470,9 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
                 self.assertEqual(main(args), 0)
             self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
             self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "merged-task", "--agent", "codex"]), 0)
-            self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", "merged-task"]), 0)
+            merged = json.loads((Path(tmp) / ".agent-workflow/state/tasks/merged-task.json").read_text())
+            self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", "merged-task",
+                                   "--assignment-id", merged["assignment_id"]]), 0)
             self.assertEqual(main([
                 "begin", "--workspace", tmp, "--agent", "codex", "--task-id", "other-active-task",
                 "--phase", "coding", "--goal", "finish existing work",
@@ -584,8 +586,10 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             ]), 0)
             self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan"]), 0)
             self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-a", "--agent", "codex"]), 0)
+            task_a = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-a.json").read_text())
             self.assertEqual(main([
                 "update", "--workspace", tmp, "--task-id", "task-a", "--agent", "codex",
+                "--assignment-id", task_a["assignment_id"],
                 "--repo", "owner/repo", "--pr", "42", "--phase", "code_human_review",
                 "--state", "waiting_user", "--task-status", "ready_for_review",
             ]), 0)
@@ -704,12 +708,16 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
             self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "source-a", "--agent", "codex"]), 0)
             self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "source-b", "--agent", "claude"]), 0)
+            source_a = json.loads((Path(tmp) / ".agent-workflow/state/tasks/source-a.json").read_text())
+            source_b = json.loads((Path(tmp) / ".agent-workflow/state/tasks/source-b.json").read_text())
             self.assertEqual(main([
                 "update", "--workspace", tmp, "--task-id", "source-a", "--agent", "codex",
+                "--assignment-id", source_a["assignment_id"],
                 "--repo-dir", "repo-a", "--branch", "feat/a",
             ]), 0)
             self.assertEqual(main([
                 "update", "--workspace", tmp, "--task-id", "source-b", "--agent", "claude",
+                "--assignment-id", source_b["assignment_id"],
                 "--repo-dir", "repo-b", "--branch", "feat/b",
             ]), 0)
             output = io.StringIO()

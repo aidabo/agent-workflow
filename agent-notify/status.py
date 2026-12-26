@@ -428,6 +428,7 @@ def assignment_prompt(event: dict, workspace: str | None = None, state_root_dir:
     lines = [
         "これはagent-workflowから自動割当されたtaskです。内容を確認して作業を開始してください。",
         f"task_id: {event.get('task_id') or '(unknown)'}",
+        f"assignment_id: {event.get('assignment_id') or '(none)'}",
         f"plan_id: {event.get('plan_id') or '(none)'}",
         f"summary: {event.get('summary') or '(none)'}",
         f"goal: {event.get('goal') or '(none)'}",
@@ -492,6 +493,8 @@ def assignment_prompt(event: dict, workspace: str | None = None, state_root_dir:
          if event.get("plan_work") is True else
          "既存PRや未push変更を確認したうえで、同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。"),
     ])
+    if event.get("assignment_id"):
+        lines.append("statusとcheckpointには毎回このassignment_idを --assignment-id で指定してください。")
     return "\n".join(lines)
 
 
