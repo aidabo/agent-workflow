@@ -437,11 +437,75 @@ def _review_return_is_resolved(root: Path, event: dict[str, Any]) -> bool:
     return completed <= approved
 
 
+def _next_instruction(root: Path, records: list[dict], plans: list[dict], returns: list[dict], warning: str | None) -> dict[str, Any]:
+    from .monitor_data import plan_action_command, plan_user_action, state_records
+
+    def command_id(value: object) -> str | None:
+        try:
+            return safe_id(value, "id") if isinstance(value, str) else None
+        except ValueError:
+            return None
+
+    unfinished = sorted(
+        (task for task in records if task.get("state") != "done" and task.get("task_status") != "done"),
+        key=lambda task: str(task.get("updated_at") or ""), reverse=True,
+    )
+    if returns:
+        event_id = command_id(returns[0].get("event_id"))
+        if not event_id:
+            return {"actor": "human", "action": "review返却のIDが不正。記録を確認する", "command": "@orch status", "requires_human": True}
+        return {"actor": "orchestrator", "action": f"review返却 {event_id} の指摘とcheckpointを確認し、確認後にackする",
+                "command": f"@orch review ack {event_id}", "requires_human": False}
+
+    stale = next((task for task in unfinished if task.get("state") == "stale"), None)
+    stopped = next((task for task in unfinished if task.get("state") in {"needs_human", "waiting_user", "blocked"}
+                    or task.get("task_status") == "needs_human"), None)
+    if stale or stopped:
+        task = stale or stopped
+        task_id = command_id(task.get("task_id"))
+        reason = "stale task" if stale else "停止中task"
+        return {"actor": "human", "action": f"{reason} {task_id or '(invalid ID)'} のcheckpointと担当paneを確認して復旧を判断する",
+                "command": f"@orch task {task_id}" if task_id else "@orch tasks",
+                "requires_human": True}
+    if warning:
+        return {"actor": "human", "action": warning.strip(), "command": "@orch status", "requires_human": True}
+
+    pending = [item for item in state_records("requirements", root)
+               if item.get("status") == "clarified" and item.get("confirmation_status") == "pending"]
+    if pending:
+        return {"actor": "human", "action": "要件summaryを確認し、修正点または承認を回答する",
+                "command": None, "requires_human": True}
+
+    actionable = []
+    for plan in plans:
+        if plan.get("status") not in {"draft", "approved"} or plan.get("external_source"):
+            continue
+        action = plan_user_action(plan, records)
+        if not action:
+            continue
+        if action.startswith(("@orch ", "人", "指摘を確認", "taskを作成")):
+            actor = "human"
+        elif action.startswith("agent:"):
+            actor = "agent"
+        else:
+            actor = "orchestrator"
+        actionable.append((actor == "human", str(plan.get("updated_at") or ""), actor, action))
+    if actionable:
+        _human, _updated, actor, action = max(actionable)
+        return {"actor": actor, "action": action, "command": plan_action_command(action),
+                "requires_human": actor == "human"}
+    active = next((task for task in unfinished if task.get("state") == "busy" or task.get("task_status") == "in_progress"), None)
+    if active:
+        return {"actor": "agent", "action": f"task {command_id(active.get('task_id')) or '(invalid ID)'} の作業完了を待つ",
+                "command": None, "requires_human": False}
+    return {"actor": "orchestrator", "action": "新しい依頼を待つ", "command": None, "requires_human": False}
+
+
 def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
     verb = command.get("verb")
     params = command.get("params") if isinstance(command.get("params"), dict) else {}
     if verb == "status":
-        from .monitor_data import state_records, workflow_warning_line, plan_user_action, plan_action_command
+        from .monitor_data import state_records, workflow_warning_line
         from .project_artifacts import discover_project_artifacts
         records = _task_records(root)
         counts: dict[str, int] = {}
@@ -461,48 +525,8 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                     and not event.get("consumed_at") and not _review_return_is_resolved(root, event)):
                 returns.append(event)
         returns = returns[:20]
-        unfinished = [task for task in records if task.get("state") != "done" and task.get("task_status") != "done"]
-        stale = next((task for task in unfinished if task.get("state") == "stale"), None)
         warning = workflow_warning_line(plans)
-        if returns:
-            event = returns[0]
-            event_id = event.get("event_id")
-            safe_event_id = event_id if isinstance(event_id, str) and re.fullmatch(r"[A-Za-z0-9._-]+", event_id) else "(invalid ID)"
-            next_instruction = {
-                "actor": "orchestrator", "action": f"review返却 {safe_event_id} の指摘とcheckpointを確認する",
-                "command": "@orch status", "requires_human": False,
-            }
-        elif stale:
-            task_id = stale.get("task_id")
-            safe_task_id = task_id if isinstance(task_id, str) and re.fullmatch(r"[A-Za-z0-9._-]+", task_id) else None
-            next_instruction = {
-                "actor": "human", "action": f"stale task {safe_task_id or '(invalid ID)'} のcheckpointと担当paneを確認して復旧を判断する",
-                "command": f"@orch task {safe_task_id}" if safe_task_id else "@orch tasks --state stale",
-                "requires_human": True,
-            }
-        elif warning:
-            next_instruction = {"actor": "human", "action": warning.strip(),
-                                "command": "@orch status", "requires_human": True}
-        else:
-            pending = [item for item in state_records("requirements", root)
-                       if item.get("status") == "clarified" and item.get("confirmation_status") == "pending"]
-            actionable = []
-            for plan in plans:
-                if plan.get("status") not in {"draft", "approved"} or plan.get("external_source"):
-                    continue
-                action = plan_user_action(plan, records)
-                if action:
-                    actionable.append((str(plan.get("updated_at") or ""), action))
-            if pending:
-                next_instruction = {"actor": "human", "action": "要件summaryを確認し、修正点または承認を回答する",
-                                    "command": None, "requires_human": True}
-            else:
-                action = max(actionable, default=("", ""))[1]
-                next_instruction = {
-                    "actor": "human" if action.startswith(("@orch ", "人:")) else "orchestrator",
-                    "action": action or "新しい依頼を待つ", "command": plan_action_command(action),
-                    "requires_human": action.startswith(("@orch ", "人:")),
-                }
+        next_instruction = _next_instruction(root, records, plans, returns, warning)
         workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
         project_artifacts = discover_project_artifacts(workspace)
         annotate_project_adoptions(project_artifacts, records)
