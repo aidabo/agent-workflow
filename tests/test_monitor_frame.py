@@ -37,6 +37,37 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_wide_frame_uses_concurrent_status_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for kind in ("requirements", "plans", "tasks"):
+                (root / kind).mkdir()
+            (root / "requirements/interview-one.json").write_text(json.dumps({
+                "requirement_id": "interview-one", "created_at": "2026-01-01",
+            }))
+            (root / "plans/plan-one.json").write_text(json.dumps({
+                "plan_id": "plan-one", "requirement_id": "interview-one", "status": "approved",
+                "title": "GitHub App Phase 0", "created_at": "2026-01-02",
+            }))
+            (root / "tasks/task-one.json").write_text(json.dumps({
+                "task_id": "task-one", "plan_id": "plan-one", "state": "stale", "agent": "codex",
+                "summary": "API inventory", "created_at": "2026-01-03",
+            }))
+            review = SimpleNamespace(render=lambda: ["Open", "PR #1"])
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((180, 40))), \
+                 patch.object(STATUS, "agent_lines", return_value=["codex busy"]), \
+                 patch.object(STATUS, "gh_limit_line", return_value="gh: cached"):
+                lines = STATUS.ANSI.sub("", STATUS.frame(review)).splitlines()
+            rendered = "\n".join(lines)
+            self.assertIn("計画・設計・タスク", rendered)
+            self.assertIn("I01-P01-T001", rendered)
+            self.assertIn("API inventory", rendered)
+            self.assertIn("PR #1", rendered)
+            self.assertNotIn("FLOW interview", rendered)
+            self.assertLessEqual(len(lines), 40)
+
     def test_gh_limit_line_uses_cached_rate_limit_command(self):
         STATUS.GH_LIMIT_CACHE.update({"at": 0.0, "line": "gh: unavailable"})
         completed = subprocess.CompletedProcess([], 0, stdout="123/5000 remaining 4877 reset 2026-12-23 12:00:00 JST\n", stderr="")

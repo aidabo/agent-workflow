@@ -430,6 +430,132 @@ def workflow_plan_label(plan: dict, limit: int = 48, id_limit: int = 22) -> str:
     return f"{truncate_display(short_text(title, 1_000_000), title_limit)} ({plan_id})"
 
 
+def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list[dict],
+                        width: int, max_lines: int, offset: int = 0,
+                        show_all: bool = False) -> tuple[list[str], int]:
+    """Render concurrent workflows as a bounded, scrollable status list."""
+    ordered_requirements = sorted(requirements, key=lambda row: (str(row.get("created_at") or ""), str(row.get("requirement_id") or "")))
+    requirement_ids = {row.get("requirement_id"): f"I{index:02d}"
+                       for index, row in enumerate(ordered_requirements, 1)}
+    ordered_plans = sorted(plans, key=lambda row: (str(row.get("created_at") or ""), str(row.get("plan_id") or "")))
+    plans_by_id = {plan.get("plan_id"): plan for plan in ordered_plans}
+    plan_ids: dict[str, str] = {}
+    plan_numbers: dict[str, int] = {}
+    for plan in ordered_plans:
+        parent = requirement_ids.get(plan.get("requirement_id"))
+        if not parent or not isinstance(plan.get("plan_id"), str):
+            continue
+        plan_numbers[parent] = plan_numbers.get(parent, 0) + 1
+        plan_ids[plan["plan_id"]] = f"{parent}-P{plan_numbers[parent]:02d}"
+    ordered_tasks = sorted(tasks, key=lambda row: (str(row.get("created_at") or ""), str(row.get("task_id") or "")))
+    task_ids: dict[str, str] = {}
+    task_numbers: dict[str, int] = {}
+    for task in ordered_tasks:
+        parent = plan_ids.get(task.get("plan_id"))
+        if not parent or not isinstance(task.get("task_id"), str):
+            continue
+        task_numbers[parent] = task_numbers.get(parent, 0) + 1
+        task_ids[task["task_id"]] = f"{parent}-T{task_numbers[parent]:03d}"
+
+    groups: dict[str, list[tuple[str, str, str, str, str, str]]] = {
+        "Needs you": [], "Active": [], "Queued": [], "Done": [],
+    }
+    linked = {plan.get("requirement_id") for plan in plans}
+    for requirement in ordered_requirements:
+        if requirement.get("requirement_id") in linked:
+            continue
+        status = str(requirement.get("status") or "draft")
+        group = "Needs you" if requirement.get("confirmation_status") == "pending" else "Active"
+        if status in {"done", "approved"}:
+            group = "Done"
+        identity = requirement_ids.get(requirement.get("requirement_id"), workflow_display_id(requirement.get("requirement_id"), 18))
+        title = short_text(requirement.get("title") or requirement.get("desired_outcome") or requirement.get("problem"), 200)
+        next_step = "人 · 要件を確認" if group == "Needs you" else "bot · 計画を作成"
+        groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW", identity, title, "orch", "—", next_step))
+    for plan in ordered_plans:
+        plan_id = plan.get("plan_id")
+        if not isinstance(plan_id, str):
+            continue
+        status = plan.get("status")
+        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
+        unfinished = any(task.get("plan_id") == plan_id and task.get("state") != "done"
+                         and task.get("task_status") != "done" for task in tasks)
+        if status == "approved" and unfinished:
+            group, badge, next_step = "Active", "● APPROVED", "bot · ready taskを評価"
+        elif status == "approved":
+            group, badge, next_step = "Done", "✓ APPROVED", "bot · 完了"
+        elif blocked or review.get("status") in {"needs_human", "changes_requested"}:
+            group, badge = "Needs you", "◆ NEEDS YOU"
+            next_step = "人 · 停止理由を確認 → botが再試行" if blocked else "人 · review指摘を確認"
+        elif review.get("status") in {"in_review", "reviewing", "pending"}:
+            group, badge, next_step = "Active", "◇ IN REVIEW", "bot · 設計reviewを取り込む"
+        else:
+            group, badge, next_step = "Queued", "○ DRAFT", "bot · plan-workを割当"
+        identity = plan_ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
+        title = short_text(plan.get("title") or plan.get("requirement"), 200)
+        stream = short_text(plan.get("workstream"), 10) if plan.get("workstream") else ""
+        groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", "—", next_step))
+    for task in ordered_tasks:
+        task_id = task.get("task_id")
+        if not isinstance(task_id, str):
+            continue
+        status = task.get("state")
+        progress = task.get("task_status")
+        parent_plan = plans_by_id.get(task.get("plan_id"), {})
+        unapproved = bool(parent_plan) and parent_plan.get("status") != "approved" and not task.get("plan_work")
+        if unapproved and not show_all and status not in {"stale", "blocked", "waiting_user", "needs_human"}:
+            continue
+        if status == "done" or progress == "done":
+            group, badge, next_step = "Done", "✓ DONE", "bot · 次taskを評価"
+        elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
+            group, badge = "Needs you", "◆ NEEDS YOU"
+            next_step = "人 · checkpointと割当を確認" if status == "stale" else "人 · 停止理由を確認"
+        elif task.get("agent") or status == "busy" or progress == "in_progress":
+            group, badge = "Active", "● IN PROGRESS"
+            next_step = "agent · 計画docs・review" if task.get("plan_work") else "agent · 実装・test → PR"
+        else:
+            group, badge = "Queued", "○ PLANNED" if unapproved else "○ READY"
+            dependencies = task.get("depends_on") if isinstance(task.get("depends_on"), list) else []
+            pending = [dep for dep in dependencies if isinstance(dep, str) and not task_dependency_done(dep, {row.get("task_id"): row for row in tasks})]
+            next_step = ("bot · plan承認待ち" if unapproved else
+                         "bot · 依存taskを待つ" if pending else "bot · 空きworkerに割当")
+        identity = task_ids.get(task_id, workflow_display_id(task_id, 19, "task"))
+        title = short_text(task.get("summary") or task.get("goal") or task_id, 200)
+        agent = short_text(task.get("agent") or "—", 12)
+        stream = short_text(parent_plan.get("workstream"), 10) if parent_plan.get("workstream") else ""
+        groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", agent, next_step))
+
+    groups["Queued"].sort(key=lambda item: (0 if "空きworker" in item[5] else 1, item[1]))
+
+    counts = {name: len(values) for name, values in groups.items()}
+    header = f"計画・設計・タスク  {counts['Active']} active / {counts['Needs you']} needs you / {counts['Queued']} queued / {counts['Done']} done"
+    title_width = max(20, min(64, width - 105))
+    next_width = max(16, width - 15 - 2 - 20 - 2 - title_width - 2 - 16 - 2 - 12 - 2)
+
+    def cell(value: str, size: int) -> str:
+        value = truncate_display(value, size)
+        return value + " " * max(0, size - display_width(value))
+
+    def row(values: tuple[str, str, str, str, str, str]) -> str:
+        badge, identity, title, bot, agent, next_step = values
+        return "  ".join((cell(badge, 15), cell(identity, 20), cell(title, title_width),
+                          cell(bot, 16), cell(agent, 12), truncate_display(next_step, next_width)))
+
+    body = []
+    for name, values in groups.items():
+        if not values or (name == "Done" and not show_all):
+            continue
+        body.append(name)
+        body.extend(row(item) for item in values)
+    capacity = max(0, max_lines - 2)
+    max_offset = max(0, len(body) - capacity)
+    offset = min(max(0, offset), max_offset)
+    lines = [header, row(("STATUS", "ID", "TITLE", "BOT", "AGENT LLM", "NEXT / 実行者"))]
+    return (lines + body[offset:offset + capacity])[:max_lines], max_offset
+
+
 def _current_workflow_text(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None,
                            root: Path | None = None) -> str:
     """Summarize concurrent workflow work and the next human decision."""

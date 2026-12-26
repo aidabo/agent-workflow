@@ -12,7 +12,7 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_display_id, workflow_flow_line, workflow_human_action_line, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_display_id, workflow_flow_line, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -1382,3 +1382,71 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("active", current[0])
         self.assertNotIn("completed", "\n".join(current))
         self.assertIn("completed", "\n".join(all_tasks))
+
+    def test_concurrent_workflow_list_shows_hierarchy_and_each_lane(self):
+        requirements = [
+            {"requirement_id": "interview-workflow", "created_at": "2026-01-01"},
+            {"requirement_id": "interview-ghapp", "created_at": "2026-01-02"},
+        ]
+        plans = [
+            {"plan_id": "plan-workflow", "requirement_id": "interview-workflow", "status": "draft",
+             "title": "Workflow 自動改善", "created_at": "2026-01-03",
+             "workflow_automation": {"blocked": {"reason": "docs PR creation failed"}}},
+            {"plan_id": "plan-ghapp", "requirement_id": "interview-ghapp", "status": "approved",
+             "title": "GitHub App Phase 0", "created_at": "2026-01-04"},
+        ]
+        tasks = [
+            {"task_id": "gh-inventory", "plan_id": "plan-ghapp", "summary": "API 発生源", "state": "stale",
+             "agent": "codex", "created_at": "2026-01-05"},
+            {"task_id": "gh-webhook", "plan_id": "plan-ghapp", "summary": "Webhook 設計", "state": "idle",
+             "task_status": "ready", "created_at": "2026-01-06"},
+            {"task_id": "gh-done", "plan_id": "plan-ghapp", "summary": "完了", "state": "done",
+             "created_at": "2026-01-07"},
+        ]
+        lines, maximum = workflow_list_lines(requirements, plans, tasks, 180, 20)
+        rendered = "\n".join(lines)
+        self.assertIn("I01-P01", rendered)
+        self.assertIn("I02-P01-T001", rendered)
+        self.assertIn("I02-P01-T002", rendered)
+        self.assertIn("GitHub App Phase 0", rendered)
+        self.assertIn("● APPROVED", rendered)
+        self.assertIn("Workflow 自動改善", rendered)
+        self.assertIn("Webhook 設計", rendered)
+        self.assertIn("人 · checkpoint", rendered)
+        self.assertNotIn("I02-P01-T003", rendered)
+        self.assertEqual(maximum, 0)
+        self.assertTrue(all(display_width(line) <= 180 for line in lines))
+        self.assertIn("I02-P01-T003", "\n".join(workflow_list_lines(requirements, plans, tasks, 180, 20, show_all=True)[0]))
+
+    def test_concurrent_workflow_list_scrolls_without_losing_rows(self):
+        requirements = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
+        plans = [{"plan_id": "plan-one", "requirement_id": "interview-one", "status": "approved"}]
+        tasks = [{"task_id": f"task-{index}", "plan_id": "plan-one", "summary": f"Task {index}",
+                  "state": "idle", "created_at": f"2026-01-{index + 2:02d}"} for index in range(8)]
+        first, maximum = workflow_list_lines(requirements, plans, tasks, 160, 6)
+        last, _ = workflow_list_lines(requirements, plans, tasks, 160, 6, offset=maximum)
+        self.assertGreater(maximum, 0)
+        self.assertIn("Task 0", "\n".join(first))
+        self.assertIn("Task 7", "\n".join(last))
+        self.assertEqual(len(last), 6)
+
+    def test_concurrent_workflow_list_does_not_offer_unapproved_tasks_for_assignment(self):
+        requirements = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
+        plans = [{"plan_id": "plan-one", "requirement_id": "interview-one", "status": "draft",
+                  "workstream": "github-app", "title": "Phase 0 docs"}]
+        tasks = [{"task_id": "task-one", "plan_id": "plan-one", "state": "idle",
+                  "task_status": "ready", "summary": "Unapproved work"}]
+        normal = "\n".join(workflow_list_lines(requirements, plans, tasks, 180, 10)[0])
+        expanded = "\n".join(workflow_list_lines(requirements, plans, tasks, 180, 10, show_all=True)[0])
+        self.assertNotIn("Unapproved work", normal)
+        self.assertIn("Unapproved work", expanded)
+        self.assertIn("PLANNED", expanded)
+        self.assertIn("plan承認待ち", expanded)
+        self.assertIn("orch/github-app", expanded)
+
+    def test_concurrent_workflow_list_preserves_legacy_task_without_plan_record(self):
+        tasks = [{"task_id": "legacy-task", "state": "idle", "task_status": "ready",
+                  "summary": "Legacy work"}]
+        rendered = "\n".join(workflow_list_lines([], [], tasks, 160, 10)[0])
+        self.assertIn("Legacy work", rendered)
+        self.assertIn("空きworker", rendered)
