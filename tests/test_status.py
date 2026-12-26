@@ -2064,12 +2064,27 @@ class StatusTests(unittest.TestCase):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(main(["reconcile", "--workspace", tmp]), 0)
-            self.assertTrue(any("unowned but busy" in warning for warning in json.loads(output.getvalue())["warnings"]))
+            self.assertTrue(any("unowned but not assignable" in warning for warning in json.loads(output.getvalue())["warnings"]))
             self.assertIsNone(json.loads((root / "tasks/task-1.json").read_text())["agent"])
             self.assertNotIn("assignment_id", json.loads((root / "tasks/task-1.json").read_text()))
             self.assertEqual(main(["heartbeat", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
                                    "--assignment-id", "old-id"]), 2)
             self.assertEqual(json.loads((root / "agents/codex.json").read_text())["active_task_ids"], [])
+
+    def test_reconcile_warns_for_unowned_waiting_task_that_assign_cannot_accept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            atomic_write(root / "tasks/waiting.json", {
+                "task_id": "waiting", "agent": None, "assignment_contract": 2,
+                "assignment_id": "old-id", "phase": "code_human_review",
+                "state": "waiting_user", "task_status": "needs_human",
+            })
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["reconcile", "--workspace", tmp]), 0)
+            warnings = json.loads(output.getvalue())["warnings"]
+            self.assertTrue(any("tasks/waiting.json" in warning and "state=idle" in warning for warning in warnings))
+            self.assertNotIn("assignment_id", json.loads((root / "tasks/waiting.json").read_text()))
 
     def test_plan_approve_rejects_empty_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
