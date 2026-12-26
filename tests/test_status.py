@@ -183,7 +183,7 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(main(["pipeline-events", "--workspace", str(workspace), "--state-root", str(root)]), 0)
             self.assertEqual(json.loads(output.getvalue())["events"], [])
 
-    def test_auto_plan_gate_approves_open_reviewed_docs_pr_and_assigns_ready_task(self):
+    def test_auto_plan_gate_approves_open_reviewed_docs_pr_and_waits_for_idle_pane(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root, plan_path, head = self._auto_plan_fixture(workspace)
@@ -214,12 +214,12 @@ class StatusTests(unittest.TestCase):
                 ]), 0)
             result = json.loads(output.getvalue())["workflows"][0]
             self.assertEqual(result["state"], "approved")
-            self.assertEqual(result["assigned"], [{"task_id": "task-1", "agent": "codex"}])
+            self.assertEqual(result["auto_assign"], {"state": "waiting_for_idle_pane", "agents": ["codex"]})
             self.assertEqual(json.loads(plan_path.read_text())["status"], "approved")
             task = json.loads((root / "tasks/task-1.json").read_text())
-            self.assertEqual(task["agent"], "codex")
+            self.assertIsNone(task.get("agent"))
             events = [json.loads(line) for line in (root / "pipeline/events.jsonl").read_text().splitlines()]
-            self.assertEqual([event["action"] for event in events], ["plan_approved", "task_assigned"])
+            self.assertEqual([event["action"] for event in events], ["plan_approved"])
 
     def test_auto_plan_gate_stops_high_risk_for_human_without_approving(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -957,6 +957,30 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(len(list((root / "notifications/codex").glob("*.json"))), 1)
             event = json.loads(next((root / "notifications/codex").glob("*.json")).read_text())
             self.assertTrue(event["plan_work"])
+
+    def test_plan_review_does_not_claim_agent_with_hand_entered_main_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "plans").mkdir(parents=True)
+            (root / "requirements").mkdir()
+            (root / "tasks").mkdir()
+            (root / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+            }))
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft", "task_ids": [],
+            }))
+            command = ["assign-plan-work", "--workspace", tmp, "--agent", "codex"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["begin", "--workspace", tmp, "--agent", "codex", "--task-id", "manual-main",
+                                       "--phase", "coding"]), 0)
+            before = json.loads((root / "agents/codex.json").read_text())
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(command), 0)
+            self.assertEqual(json.loads(output.getvalue())["assigned"], [])
+            self.assertEqual(json.loads((root / "agents/codex.json").read_text()), before)
+            self.assertFalse((root / "notifications/codex").exists())
 
     def test_plan_work_recovers_unassigned_task_after_interrupted_assignment(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1960,6 +1984,23 @@ class StatusTests(unittest.TestCase):
                              ("codex", "assigned", "busy", "in_progress"))
             self.assertEqual(agent["active_task_ids"], ["task-1"])
             self.assertEqual(agent["current_task_id"], "task-1")
+
+    def test_orchestrator_assign_does_not_replace_hand_entered_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "plan-1", "--title", "Plan",
+                                   "--requirement", "Isolate task lanes"]), 0)
+            self.assertEqual(main(["task-create", "--workspace", tmp, "--plan-id", "plan-1",
+                                   "--task-id", "orch-task", "--summary", "Next", "--goal", "Done"]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
+            self.assertEqual(main(["begin", "--workspace", tmp, "--agent", "codex", "--task-id", "manual-task",
+                                   "--phase", "coding", "--goal", "Human requested work"]), 0)
+            root = Path(tmp) / ".agent-workflow/state"
+            before = json.loads((root / "agents/codex.json").read_text())
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "orch-task", "--agent", "codex"]), 2)
+            self.assertEqual(json.loads((root / "agents/codex.json").read_text()), before)
+            self.assertIsNone(json.loads((root / "tasks/orch-task.json").read_text()).get("agent"))
+            self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", "manual-task"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "orch-task", "--agent", "codex"]), 0)
 
     def test_unassign_clears_current_task_but_does_not_unassign_active_work(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -533,6 +533,17 @@ class MonitorFrameTests(unittest.TestCase):
             "%7",
         )
 
+    def test_auto_assignment_uses_only_unique_idle_worker_panes(self):
+        panes = {
+            "codex": [("%1", "busy", "/workspace")],
+            "claude": [("%2", "idle", "/workspace/repo")],
+            "deepseek": [("%3", "idle", "/workspace"), ("%4", "idle", "/workspace/repo")],
+        }
+        self.assertEqual(STATUS.idle_auto_assign_agents(["codex", "claude", "deepseek"], panes, "/workspace"),
+                         ["claude"])
+        self.assertEqual(STATUS.idle_auto_assign_agents(["codex"], {"codex": [("%1", "typing", "/workspace")]}, "/workspace"), [])
+        self.assertEqual(STATUS.idle_auto_assign_agents(["codex"], {"codex": [("%1", "attention", "/workspace")]}, "/workspace"), [])
+
     def test_advance_command_has_no_assignment_agents_when_not_configured(self):
         command = STATUS.advance_status_command("/workspace", "/state", [])
         self.assertNotIn("--assign-agent", command)
@@ -544,6 +555,29 @@ class MonitorFrameTests(unittest.TestCase):
             [("%5", "idle", "/workspace"), ("%6", "idle", "/workspace/repo")],
             "/workspace", "/workspace/repo",
         ))
+
+    def test_monitor_assigns_with_idle_pane_even_when_auto_delivery_is_disabled(self):
+        panes = {"codex": [("%1", "idle", "/workspace")]}
+        calls = []
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            return SimpleNamespace(returncode=0, stdout='{"assigned":[],"waiting":[]}', stderr="")
+
+        with patch.dict(os.environ, {
+            "AGENT_WORKFLOW_WORKSPACE": "/workspace", "AGENT_WORKFLOW_STATE_ROOT": "/state",
+            "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "codex", "AGENT_WORKFLOW_AUTO_ADVANCE": "1",
+            "AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS": "0",
+        }), patch.object(sys, "argv", ["status.py", "--once"]), \
+             patch.object(STATUS, "agent_pane_states", return_value=panes), \
+             patch.object(STATUS, "ReviewStatus", return_value=SimpleNamespace(updated=True, lines=[])), \
+             patch.object(STATUS, "frame", return_value="ok"), \
+             patch.object(STATUS, "deliver_assignment_events") as deliver, \
+             patch.object(STATUS.subprocess, "run", side_effect=run):
+            self.assertEqual(STATUS.main(), 0)
+        self.assertTrue(any("advance" in call and "--assign-agent" in call for call in calls))
+        self.assertTrue(any("assign-plan-work" in call for call in calls))
+        deliver.assert_not_called()
 
     def test_assignment_prompt_contains_work_context(self):
         prompt = STATUS.assignment_prompt({
@@ -782,6 +816,23 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn(["tmux", "paste-buffer", "-p", "-b", "agent-workflow-abc123", "-t", "%1", "-d"], commands)
         self.assertTrue(any("worker-delivered" in command for command in commands))
         self.assertTrue(any("--assignment-id" in command and "abc123" in command and "--ack" in command for command in commands))
+
+    def test_delivery_selects_matching_repo_when_agent_has_multiple_idle_panes(self):
+        event = {
+            "task_id": "task-1", "assignment_id": "repo-assignment", "created_at": "2026-01-01",
+            "repo_dir": "/workspace/a", "summary": "Implement", "goal": "Done",
+        }
+        responses = [
+            SimpleNamespace(returncode=0, stdout=json.dumps({"events": [event]}), stderr=""),
+            *[SimpleNamespace(returncode=0, stdout="", stderr="") for _ in range(5)],
+        ]
+        STATUS.DELIVERED_ASSIGNMENT_IDS.clear()
+        panes = {"codex": [("%1", "idle", "/workspace/a"), ("%2", "idle", "/workspace/b")]}
+        with patch.object(STATUS.subprocess, "run", side_effect=responses) as run, \
+             patch.object(STATUS.time, "sleep"):
+            STATUS.deliver_assignment_events("/workspace", "/state", ["codex"], panes)
+        self.assertTrue(any(call.args[0][:3] == ["tmux", "paste-buffer", "-p"]
+                            and "%1" in call.args[0] for call in run.call_args_list))
 
     def test_delivery_keeps_queue_when_pane_is_busy(self):
         with patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%1", "busy", "/workspace")]}), \

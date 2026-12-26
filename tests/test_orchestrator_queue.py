@@ -1167,7 +1167,7 @@ agents:
             self.assertEqual(result["state"], "succeeded")
             self.assertTrue(result["result"]["approved"])
 
-    def test_plan_approve_auto_assigns_ready_tasks_when_configured(self):
+    def test_plan_approve_defers_assignment_until_monitor_finds_idle_pane(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root = state_root(workspace, None)
@@ -1188,10 +1188,10 @@ agents:
                     os.environ["AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS"] = previous
             self.assertEqual(result["state"], "succeeded")
             self.assertTrue(result["result"]["approved"])
-            self.assertEqual(result["result"]["auto_assign"]["state"], "completed")
+            self.assertEqual(result["result"]["auto_assign"], {"state": "waiting_for_idle_pane", "agents": ["codex"]})
             task = json.loads((root / "tasks/task-1.json").read_text())
-            self.assertEqual(task["agent"], "codex")
-            self.assertEqual(task["task_status"], "in_progress")
+            self.assertIsNone(task["agent"])
+            self.assertEqual(task["task_status"], "ready")
 
     def test_plan_approve_respects_auto_assign_disabled_marker(self):
         with tempfile.TemporaryDirectory() as tmp:
