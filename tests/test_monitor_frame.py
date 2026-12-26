@@ -216,6 +216,22 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertNotIn("実装・割り当て", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
 
+    def test_wide_plan_frame_keeps_stale_visible_and_excludes_it_from_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            records = [{"task_id": "stale-task", "plan_id": "plan", "pipeline_managed": True,
+                        "agent": "codex", "state": "stale", "task_status": "in_progress"}]
+            plans = [{"plan_id": "plan", "status": "draft", "task_ids": ["stale-task"]}]
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS, "task_records", return_value=records), \
+                 patch.object(STATUS, "state_records", side_effect=lambda kind: plans if kind == "plans" else []), \
+                 patch.object(STATUS, "workflow_pipeline_lines", return_value=["  pipeline: synthetic"]), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
+            self.assertIn("stale: stale-task", rendered)
+            self.assertIn("実行中:0", rendered)
+
     def test_frame_adds_pipeline_cards_and_recent_events_on_wide_board(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"

@@ -58,6 +58,8 @@ directoryは`0700`、fileは`0600`を維持する。
 
 ## command設計
 
+`ASSIGNMENT_ID` は割り当て通知または `resume` 出力から取得します。割り当てを経ずに開始した旧形式 task では `--assignment-id` を省きます。
+
 ```bash
 bin/agent-workflow checkpoint \
   --workspace "$PWD" --agent codex --task-id runner-001 --assignment-id "$ASSIGNMENT_ID" \

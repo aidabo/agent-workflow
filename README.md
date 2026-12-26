@@ -201,7 +201,7 @@ bin/agent-workflow status assign-ready --workspace "$PWD" --plan-id plan-001 \
 bin/agent-workflow status worker-poll --workspace "$PWD" --agent codex --ack
 ```
 
-新規割り当ての通知にある `assignment_id` は、その割り当ての状態更新用 ID です。worker は同じ task の `begin` / `update` / `heartbeat` / `test` / `end` / `checkpoint` に毎回 `--assignment-id <通知の値>` を付けます。再割り当て前の ID、他 agent の更新、ID の省略は拒否されます。稼働中の旧形式 task は従来どおり更新できます。ID は認証 secret ではありません。
+新規割り当ての通知にある `assignment_id` は、その割り当ての状態更新用 ID です。worker は同じ task の `begin` / `update` / `heartbeat` / `test` / `end` / `checkpoint` に毎回 `--assignment-id <通知の値>` を付けます。再割り当て前の ID、他 agent の更新、ID の省略は拒否されます。稼働中の旧形式 task は担当 agent が ID を省略して更新できます。担当外 agent の更新は新旧とも拒否されます。ID は認証 secret ではありません。
 
 `bin/agent-workflow agent` 起動時は、承認済みplanの未割り当てtaskについて、`agents.yaml`のCLI workerへ`assign-ready`を自動実行します。また、monitorに同じworker一覧を渡すため、MERGED検出後は依存関係を満たす次taskへの自動継続も有効になります。planの承認、task作成、monitor起動は自動化せず、monitorは従来どおり別起動です。
 

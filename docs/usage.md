@@ -38,6 +38,8 @@ REPOS=(
 
 アプリrepositoryのルートから呼び出す。
 
+割当済み task の `ASSIGNMENT_ID` は worker-poll の通知 JSON または `resume` の `resume_candidates[].assignment_id` から取得します。割り当てを経ずに開始する task では `--assignment-id` を省きます。
+
 ```bash
 "$WORKFLOW" agent
 "$WORKFLOW" monitor
@@ -96,6 +98,8 @@ Markdownはファイル先頭40行以内に次のmetadataを置きます。plan�
 `shutdown --detach`はagentを停止せず、現在のtmux clientだけを切断します。`shutdown --terminate`はactive taskをcheckpoint保存してからworker／orchestrator sessionを終了し、次回のresume確認・起動commandを表示して`<state-root>/shutdown/last-resume.sh`へ保存します。orchestrator内のmonitor paneは同時に終了し、別途起動した`agent-workflow-monitor` sessionは既定では残ります。checkpoint保存に失敗した場合はsessionを終了しません。別monitor sessionも終了する場合だけ`--include-monitor`を指定します。
 
 詳細commandの例：
+
+`ASSIGNMENT_ID` は割り当て通知または `resume` 出力から取得します。割り当てを経ずに開始した旧形式 task では `--assignment-id` を省きます。
 
 ```bash
 "$WORKFLOW" check

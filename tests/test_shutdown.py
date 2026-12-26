@@ -20,7 +20,7 @@ class ShutdownTests(unittest.TestCase):
             (state / "tasks").mkdir(parents=True)
             (state / "tasks/current.json").write_text(json.dumps({
                 "task_id": "current", "agent": "codex", "assignment_contract": 2,
-                "assignment_id": "current-id", "phase": "coding", "state": "busy",
+                "assignment_id": "-", "phase": "coding", "state": "busy",
                 "task_status": "in_progress", "next_action": "continue current",
             }))
             (state / "tasks/legacy.json").write_text(json.dumps({

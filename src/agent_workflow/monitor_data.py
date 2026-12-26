@@ -932,7 +932,7 @@ def format_orchestrator_lines(root: Path | None = None, records: list[dict] | No
     ]
     if stale:
         first = stale[0]
-        lines.append(f"  stale: {short_text(first.get('task_id'), 32)} 担当={short_text(first.get('agent'), 16)}"
+        lines.append(f"  stale: {short_text(first.get('task_id'), 32)} 担当={short_text(first.get('agent') or '?', 16)}"
                      f" | 次=checkpointと担当paneを確認して復旧 ({len(stale)}件)")
     if pipeline_lines:
         lines.extend(pipeline_lines)
