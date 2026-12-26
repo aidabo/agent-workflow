@@ -1,6 +1,6 @@
 # GitHub App Phase 0: 実測と段階導入の実行案
 
-2026-12-26 時点。承認済み plan の `gh-limit-source-inventory` を先に進めるための設計レビュー資料。ここに示す呼び出し数はコードから導いた上限または計算例であり、実測値ではない。t01 以外の machine、停止済み pane、共有 PAT の他用途は未確認である。
+2026-12-26 時点。`gh-limit-source-inventory` を先に進めるための設計レビュー資料。同じディレクトリの `plan.md` / `workflow.json` は review 中に生成した snapshot であり、現在の workflow state と照合してから作業する。ここに示す呼び出し数は計算例であり、実測値ではない。t01 以外の machine、停止済み pane、共有 PAT の他用途は未確認である。
 
 ## 目的と判定
 
@@ -13,21 +13,25 @@ GitHub の公式仕様では Installation token は 1 時間で失効し、使�
 | 発生源 | 起点と要求 | 現在わかる頻度 | 未確認事項 |
 |---|---|---|---|
 | `cross-review/watch.sh` | `pr_list.py` が repo ごとに open PR 一覧を取得。各 open PR について `cross-review.sh` が PR 詳細を取得 | `install.sh` の標準 cron は毎分。PR 一覧は 100 件/ページ | 実際の crontab、各 machine の `REPOS`、開いている PR 数 |
-| `cross-review.sh` | 初回 commit、review comment、label 同期 | review 状態と pending comment に依存 | 再試行・失敗・重複起動の実数 |
+| `cross-review.sh` | 各 open PR の詳細 GET。label 同期は `sync_labels.py` で同じ PR を再び GET する。初回 commit、review comment は条件付き | `SYNC_GITHUB_LABELS=1` の既定なら、review 済み PR も巡回ごとに PR 詳細 GET が計 2 回 | 再試行・失敗・重複起動の実数 |
 | monitor の cross-review 表示 | `status.py` が all PR 一覧を取得し cache を表示 | monitor の refresh 設定に依存 | pane 数、cache hit/miss、取得間隔 |
 | workflow status | PR の branch 照合、merge 観測、docs PR の確認で `gh api` | task/plan 遷移に依存 | machine/process 別実行回数 |
-| `gh_api_guard.py` | machine 内直列化と rate limit/timeout cooldown | 抑止中の要求は GitHub に送信しない | 全呼び出し元が guard を通るか、machine 間の重複 |
+| `gh_api_guard.py` | Python 呼び出し元と一部 CLI の machine 内直列化、rate limit/timeout cooldown | 抑止中の要求は GitHub に送信しない | machine 間の重複、guard 経由の HTTP request 数 |
+| guard 外の `bin/agent-pr-create` | `gh label create` 3 回と `gh pr create` 1 回を直接実行 | PR 作成ごと | 別計測が必要。共有 cooldown の対象外 |
+| guard 外の `agent-notify/status.py` | monitor の `gh api rate_limit` を直接実行 | 既定の cache 更新間隔は 300 秒 | 別計測が必要。共有 cooldown の対象外 |
 
 同じ repo が複数 machine の `REPOS` に入っていると review state と lock は共有されない。重複の有無は設定と観測で確認する。t01 の cw110 手動停止を自動 rate limit 停止として集計しない。
 
 ## 計測契約
 
-1. 各 machine で 24 時間以上、`machine / process / repo / operation / UTC hour / outcome` ごとに件数を集計する。outcome は `sent_success`, `sent_error`, `suppressed_cooldown`, `lock_timeout`, `cache_hit` とし、送信数と抑止数を混ぜない。token、PR 本文、URL query、payload、ユーザー名は記録しない。
+1. 各 machine で 24 時間以上、`machine / process / repo / operation / UTC hour / outcome` ごとに件数を集計する。outcome は `sent_success`, `sent_error`, `sent_timeout`, `sent_rate_limited`, `suppressed_cooldown`, `watch_pass_suppressed`, `lock_timeout`, `cache_hit` とし、送信数と抑止数を混ぜない。guard の実行回数と GitHub の HTTP request 数も別列にする。`--paginate` の 1 回の CLI 実行が複数 request になり得る。token、PR 本文、URL query、payload、ユーザー名は記録しない。
 2. 手動停止、cron 未登録、pane 未起動を別列に記録する。稼働していない期間は「0 requests」ではなく「観測外」とし、前後比較の分母から外す。
 3. 同じ repo、同じ稼働時間、同じ PR 数帯で baseline と削減策を比較する。`削減率 = (baseline 送信数 - after 送信数) / baseline 送信数`。baseline が 0 の窓は率を算出しない。障害率と review 到達遅延も同時に比較する。
-4. まず `watch` の PR 詳細再取得、monitor の cache miss、重複 machine polling を分類する。変更は一度に一種類とし、見かけの削減が手動停止や review 未実行によるものではないことを確認する。
+4. まず `watch` の PR 詳細再取得と label 照合の重複 GET、monitor の cache miss、重複 machine polling を分類する。最初の削減実験候補は、巡回で取得済みの PR 情報を label 同期へ渡して 2 回目の GET を省くこと。review 後に label 状態が変わる場合は再取得を残す。変更は一度に一種類とし、見かけの削減が手動停止や review 未実行によるものではないことを確認する。
 
-毎分 cron の場合、repo ごとの open PR 一覧だけで 1 ページなら計算上 60 request/時、2 ページなら最大 120 request/時になる。これは **仮定に基づく計算例** であり、現行環境の実測値ではない。PR 詳細、monitor、label 操作などは含まない。
+毎分 cron の場合、repo ごとの open PR 一覧だけで 1 ページなら計算上 60 request/時、2 ページなら最大 120 request/時になる。open PR が 1 件で label 同期が有効なら、さらに詳細 GET が計算上 120 request/時かかる。これは **仮定に基づく計算例** であり、現行環境の実測値ではない。monitor、書き込み操作などは含まない。
+
+集計例（架空値）: `t01 | watch | owner/repo | PR詳細GET | 2026-12-26T10:00Z | sent_success=80 | sent_timeout=1 | HTTP request=81 | 観測=60分`。同じ形式の baseline / after 表を [verification matrix](verification-matrix.md) の AC-01 / AC-02 evidence に結び付ける。
 
 ## 段階と停止条件
 
