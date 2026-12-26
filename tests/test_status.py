@@ -1007,9 +1007,18 @@ class StatusTests(unittest.TestCase):
             task_path = next((root / "tasks").glob("plan-work-review-plan-*.json"))
             task_id = task_path.stem
             stale = json.loads(task_path.read_text())
+            old_assignment_id = stale["assignment_id"]
             stale.update({"phase": "coding", "state": "stale", "task_status": "in_progress"})
             task_path.write_text(json.dumps(stale))
             (root / "agents/codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": [task_id], "current_task_id": task_id}))
+            (root / "agents/deepseek.json").write_text(json.dumps({"agent": "deepseek", "active_task_ids": ["other-task"]}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["assign-plan-work", "--workspace", tmp, "--agent", "deepseek"]), 0)
+            unassigned = json.loads(task_path.read_text())
+            self.assertIsNone(unassigned["agent"])
+            self.assertNotIn("assignment_id", unassigned)
+            self.assertEqual(main(["heartbeat", "--workspace", tmp, "--agent", "codex", "--task-id", task_id,
+                                   "--assignment-id", old_assignment_id]), 2)
             (root / "agents/deepseek.json").write_text(json.dumps({"agent": "deepseek", "active_task_ids": []}))
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
@@ -1018,6 +1027,14 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(result["assigned"][0], {"task_id": task_id, "agent": "deepseek"})
             repaired = json.loads((root / f"tasks/{task_id}.json").read_text())
             self.assertEqual(repaired["agent"], "deepseek")
+            self.assertNotEqual(repaired["assignment_id"], old_assignment_id)
+            self.assertEqual(main(["heartbeat", "--workspace", tmp, "--agent", "codex", "--task-id", task_id,
+                                   "--assignment-id", old_assignment_id]), 2)
+            self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", task_id,
+                                   "--assignment-id", old_assignment_id]), 2)
+            self.assertEqual(main(["checkpoint", "--workspace", tmp, "--agent", "codex", "--task-id", task_id,
+                                   "--assignment-id", old_assignment_id]), 2)
+            self.assertEqual(json.loads(task_path.read_text()), repaired)
             self.assertEqual(repaired["state"], "busy")
             self.assertEqual(repaired["task_status"], "in_progress")
             self.assertNotIn("stale_at", repaired)
@@ -1752,8 +1769,10 @@ class StatusTests(unittest.TestCase):
                 ]), 0)
             self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
             self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-a", "--agent", "codex"]), 0)
+            task_a = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-a.json").read_text())
             self.assertEqual(main([
                 "update", "--workspace", tmp, "--agent", "codex", "--task-id", "task-a",
+                "--assignment-id", task_a["assignment_id"],
                 "--repo", "owner/repo", "--repo-dir", "repo-worktree", "--branch", "feat/same-purpose",
             ]), 0)
             self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-b", "--agent", "claude"]), 0)
@@ -1956,11 +1975,17 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main([
                 "assign", "--workspace", tmp, "--task-id", "task-1", "--agent", "codex",
             ]), 0)
-            self.assertEqual(main(["unassign", "--workspace", tmp, "--task-id", "task-1"]), 0)
             root = Path(tmp) / ".agent-workflow/state"
+            assigned = json.loads((root / "tasks/task-1.json").read_text())
+            self.assertEqual(main(["unassign", "--workspace", tmp, "--task-id", "task-1"]), 0)
             task = json.loads((root / "tasks/task-1.json").read_text())
             agent = json.loads((root / "agents/codex.json").read_text())
             self.assertIsNone(task["agent"])
+            self.assertNotIn("assignment_id", task)
+            self.assertEqual(main(["heartbeat", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                                   "--assignment-id", assigned["assignment_id"]]), 2)
+            self.assertEqual(main(["checkpoint", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                                   "--assignment-id", assigned["assignment_id"]]), 2)
             self.assertEqual((task["phase"], task["state"], task["task_status"]), ("docs", "idle", "ready"))
             self.assertEqual(agent["active_task_ids"], [])
             self.assertNotIn("current_task_id", agent)
@@ -2015,6 +2040,20 @@ class StatusTests(unittest.TestCase):
             repaired_agent = json.loads((root / "agents/codex.json").read_text())
             self.assertIsNone(repaired_task["agent"])
             self.assertEqual(repaired_agent["active_task_ids"], [])
+
+    def test_reconcile_does_not_restore_fenced_unassigned_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            atomic_write(root / "tasks/task-1.json", {
+                "task_id": "task-1", "agent": None, "assignment_contract": 2,
+                "phase": "assigned", "state": "busy", "task_status": "in_progress",
+            })
+            atomic_write(root / "agents/codex.json", {
+                "agent": "codex", "active_task_ids": ["task-1"], "current_task_id": "task-1",
+            })
+            self.assertEqual(main(["reconcile", "--workspace", tmp]), 0)
+            self.assertIsNone(json.loads((root / "tasks/task-1.json").read_text())["agent"])
+            self.assertEqual(json.loads((root / "agents/codex.json").read_text())["active_task_ids"], [])
 
     def test_plan_approve_rejects_empty_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2164,6 +2203,41 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main([
                 "checkpoint", "--workspace", tmp, "--agent", "codex", "--task-id", "missing",
             ]), 2)
+
+    def test_assigned_task_rejects_missing_or_superseded_assignment_on_all_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".agent-workflow/state"
+            (root / "tasks").mkdir(parents=True)
+            task_path = root / "tasks/task-1.json"
+            atomic_write(task_path, {"task_id": "task-1", "phase": "assigned", "state": "idle",
+                                     "task_status": "ready"})
+            self.assertEqual(main(["assign", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1"]), 0)
+            assigned = json.loads(task_path.read_text())
+            assignment_id = assigned["assignment_id"]
+            self.assertEqual(assigned["assignment_contract"], 2)
+            base = ["--workspace", tmp, "--agent", "codex", "--task-id", "task-1"]
+            self.assertEqual(main(["begin", *base, "--phase", "coding"]), 2)
+            self.assertEqual(main(["heartbeat", *base, "--assignment-id", "obsolete"]), 2)
+            self.assertEqual(main(["end", *base, "--assignment-id", "obsolete"]), 2)
+            self.assertEqual(main(["checkpoint", *base, "--assignment-id", "obsolete"]), 2)
+            self.assertEqual(main(["heartbeat", "--workspace", tmp, "--agent", "claude",
+                                   "--task-id", "task-1", "--assignment-id", assignment_id]), 2)
+            self.assertEqual(json.loads(task_path.read_text()), assigned)
+            self.assertEqual(main(["begin", *base, "--assignment-id", assignment_id,
+                                   "--phase", "coding"]), 0)
+            resumed = io.StringIO()
+            with contextlib.redirect_stdout(resumed):
+                self.assertEqual(main(["resume", "--workspace", tmp, "--task-id", "task-1"]), 0)
+            self.assertIn(f"--assignment-id {assignment_id}",
+                          json.loads(resumed.getvalue())["resume_candidates"][0]["prompt"])
+            self.assertEqual(main(["checkpoint", *base, "--assignment-id", assignment_id]), 0)
+            current = json.loads(task_path.read_text())
+            current["assignment_id"] = "replacement"
+            atomic_write(task_path, current)
+            self.assertEqual(main(["heartbeat", *base, "--assignment-id", assignment_id]), 2)
+            self.assertEqual(main(["end", *base, "--assignment-id", assignment_id]), 2)
+            self.assertEqual(main(["checkpoint", *base, "--assignment-id", assignment_id]), 2)
+            self.assertEqual(json.loads(task_path.read_text()), current)
 
     def test_manual_checkpoint_recovers_corrupt_previous_file(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -60,7 +60,7 @@ directoryは`0700`、fileは`0600`を維持する。
 
 ```bash
 bin/agent-workflow checkpoint \
-  --workspace "$PWD" --agent codex --task-id runner-001 \
+  --workspace "$PWD" --agent codex --task-id runner-001 --assignment-id "$ASSIGNMENT_ID" \
   --next-action "レビュー指摘を修正してtestする"
 
 bin/agent-workflow resume --workspace "$PWD"

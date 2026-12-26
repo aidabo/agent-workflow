@@ -42,7 +42,7 @@ REPOS=(
 "$WORKFLOW" agent
 "$WORKFLOW" monitor
 "$WORKFLOW" status begin \
-  --workspace "$PWD" --agent codex --task-id task-001 \
+  --workspace "$PWD" --agent codex --task-id task-001 --assignment-id "$ASSIGNMENT_ID" \
   --repo aidabo/jibunsee-react --repo-dir "$PWD" --phase coding \
   --goal "実装する"
 "$WORKFLOW" review jibunsee-react 123
@@ -99,7 +99,8 @@ Markdownはファイル先頭40行以内に次のmetadataを置きます。plan�
 
 ```bash
 "$WORKFLOW" check
-"$WORKFLOW" status heartbeat --workspace "$PWD" --agent codex --task-id task-001
+"$WORKFLOW" status heartbeat --workspace "$PWD" --agent codex --task-id task-001 \
+  --assignment-id "$ASSIGNMENT_ID" # 新規割当の通知または resume 出力から取得
 "$WORKFLOW" review agent-workflow 123
 "$WORKFLOW" gate --repo=jibunsee-react --pr=123
 "$WORKFLOW" observe

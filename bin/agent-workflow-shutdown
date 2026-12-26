@@ -94,17 +94,20 @@ for path in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
         continue
     agent = task.get("agent")
     if isinstance(agent, str) and agent:
-        print("\t".join((str(task.get("task_id") or path.stem), agent, str(task.get("next_action") or ""))))
+        assignment_id = str(task.get("assignment_id") or "-")
+        next_action = str(task.get("next_action") or "resume after tmux session termination; verify branch and uncommitted changes")
+        print("\t".join((str(task.get("task_id") or path.stem), agent, assignment_id, next_action)))
 PY
 then
   rm -f "$task_list_tmp"
   echo "agent-workflow shutdown: could not enumerate tasks; sessions were not terminated" >&2
   exit 2
 fi
-while IFS=$'\t' read -r task_id agent next_action; do
+while IFS=$'\t' read -r task_id agent assignment_id next_action; do
   [[ -n "$task_id" && -n "$agent" ]] || continue
-  next_action="${next_action:-resume after tmux session termination; verify branch and uncommitted changes}"
-  if ! "$root/bin/agent-status" checkpoint --workspace "$workspace" --state-root "$state_root" --agent "$agent" --task-id "$task_id" --next-action "$next_action" --resume-note "Session terminated intentionally; inspect this checkpoint before resuming." >/dev/null; then
+  assignment_args=()
+  [[ "$assignment_id" == "-" ]] || assignment_args=(--assignment-id "$assignment_id")
+  if ! "$root/bin/agent-status" checkpoint --workspace "$workspace" --state-root "$state_root" --agent "$agent" --task-id "$task_id" "${assignment_args[@]}" --next-action "$next_action" --resume-note "Session terminated intentionally; inspect this checkpoint before resuming." >/dev/null; then
     echo "agent-workflow shutdown: checkpoint failed for '$task_id'; sessions were not terminated" >&2
     exit 2
   fi

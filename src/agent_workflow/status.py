@@ -531,6 +531,7 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             task["task_status"] = "in_progress"
             task["assigned_at"] = now()
             task["assignment_id"] = uuid.uuid4().hex
+            task["assignment_contract"] = 2
             task["updated_at"] = now()
             task["heartbeat_at"] = task["updated_at"]
             task.pop("stale_at", None)
@@ -682,6 +683,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                     "agent": None, "phase": "docs", "state": "idle", "task_status": "ready",
                     "unassigned_at": now(), "updated_at": now(), "heartbeat_at": now(),
                 })
+                existing.pop("assignment_id", None)
                 existing.pop("stale_at", None)
                 existing.pop("previous_state", None)
                 write_assignment_record(task_path, existing)
@@ -1510,7 +1512,7 @@ def assignment_lock(root: Path):
             fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
 
-def append_pipeline_event(root: Path, event: dict[str, Any]) -> dict[str, Any]:
+def append_pipeline_event(root: Path, event: dict[str, Any], *, locked: bool = False) -> dict[str, Any]:
     """Append a compact, secret-checked workflow transition event."""
     record = {
         "schema_version": 1,
@@ -1528,7 +1530,7 @@ def append_pipeline_event(root: Path, event: dict[str, Any]) -> dict[str, Any]:
         return None
     path = root / "pipeline" / "events.jsonl"
     try:
-        with assignment_lock(root):
+        with (contextlib.nullcontext() if locked else assignment_lock(root)):
             if path.parent.is_symlink() or path.is_symlink():
                 raise ValueError("pipeline event path must not be a symlink")
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -2007,6 +2009,7 @@ def command_assign(args: argparse.Namespace) -> int:
         task["task_status"] = "in_progress"
         task["assigned_at"] = now()
         task["assignment_id"] = uuid.uuid4().hex
+        task["assignment_contract"] = 2
         task["updated_at"] = now()
         task["heartbeat_at"] = task["updated_at"]
         task.pop("stale_at", None)
@@ -2049,6 +2052,7 @@ def command_unassign(args: argparse.Namespace) -> int:
             agent_record = {"agent": agent}
         ids = [value for value in active_ids(agent_record) if value != task_id]
         task["agent"] = None
+        task.pop("assignment_id", None)
         task["phase"] = "docs"
         task["state"] = "idle"
         task["task_status"] = "ready"
@@ -2107,12 +2111,13 @@ def command_reconcile(args: argparse.Namespace) -> int:
             if owner and owner not in agents:
                 agents[owner] = {"agent": owner}
             can_restore_pipeline_owner = (
-                task.get("pipeline_managed") is not True
+                task.get("assignment_contract") != 2
+                and (task.get("pipeline_managed") is not True
                 or (
                     task.get("phase") == "assigned"
                     and task.get("state") == "busy"
                     and task.get("task_status") == "in_progress"
-                )
+                ))
             )
             if not owner and len(owners) == 1 and task.get("state") != "done" and can_restore_pipeline_owner:
                 owner = owners[0]
@@ -2251,6 +2256,10 @@ def resume_prompt(candidate: dict[str, Any]) -> str:
         "task完了後はPRのmerge/close、未push変更、他task・worktreeの利用を確認し、不要なら専用branchを整理してください。",
         "未merge・未push・他task利用中、またはremote保持方針が不明なら削除せずneeds_humanとして報告してください。",
     ])
+    if candidate.get("assignment_id"):
+        lines.insert(2, f"assignment_id: {candidate['assignment_id']}")
+    if candidate.get("assignment_contract") == 2:
+        lines.append(f"statusとcheckpointには毎回 --assignment-id {candidate.get('assignment_id') or '<通知の値>'} を指定してください。")
     return "\n".join(lines)
 
 
@@ -2393,13 +2402,15 @@ def command_checkpoint(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     task_path = path_for(root, "tasks", task_id)
-    task = read_json(task_path)
-    if not task:
-        raise ValueError(f"task does not exist: {task_id}")
-    checkpoint = save_checkpoint(
-        path_for(root, "checkpoints", task_id), task, task_id=task_id, agent=agent,
-        workspace=workspace, next_action=args.next_action, resume_note=args.resume_note,
-    )
+    with assignment_lock(root):
+        task = read_json(task_path)
+        if not task:
+            raise ValueError(f"task does not exist: {task_id}")
+        validate_assignment(task, agent, args.assignment_id)
+        checkpoint = save_checkpoint(
+            path_for(root, "checkpoints", task_id), task, task_id=task_id, agent=agent,
+            workspace=workspace, next_action=args.next_action, resume_note=args.resume_note,
+        )
     print(json.dumps(checkpoint, ensure_ascii=False, indent=2))
     return 0
 
@@ -2468,6 +2479,8 @@ def command_resume(args: argparse.Namespace) -> int:
         candidate = {
             "task_id": task_id,
             "agent": task.get("agent"),
+            "assignment_id": task.get("assignment_id"),
+            "assignment_contract": task.get("assignment_contract"),
             "phase": task.get("phase"),
             "task_status": task.get("task_status"),
             "state": task.get("state"),
@@ -2551,6 +2564,7 @@ def common_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--state-root")
     parser.add_argument("--agent", required=True)
     parser.add_argument("--task-id", required=True)
+    parser.add_argument("--assignment-id")
     parser.add_argument("--repo")
     parser.add_argument("--repo-dir")
     parser.add_argument("--phase")
@@ -2708,7 +2722,27 @@ def plan_review_import_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--input", required=True)
 
 
+def validate_assignment(task: dict[str, Any], agent: str, assignment_id: str | None) -> None:
+    owner = task.get("agent")
+    if owner and owner != agent:
+        raise ValueError(f"task belongs to agent {owner}, not {agent}")
+    current_id = task.get("assignment_id")
+    if assignment_id is not None:
+        safe_id(assignment_id, "assignment_id")
+    if task.get("assignment_contract") == 2 and (not assignment_id or assignment_id != current_id):
+        raise ValueError("current --assignment-id is required; check the latest assignment notification or resume output, and stop if reassigned")
+    if assignment_id and assignment_id != current_id:
+        raise ValueError("assignment_id does not match current task assignment")
+
+
 def command_status(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    with assignment_lock(root):
+        return _command_status_locked(args, workspace, root)
+
+
+def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path) -> int:
     agent = safe_id(args.agent, "agent")
     task_id = safe_id(args.task_id, "task_id")
     validate_enum(args.phase, PHASES, "phase")
@@ -2720,8 +2754,6 @@ def command_status(args: argparse.Namespace) -> int:
         if isinstance(value, str):
             reject_secret(value, label)
 
-    workspace = Path(args.workspace).expanduser().resolve()
-    root = state_root(workspace, args.state_root)
     timestamp = now()
     state = args.state
     task_status = args.task_status
@@ -2739,6 +2771,7 @@ def command_status(args: argparse.Namespace) -> int:
     task_path = path_for(root, "tasks", task_id)
     agent_path = path_for(root, "agents", agent)
     previous_task = read_json(task_path)
+    validate_assignment(previous_task, agent, args.assignment_id)
     previous_agent = read_json(agent_path)
     if args.command == "heartbeat" and args.state is None:
         state = previous_task.get("state") or "busy"
@@ -2839,7 +2872,7 @@ def command_status(args: argparse.Namespace) -> int:
             "plan_id": task.get("plan_id"), "task_id": task_id,
             "repo": task.get("repo"), "branch": task.get("branch"), "pr": task.get("pr"),
             "source": "task_status",
-        })
+        }, locked=True)
     print(json.dumps({"task": task, "agent": agent_record}, ensure_ascii=False, indent=2))
     return 0
 
@@ -3671,6 +3704,7 @@ def main(argv: list[str] | None = None) -> int:
     checkpoint.add_argument("--state-root")
     checkpoint.add_argument("--agent", required=True)
     checkpoint.add_argument("--task-id", required=True)
+    checkpoint.add_argument("--assignment-id")
     checkpoint.add_argument("--next-action")
     checkpoint.add_argument("--resume-note")
     resume = sub.add_parser("resume")
