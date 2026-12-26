@@ -31,6 +31,8 @@ workspace context の解決方法とpath制約は[context and references](contex
 7. 通常の実装taskはcross-reviewが現行HEADで終端（APPROVED、REVIEWED、NEEDS YOU、または
    CHANGES REQUESTEDのfollow-up作成済み）になれば、PRのmergeを待たずにagentを解放し、依存関係を
    満たす次のtaskを自動割当する。merge自体は人が行い、merge待ちPRの上限到達時だけ新規割当を停止する。
+8. providerは各`@orch`結果の後にread-only statusを読み、`next_instruction`の担当と次の操作を自動で案内する。
+   monitorはstateの変化を継続表示する。人の承認が必要な操作は案内だけ行い、勝手に実行しない。
 
 変更commandはcontroller sessionへqueueし、state JSONを正本として処理する。read commandはqueueやsessionに依存しない。commandを受け付けたこととcommandが完了したことは区別して表示する。
 
