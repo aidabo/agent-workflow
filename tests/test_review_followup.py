@@ -11,7 +11,7 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cross-review"))
 
-from followup import create_followup  # noqa: E402
+from followup import create_followup, review_evidence  # noqa: E402
 
 
 class ReviewFollowupTests(unittest.TestCase):
@@ -97,6 +97,24 @@ class ReviewFollowupTests(unittest.TestCase):
             "state_root": str(state), "repo": "demo", "pr": 12, "head": head, "head_short": head_short, "reviewers": ["claude"],
         })()
         self.assertTrue(create_followup(args)["created"])
+
+    def test_blocking_mode_distinguishes_approved_medium_and_high_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = root / "demo-pr12-deadbeef-claude.md"
+            (root / "demo-12-deadbeef-claude.done").touch()
+            for verdict, severity, blocking in (
+                ("APPROVE", "中", False),
+                ("APPROVE", "高", True),
+                ("COMMENT", "中", True),
+            ):
+                with self.subTest(verdict=verdict, severity=severity):
+                    report.write_text(
+                        f"## 判定\n{verdict}\n## 指摘\n- [{severity}] review finding\n",
+                        encoding="utf-8",
+                    )
+                    result = review_evidence(root, root, "demo", 12, "deadbeef", "blocking", ["claude"])
+                    self.assertEqual(bool(result["evidence"]), blocking)
 
     def test_existing_task_is_never_overwritten_when_event_is_missing(self):
         tmp, workspace, state, report_dir, head_short, head = self.make_workspace()

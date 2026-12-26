@@ -25,7 +25,7 @@ from agent_workflow.status import (  # noqa: E402
     state_root,
 )
 from agent_workflow.workflow_config import load_workflow_config  # noqa: E402
-from status import summarize_report  # noqa: E402
+from status import report_has_blocking_findings, summarize_report  # noqa: E402
 
 
 SAFE_BRANCH = re.compile(r"[^A-Za-z0-9._-]+")
@@ -64,12 +64,7 @@ def review_evidence(report_dir: Path, review_state_dir: Path, repo: str, pr: int
     evidence = []
     for path in reports:
         summary = summarize_report(path)
-        blocking = (
-            summary["verdict"] == "CHANGES_REQUESTED"
-            or summary.get("tests_failed")
-            or summary.get("secrets")
-            or any(summary.get("sev", {}).get(level, 0) for level in ("高", "中"))
-        )
+        blocking = report_has_blocking_findings(summary)
         actionable = blocking or (mode == "all" and report_has_proposals(path))
         if actionable:
             evidence.append({

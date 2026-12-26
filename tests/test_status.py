@@ -89,7 +89,9 @@ class StatusTests(unittest.TestCase):
             self.assertTrue(result["review"]["critic_findings"])
             self.assertEqual(_workflow_stage(json.loads(plan_path.read_text()), []),
                              ("plan_human_review", "blockingなしCOMMENTを確認後、planを人が承認"))
-            self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
+            updated = json.loads(plan_path.read_text())
+            self.assertEqual(updated["status"], "draft")
+            self.assertEqual(updated["workflow_automation"]["blocked"]["source"], "plan_review")
 
             def sync_plan_review(command, **_kwargs):
                 if any("workflow-review-sync" in str(part) for part in command):
@@ -106,43 +108,36 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(json.loads(output.getvalue())["workflows"][0]["state"], "needs_human")
             self.assertEqual(json.loads(plan_path.read_text())["status"], "draft")
 
-    def test_workflow_review_sync_clears_old_round_limit_after_current_head_approval(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp)
-            root, plan_path, _old_head = self._auto_plan_fixture(workspace)
-            current_head = "b" * 40
-            plan = json.loads(plan_path.read_text())
-            plan["ai_review"]["status"] = "needs_human"
-            plan["workflow_automation"] = {"blocked": {
-                "reason": "cross-review reached its round limit", "head_sha": current_head,
-                "no_docs_pr": False, "retryable": False,
-            }}
-            plan_path.write_text(json.dumps(plan))
-            review = {"github_repo": "owner/repo", "number": 17, "head_sha": current_head,
-                      "status": "approved", "pr_state": "MERGED",
-                      "expected_reviewers": ["claude", "deepseek"], "missing_reviewers": [],
-                      "reviews": {"claude": {"verdict": "APPROVE"}, "deepseek": {"verdict": "APPROVE"}}}
-            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
-                    returncode=0, stdout=json.dumps(review), stderr="")), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main(["workflow-review-sync", "--workspace", str(workspace),
-                                       "--state-root", str(root), "--plan-id", "plan-1"]), 0)
-            updated = json.loads(plan_path.read_text())
-            self.assertEqual(updated["ai_review"]["status"], "approved")
-            self.assertEqual(updated["ai_review"]["reviewed_head"], current_head)
-            self.assertNotIn("blocked", updated["workflow_automation"])
-
-            updated["workflow_automation"] = {"blocked": {
-                "reason": "target repository worktree is dirty", "head_sha": current_head,
-                "no_docs_pr": False, "retryable": True,
-            }}
-            plan_path.write_text(json.dumps(updated))
-            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
-                    returncode=0, stdout=json.dumps(review), stderr="")), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main(["workflow-review-sync", "--workspace", str(workspace),
-                                       "--state-root", str(root), "--plan-id", "plan-1"]), 0)
-            preserved = json.loads(plan_path.read_text())
-            self.assertEqual(preserved["workflow_automation"]["blocked"]["reason"],
-                             "target repository worktree is dirty")
+    def test_workflow_review_sync_resolves_review_blocks_after_current_head_approval(self):
+        for block, resolved in (
+            ({"reason": "cross-review reached its round limit"}, True),
+            ({"reason": "docs PR merged before cross-review was fully approved"}, True),
+            ({"reason": "max_plan_review_rounds reached (2)"}, True),
+            ({"reason": "Review stopped", "source": "plan_review"}, True),
+            ({"reason": "target repository worktree is dirty"}, False),
+            ({"reason": "cross-review reached its round limit", "no_docs_pr": True}, False),
+        ):
+            with self.subTest(block=block), tempfile.TemporaryDirectory() as tmp:
+                workspace = Path(tmp)
+                root, plan_path, old_head = self._auto_plan_fixture(workspace)
+                current_head = "b" * 40
+                plan = json.loads(plan_path.read_text())
+                plan["ai_review"]["status"] = "needs_human"
+                blocked = {"head_sha": current_head, "no_docs_pr": False, "retryable": False, **block}
+                plan["workflow_automation"] = {"blocked": blocked}
+                plan_path.write_text(json.dumps(plan))
+                review = {"github_repo": "owner/repo", "number": 17, "head_sha": current_head,
+                          "status": "approved", "pr_state": "MERGED",
+                          "expected_reviewers": ["claude", "deepseek"], "missing_reviewers": [],
+                          "reviews": {"claude": {"verdict": "APPROVE"}, "deepseek": {"verdict": "APPROVE"}}}
+                with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                        returncode=0, stdout=json.dumps(review), stderr="")), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(["workflow-review-sync", "--workspace", str(workspace),
+                                           "--state-root", str(root), "--plan-id", "plan-1"]), 0)
+                updated = json.loads(plan_path.read_text())
+                self.assertEqual(updated["ai_review"]["status"], "approved" if resolved else "needs_human")
+                self.assertEqual(updated["ai_review"]["reviewed_head"], current_head if resolved else old_head)
+                self.assertEqual(updated["workflow_automation"].get("blocked"), None if resolved else blocked)
 
     def test_task_transition_events_are_private_and_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -381,6 +376,7 @@ class StatusTests(unittest.TestCase):
             updated = json.loads(plan_path.read_text())
             self.assertEqual(updated["ai_review"]["status"], "needs_human")
             self.assertTrue(updated["workflow_automation"]["blocked"]["retryable"])
+            self.assertEqual(updated["workflow_automation"]["blocked"]["source"], "plan_review")
             self.assertEqual(list((root / "tasks").glob("plan-work-review-*.json")), [])
 
     def test_pipeline_round_cap_blocks_review_head_until_human_retry(self):
@@ -406,6 +402,7 @@ class StatusTests(unittest.TestCase):
             updated = json.loads(plan_path.read_text())
             self.assertFalse(updated["workflow_automation"]["blocked"]["no_docs_pr"])
             self.assertTrue(updated["workflow_automation"]["blocked"]["retryable"])
+            self.assertEqual(updated["workflow_automation"]["blocked"]["source"], "plan_review")
             self.assertEqual(updated["ai_review"]["status"], "needs_human")
 
     def test_increased_review_limit_and_retry_reassigns_plan_review_task(self):
