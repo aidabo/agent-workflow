@@ -148,14 +148,16 @@ provider adapterはworkspace内の設定で実行します。adapterはstdinのJ
 
 task状態の例：
 
+割当済み task の `ASSIGNMENT_ID` は通知または `resume` 出力の値を使います。
+
 ```bash
 bin/agent-workflow status begin \
-  --workspace "$PWD" --agent codex --task-id task-001 \
+  --workspace "$PWD" --agent codex --task-id task-001 --assignment-id "$ASSIGNMENT_ID" \
   --repo aidabo/jibunsee-react --repo-dir "$PWD" --phase coding \
   --goal "機能を実装する"
 
 bin/agent-workflow status heartbeat \
-  --workspace "$PWD" --agent codex --task-id task-001
+  --workspace "$PWD" --agent codex --task-id task-001 --assignment-id "$ASSIGNMENT_ID"
 ```
 
 taskの流れは次のとおりです。
@@ -209,9 +211,9 @@ merge後に次taskが割り当てられると、monitorは`agents.yaml`から設
 
 ```bash
 bin/agent-workflow status begin --workspace "$PWD" --agent codex --task-id task-001 \
-  --repo aidabo/example --branch feat/task-001 --phase coding --goal "実装する"
+  --assignment-id "$ASSIGNMENT_ID" --repo aidabo/example --branch feat/task-001 --phase coding --goal "実装する"
 bin/agent-workflow status update --workspace "$PWD" --agent codex --task-id task-001 \
-  --phase code_human_review --state waiting_user --task-status ready_for_review
+  --assignment-id "$ASSIGNMENT_ID" --phase code_human_review --state waiting_user --task-status ready_for_review
 ```
 
 状態を変更せずpaneだけ起動・再接続したい場合は`--no-assign`を、checkpoint promptの自動投入も止める場合は`--no-resume`を指定します。

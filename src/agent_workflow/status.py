@@ -683,6 +683,7 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                     "agent": None, "phase": "docs", "state": "idle", "task_status": "ready",
                     "unassigned_at": now(), "updated_at": now(), "heartbeat_at": now(),
                 })
+                existing.pop("assignment_id", None)
                 existing.pop("stale_at", None)
                 existing.pop("previous_state", None)
                 write_assignment_record(task_path, existing)
@@ -2051,6 +2052,7 @@ def command_unassign(args: argparse.Namespace) -> int:
             agent_record = {"agent": agent}
         ids = [value for value in active_ids(agent_record) if value != task_id]
         task["agent"] = None
+        task.pop("assignment_id", None)
         task["phase"] = "docs"
         task["state"] = "idle"
         task["task_status"] = "ready"
@@ -2109,12 +2111,13 @@ def command_reconcile(args: argparse.Namespace) -> int:
             if owner and owner not in agents:
                 agents[owner] = {"agent": owner}
             can_restore_pipeline_owner = (
-                task.get("pipeline_managed") is not True
+                task.get("assignment_contract") != 2
+                and (task.get("pipeline_managed") is not True
                 or (
                     task.get("phase") == "assigned"
                     and task.get("state") == "busy"
                     and task.get("task_status") == "in_progress"
-                )
+                ))
             )
             if not owner and len(owners) == 1 and task.get("state") != "done" and can_restore_pipeline_owner:
                 owner = owners[0]
@@ -2224,7 +2227,6 @@ def resume_prompt(candidate: dict[str, Any]) -> str:
     lines = [
         opening,
         f"task_id: {candidate.get('task_id') or '(unknown)' }",
-        f"assignment_id: {candidate.get('assignment_id') or '(none)' }",
         f"phase/status: {candidate.get('phase') or '(unknown)'}/{candidate.get('task_status') or '(unknown)' }",
         f"branch: {candidate.get('branch') or '(not recorded)' }",
         f"purpose: {candidate.get('purpose_key') or '(not recorded)' }",
@@ -2254,8 +2256,10 @@ def resume_prompt(candidate: dict[str, Any]) -> str:
         "task完了後はPRのmerge/close、未push変更、他task・worktreeの利用を確認し、不要なら専用branchを整理してください。",
         "未merge・未push・他task利用中、またはremote保持方針が不明なら削除せずneeds_humanとして報告してください。",
     ])
+    if candidate.get("assignment_id"):
+        lines.insert(2, f"assignment_id: {candidate['assignment_id']}")
     if candidate.get("assignment_contract") == 2:
-        lines.append("statusとcheckpointには毎回 --assignment-id を指定してください。")
+        lines.append(f"statusとcheckpointには毎回 --assignment-id {candidate.get('assignment_id') or '<通知の値>'} を指定してください。")
     return "\n".join(lines)
 
 
@@ -2726,8 +2730,8 @@ def validate_assignment(task: dict[str, Any], agent: str, assignment_id: str | N
     if assignment_id is not None:
         safe_id(assignment_id, "assignment_id")
     if task.get("assignment_contract") == 2 and (not assignment_id or assignment_id != current_id):
-        raise ValueError("current --assignment-id is required for this task")
-    if assignment_id and current_id and assignment_id != current_id:
+        raise ValueError("current --assignment-id is required; check the latest assignment notification or resume output, and stop if reassigned")
+    if assignment_id and assignment_id != current_id:
         raise ValueError("assignment_id does not match current task assignment")
 
 
