@@ -2046,6 +2046,7 @@ class StatusTests(unittest.TestCase):
             root = Path(tmp) / ".agent-workflow/state"
             atomic_write(root / "tasks/task-1.json", {
                 "task_id": "task-1", "agent": None, "assignment_contract": 2,
+                "assignment_id": "old-id",
                 "phase": "assigned", "state": "busy", "task_status": "in_progress",
             })
             atomic_write(root / "agents/codex.json", {
@@ -2053,6 +2054,9 @@ class StatusTests(unittest.TestCase):
             })
             self.assertEqual(main(["reconcile", "--workspace", tmp]), 0)
             self.assertIsNone(json.loads((root / "tasks/task-1.json").read_text())["agent"])
+            self.assertNotIn("assignment_id", json.loads((root / "tasks/task-1.json").read_text()))
+            self.assertEqual(main(["heartbeat", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                                   "--assignment-id", "old-id"]), 2)
             self.assertEqual(json.loads((root / "agents/codex.json").read_text())["active_task_ids"], [])
 
     def test_plan_approve_rejects_empty_plan(self):

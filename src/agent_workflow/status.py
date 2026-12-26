@@ -2110,6 +2110,12 @@ def command_reconcile(args: argparse.Namespace) -> int:
             owner = task.get("agent") if isinstance(task.get("agent"), str) else None
             if owner and owner not in agents:
                 agents[owner] = {"agent": owner}
+            if not owner and task.get("assignment_contract") == 2 and task.get("assignment_id") is not None:
+                task.pop("assignment_id", None)
+                task["updated_at"] = now()
+                write_assignment_record(path_for(root, "tasks", task_id), task)
+                changed_tasks.append(task_id)
+                warnings.append(f"task {task_id} revoked an unowned assignment ID")
             can_restore_pipeline_owner = (
                 task.get("assignment_contract") != 2
                 and (task.get("pipeline_managed") is not True

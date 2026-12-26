@@ -97,6 +97,8 @@ Markdownはファイル先頭40行以内に次のmetadataを置きます。plan�
 
 詳細commandの例：
 
+`ASSIGNMENT_ID` は割り当て通知または `resume` 出力から取得します。割り当てを経ずに開始した旧形式 task では `--assignment-id` を省きます。
+
 ```bash
 "$WORKFLOW" check
 "$WORKFLOW" status heartbeat --workspace "$PWD" --agent codex --task-id task-001 \
