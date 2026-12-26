@@ -48,6 +48,10 @@ GitHub の公式仕様では Installation token は 1 時間で失効し、使�
 
 誤った事実や欠けた gate は `## 指摘` に、次の改善候補は `## 提案` に分ける。特に、計測窓の偏り、未計測の GitHub API 経路、Installation/repository の quota と tenant 境界、App なしで達成できる削減、token broker の最小権限と rollback、orch の割り当て ID の移行手順について、根拠と手間の目安を求める。
 
-## 番号表示の追加案
+## 番号と workflow docs の見つけやすさ
 
 interview 作成時は `INN`、その plan は `INN-PNN`、その task は `INN-PNN-TNNN` と表示する。`NN` と `NNN` はそれぞれ採番された数字の例で、桁数や枯渇時の拡張方法はレビューで決める。既存の UUID や任意の `plan_id` / `task_id` が state、queue、docs、PR の参照に使われているため、初期案は**正本 ID を保持して表示用別名を追加**する。短い番号から `@orch task` などで正本へ解決する場合は、曖昧一致を拒否し、同時作成でも重複しない採番と旧データの表示規則を先に検証する。正式 ID の一括置換は別の migration 設計として扱う。
+
+GitHub の `docs/workflows/` 一覧では現行の `plan-interview-<UUID>` だけでは内容が判別できない。新規のフォルダ名は、短い番号を先頭に、内容を示す短い slug を後ろに置く。例: `I02-P01-github-app-phase0/`、`I03-P01-project-page-visibility/`。slug は初回の docs 生成時に固定し、plan の題名変更でフォルダを増殖させない。`workflow.json` には正本 `plan_id`、表示番号、slug を併記する。既存フォルダは即時一括 rename せず、参照元と未完了 PR を確認し、移行 PR で旧パスから新パスへの案内を残す。`agent-workflow-docs-pr`、artifacts 再生成、review evidence のパス解決も同じ変更で検証する。
+
+この命名案は、画面に UUID フォルダが二つ並び何の interview か判断できないという実例に対応する。cross-review には、番号の採番単位、slug の言語・長さ・衝突、旧パスの維持期間について代案を求める。
