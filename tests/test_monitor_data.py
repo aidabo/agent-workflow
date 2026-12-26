@@ -99,7 +99,7 @@ class MonitorDataTests(unittest.TestCase):
                 "docs PR creation failed: target repository worktree is dirty"]})
             warning = workflow_warning_line([dirty], width=100)
             self.assertIn("worktree is dirty", warning)
-            self.assertIn("次=plan-work再開", warning)
+            self.assertIn("次=docs PR再試行", warning)
             self.assertIn("docs PR creation failed: target repository worktree is dirty",
                           workflow_warning_line([dirty], width=200))
             narrow_warning = workflow_warning_line([plan], width=71)
@@ -134,6 +134,7 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("expected_docs_branch=docs/workflow-plan-ghapp", line)
         action = workflow_human_action_line(plans)
         self.assertIn("dirty fileをcommit/stashして再試行", action)
+        self.assertIn("次=docs PR再試行", workflow_warning_line(plans, width=120))
 
     def test_compact_workflow_warning_keeps_dirty_file_cause(self):
         plan = {"plan_id": "plan-ghapp", "title": "GitHub App", "status": "draft",
@@ -143,7 +144,7 @@ class MonitorDataTests(unittest.TestCase):
         for width in (100, 120):
             line = workflow_warning_line([plan], width=width)
             self.assertIn("dirty_files=", line)
-            self.assertIn("次=plan-work再開", line)
+            self.assertIn("次=docs PR再試行", line)
             self.assertLessEqual(display_width(line), width)
 
     def test_workflow_warning_prefers_current_blocked_reason(self):

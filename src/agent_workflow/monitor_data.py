@@ -860,10 +860,14 @@ def workflow_warning_line(plan_records: list[dict], width: int | None = None) ->
     if not target:
         return None
     plan, detail = target
+    next_action = ("docs PR再試行" if detail.startswith("docs PR creation failed") or "dirty_files=" in detail
+                   else "plan-work再開")
     if width is None:
-        return f"  ⚠ WARNING 人の判断が必要 | plan={workflow_plan_label(plan, 72, id_limit=30)} | {detail} | 次=指摘を確認してplan-workを再開"
+        verbose_action = ("指摘を確認してplan-workを再開" if next_action == "plan-work再開"
+                          else next_action)
+        return f"  ⚠ WARNING 人の判断が必要 | plan={workflow_plan_label(plan, 72, id_limit=30)} | {detail} | 次={verbose_action}"
     prefix = "  ⚠ WARNING | plan="
-    suffix = " | 次=plan-work再開"
+    suffix = f" | 次={next_action}"
     available = max(1, width - display_width(prefix) - display_width(suffix) - 3)
     if available < 2:
         return truncate_display(f"{prefix}{suffix}", width)
