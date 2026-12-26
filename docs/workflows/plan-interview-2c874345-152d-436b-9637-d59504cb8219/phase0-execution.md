@@ -1,0 +1,53 @@
+# GitHub App Phase 0: 実測と段階導入の実行案
+
+2026-12-26 時点。承認済み plan の `gh-limit-source-inventory` を先に進めるための設計レビュー資料。ここに示す呼び出し数はコードから導いた上限または計算例であり、実測値ではない。t01 以外の machine、停止済み pane、共有 PAT の他用途は未確認である。
+
+## 目的と判定
+
+GitHub App への認証切替を目的に API 呼び出しを増やさない。まず同一の観測窓で PAT 運用の発生源、成功・失敗・cooldown 抑止数、repo ごとの要求数を測り、削減策の前後を比べる。GitHub App の導入判断は [decision record](decision-record.md) の gate に従い、権限、運用費、rollback を含めて人が行う。
+
+GitHub の公式仕様では Installation token は 1 時間で失効し、使える API は endpoint と権限に依存する。Installation の rate limit は通常 5,000 request/時を起点に条件で拡張される。App に替えるだけで不要な polling が消えるわけではない。根拠: [Installation 認証](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)、[REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)。
+
+## この checkout で確認した発生源
+
+| 発生源 | 起点と要求 | 現在わかる頻度 | 未確認事項 |
+|---|---|---|---|
+| `cross-review/watch.sh` | `pr_list.py` が repo ごとに open PR 一覧を取得。各 open PR について `cross-review.sh` が PR 詳細を取得 | `install.sh` の標準 cron は毎分。PR 一覧は 100 件/ページ | 実際の crontab、各 machine の `REPOS`、開いている PR 数 |
+| `cross-review.sh` | 初回 commit、review comment、label 同期 | review 状態と pending comment に依存 | 再試行・失敗・重複起動の実数 |
+| monitor の cross-review 表示 | `status.py` が all PR 一覧を取得し cache を表示 | monitor の refresh 設定に依存 | pane 数、cache hit/miss、取得間隔 |
+| workflow status | PR の branch 照合、merge 観測、docs PR の確認で `gh api` | task/plan 遷移に依存 | machine/process 別実行回数 |
+| `gh_api_guard.py` | machine 内直列化と rate limit/timeout cooldown | 抑止中の要求は GitHub に送信しない | 全呼び出し元が guard を通るか、machine 間の重複 |
+
+同じ repo が複数 machine の `REPOS` に入っていると review state と lock は共有されない。重複の有無は設定と観測で確認する。t01 の cw110 手動停止を自動 rate limit 停止として集計しない。
+
+## 計測契約
+
+1. 各 machine で 24 時間以上、`machine / process / repo / operation / UTC hour / outcome` ごとに件数を集計する。outcome は `sent_success`, `sent_error`, `suppressed_cooldown`, `lock_timeout`, `cache_hit` とし、送信数と抑止数を混ぜない。token、PR 本文、URL query、payload、ユーザー名は記録しない。
+2. 手動停止、cron 未登録、pane 未起動を別列に記録する。稼働していない期間は「0 requests」ではなく「観測外」とし、前後比較の分母から外す。
+3. 同じ repo、同じ稼働時間、同じ PR 数帯で baseline と削減策を比較する。`削減率 = (baseline 送信数 - after 送信数) / baseline 送信数`。baseline が 0 の窓は率を算出しない。障害率と review 到達遅延も同時に比較する。
+4. まず `watch` の PR 詳細再取得、monitor の cache miss、重複 machine polling を分類する。変更は一度に一種類とし、見かけの削減が手動停止や review 未実行によるものではないことを確認する。
+
+毎分 cron の場合、repo ごとの open PR 一覧だけで 1 ページなら計算上 60 request/時、2 ページなら最大 120 request/時になる。これは **仮定に基づく計算例** であり、現行環境の実測値ではない。PR 詳細、monitor、label 操作などは含まない。
+
+## 段階と停止条件
+
+| 段階 | 成果物 | 次へ進む条件 |
+|---|---|---|
+| P0a 発生源 | machine/process/repo/operation 別の実測表、停止理由、観測外期間 | t01/t07 等の運用担当範囲が埋まり、PAT の他用途と重複 repo が確認済み |
+| P0b 削減 | polling 間隔・cache・cooldown・retry を個別に比較した request/時、review 到達遅延、失敗率 | 変更前後が同じ条件で比較でき、review を落としていない |
+| P0c 判断 | PAT 継続、App 導入、段階導入の費用・権限・運用・rollback 比較 | decision record の gate と verification matrix に証拠が入り、設計 cross-review を通過 |
+| P1 本実装 | 別の high-risk plan、Installation token broker、権限表、secret 保管、tenant 分離、rollback 試験 | 人の plan 承認後に開始。App 登録・Installation・credential 発行・本番認証切替は P0 に含めない |
+
+## orch / monitor と合わせる改善
+
+- worker 状態更新と checkpoint に現在の `assignment_id` を要求し、旧割り当ての書き込みを拒否する。新規割り当てだけ contract v2 とし、稼働中の旧 task は互換扱いにする。ID は排他制御用であり認証 secret ではない。
+- monitor で stale を実行中の件数から分け、task ID、担当、checkpoint 確認という次の操作を表示する。stale の自動再割当はしない。
+- 効果確認は「失効した worker の heartbeat/end/checkpoint が状態を変えない」回帰テストと、stale 1 件が実行中 0 件として表示される frame テストで行う。稼働中の割り当てが停止しないことも確認する。
+
+## 設計 cross-review で求める助言
+
+誤った事実や欠けた gate は `## 指摘` に、次の改善候補は `## 提案` に分ける。特に、計測窓の偏り、未計測の GitHub API 経路、Installation/repository の quota と tenant 境界、App なしで達成できる削減、token broker の最小権限と rollback、orch の割り当て ID の移行手順について、根拠と手間の目安を求める。
+
+## 番号表示の追加案
+
+interview 作成時は `INN`、その plan は `INN-PNN`、その task は `INN-PNN-TNNN` と表示する。`NN` と `NNN` はそれぞれ採番された数字の例で、桁数や枯渇時の拡張方法はレビューで決める。既存の UUID や任意の `plan_id` / `task_id` が state、queue、docs、PR の参照に使われているため、初期案は**正本 ID を保持して表示用別名を追加**する。短い番号から `@orch task` などで正本へ解決する場合は、曖昧一致を拒否し、同時作成でも重複しない採番と旧データの表示規則を先に検証する。正式 ID の一括置換は別の migration 設計として扱う。
