@@ -291,6 +291,58 @@ agents:
             result = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})
             self.assertIn("⚠ WARNING 人の判断が必要", result["workflow_warning"])
             self.assertIn("verification-matrix.md", result["workflow_warning"])
+            self.assertTrue(result["next_instruction"]["requires_human"])
+
+    def test_status_next_instruction_honors_review_stale_and_approval_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "status": "draft", "title": "Example",
+            }))
+            (root / "tasks").mkdir()
+            task_path = root / "tasks/task-1.json"
+            task_path.write_text(json.dumps({
+                "task_id": "task-1", "plan_id": "plan-1", "state": "idle", "task_status": "ready",
+            }))
+            command = {"verb": "status", "workspace": str(workspace), "params": {}}
+            result = execute(root, command)["next_instruction"]
+            self.assertEqual(result["command"], "@orch plan approve plan-1")
+            self.assertTrue(result["requires_human"])
+
+            task_path.write_text(json.dumps({
+                "task_id": "task-1", "plan_id": "plan-1", "state": "stale", "task_status": "in_progress",
+            }))
+            result = execute(root, command)["next_instruction"]
+            self.assertEqual(result["command"], "@orch task task-1")
+            self.assertTrue(result["requires_human"])
+
+            returns = root / "returns/orchestrator"
+            returns.mkdir(parents=True)
+            (returns / "review-1.json").write_text(json.dumps({
+                "event": "review_result", "event_id": "review-1", "task_id": "task-1",
+            }))
+            result = execute(root, command)["next_instruction"]
+            self.assertEqual(result["actor"], "orchestrator")
+            self.assertIn("review-1", result["action"])
+            self.assertFalse(result["requires_human"])
+
+    def test_provider_prompt_requires_a_fresh_next_instruction_without_auto_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            fake_bin = workspace / "bin"
+            fake_bin.mkdir()
+            fake_codex = fake_bin / "codex"
+            fake_codex.write_text("#!/bin/sh\nprintf '%s' \"$1\"\n")
+            fake_codex.chmod(0o755)
+            env = dict(os.environ)
+            env.update({"PATH": f"{fake_bin}:{env.get('PATH', '')}", "WORKSPACE": str(workspace),
+                        "AGENT_WORKFLOW_HOME": str(ROOT)})
+            prompt = subprocess.run([str(ROOT / "bin/agent-orchestrator-provider"), "codex"],
+                                    capture_output=True, text=True, env=env, check=True).stdout
+            self.assertIn("present its next_instruction", prompt)
+            self.assertIn("never execute its command merely because it appears in status", prompt)
 
     def test_status_reads_and_acknowledges_orchestrator_review_returns(self):
         with tempfile.TemporaryDirectory() as tmp:

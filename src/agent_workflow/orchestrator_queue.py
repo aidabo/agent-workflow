@@ -441,7 +441,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
     verb = command.get("verb")
     params = command.get("params") if isinstance(command.get("params"), dict) else {}
     if verb == "status":
-        from .monitor_data import state_records, workflow_warning_line
+        from .monitor_data import state_records, workflow_warning_line, plan_user_action, plan_action_command
         from .project_artifacts import discover_project_artifacts
         records = _task_records(root)
         counts: dict[str, int] = {}
@@ -461,11 +461,54 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                     and not event.get("consumed_at") and not _review_return_is_resolved(root, event)):
                 returns.append(event)
         returns = returns[:20]
+        unfinished = [task for task in records if task.get("state") != "done" and task.get("task_status") != "done"]
+        stale = next((task for task in unfinished if task.get("state") == "stale"), None)
+        warning = workflow_warning_line(plans)
+        if returns:
+            event = returns[0]
+            event_id = event.get("event_id")
+            safe_event_id = event_id if isinstance(event_id, str) and re.fullmatch(r"[A-Za-z0-9._-]+", event_id) else "(invalid ID)"
+            next_instruction = {
+                "actor": "orchestrator", "action": f"review返却 {safe_event_id} の指摘とcheckpointを確認する",
+                "command": "@orch status", "requires_human": False,
+            }
+        elif stale:
+            task_id = stale.get("task_id")
+            safe_task_id = task_id if isinstance(task_id, str) and re.fullmatch(r"[A-Za-z0-9._-]+", task_id) else None
+            next_instruction = {
+                "actor": "human", "action": f"stale task {safe_task_id or '(invalid ID)'} のcheckpointと担当paneを確認して復旧を判断する",
+                "command": f"@orch task {safe_task_id}" if safe_task_id else "@orch tasks --state stale",
+                "requires_human": True,
+            }
+        elif warning:
+            next_instruction = {"actor": "human", "action": warning.strip(),
+                                "command": "@orch status", "requires_human": True}
+        else:
+            pending = [item for item in state_records("requirements", root)
+                       if item.get("status") == "clarified" and item.get("confirmation_status") == "pending"]
+            actionable = []
+            for plan in plans:
+                if plan.get("status") not in {"draft", "approved"} or plan.get("external_source"):
+                    continue
+                action = plan_user_action(plan, records)
+                if action:
+                    actionable.append((str(plan.get("updated_at") or ""), action))
+            if pending:
+                next_instruction = {"actor": "human", "action": "要件summaryを確認し、修正点または承認を回答する",
+                                    "command": None, "requires_human": True}
+            else:
+                action = max(actionable, default=("", ""))[1]
+                next_instruction = {
+                    "actor": "human" if action.startswith(("@orch ", "人:")) else "orchestrator",
+                    "action": action or "新しい依頼を待つ", "command": plan_action_command(action),
+                    "requires_human": action.startswith(("@orch ", "人:")),
+                }
         workspace = Path(str(command.get("workspace") or ".")).expanduser().resolve()
         project_artifacts = discover_project_artifacts(workspace)
         annotate_project_adoptions(project_artifacts, records)
         return {"workspace": command.get("workspace"), "task_count": len(records), "state_counts": counts,
-                "workflow_warning": workflow_warning_line(plans), "review_returns": returns,
+                "workflow_warning": warning, "review_returns": returns,
+                "next_instruction": next_instruction,
                 "project_artifacts": project_artifacts, "queue_summary": queue_summary(root)}
     if verb == "review-ack":
         event_id = safe_id(str(params.get("event_id") or ""), "event_id")

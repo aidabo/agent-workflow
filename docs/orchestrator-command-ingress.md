@@ -75,4 +75,6 @@ provider-native startup adapterはClaudeの追加system promptとCodexのinitial
 例：`ORCH_E2E_PROVIDERS=claude,codex scripts/orchestrator-provider-e2e.sh`。完全なlocal smokeは`ORCH_E2E_PROVIDERS=claude,codex,deepseek scripts/orchestrator-provider-e2e.sh`で実行し、新規発行した`DEEPSEEK_API_KEY`を必要とする。harnessが初期commandとして受け付けるのは読み取り専用の`@orch status`だけである。利用者向けの起動・終了手順は[operator guide](operator-guide.md)にまとめる。
 `@orch status`には、完了したplan-work reviewの未消費返却を`review_returns`として最大20件表示する。返却には`kind=review`、task/plan、checkpoint由来の`next_action`・`resume_note`・review結果が含まれる。保存先は`<state-root>/returns/orchestrator/`で、worker用`notifications/<agent>/`とは分離する。planが承認済みで、返却の完了時刻が承認時刻以前の解決済み返却は、ackしなくても表示から自動除外する。承認後に完了した返却や時刻不明の返却は除外せず、orchestratorが結果を確認してから必要な場合だけ人間へ自然文で確認する。
 
+`@orch status`の`next_instruction`は`actor`、`action`、`command`、`requires_human`を返す。未確認のreview返却、stale task、summary確認、plan/taskの次の操作を優先して表示する。`command`はコピー用であり、`requires_human=true`ならproviderは実行しない。providerは各結果の後にstatusを読み直して短く案内し、monitorは常時表示を更新する。providerが無入力のまま新しい発言を自発的に送信する仕組みは、この段階には含まれない。
+
 確認後は`@orch review ack <event_id>`で消費済みにする。`event_id`は`@orch status`の`review_returns[].event_id`を使う。
