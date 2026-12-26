@@ -183,7 +183,7 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(main(["pipeline-events", "--workspace", str(workspace), "--state-root", str(root)]), 0)
             self.assertEqual(json.loads(output.getvalue())["events"], [])
 
-    def test_auto_plan_gate_approves_open_reviewed_docs_pr_and_assigns_ready_task(self):
+    def test_auto_plan_gate_approves_open_reviewed_docs_pr_and_waits_for_idle_pane(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root, plan_path, head = self._auto_plan_fixture(workspace)
@@ -214,12 +214,12 @@ class StatusTests(unittest.TestCase):
                 ]), 0)
             result = json.loads(output.getvalue())["workflows"][0]
             self.assertEqual(result["state"], "approved")
-            self.assertEqual(result["assigned"], [{"task_id": "task-1", "agent": "codex"}])
+            self.assertEqual(result["auto_assign"], {"state": "waiting_for_idle_pane", "agents": ["codex"]})
             self.assertEqual(json.loads(plan_path.read_text())["status"], "approved")
             task = json.loads((root / "tasks/task-1.json").read_text())
-            self.assertEqual(task["agent"], "codex")
+            self.assertIsNone(task.get("agent"))
             events = [json.loads(line) for line in (root / "pipeline/events.jsonl").read_text().splitlines()]
-            self.assertEqual([event["action"] for event in events], ["plan_approved", "task_assigned"])
+            self.assertEqual([event["action"] for event in events], ["plan_approved"])
 
     def test_auto_plan_gate_stops_high_risk_for_human_without_approving(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -3587,24 +3587,11 @@ def auto_approve_and_assign_plan(workspace: Path, root: Path, plan_path_value: P
             head_sha = reviewed_head if isinstance(reviewed_head, str) and re.fullmatch(r"[0-9a-f]{40}", reviewed_head) else None
             mark_workflow_plan_needs_human(root, plan_path_value, reason, head_sha=head_sha, retryable=True)
             return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
-    try:
-        captured = io.StringIO()
-        with contextlib.redirect_stdout(captured):
-            command_assign_ready(argparse.Namespace(
-                workspace=str(workspace), state_root=str(root), plan_id=plan_id, agent=agents,
-            ))
-        assignment = json.loads(captured.getvalue())
-        if not isinstance(assignment, dict):
-            raise ValueError("assign-ready returned invalid data")
-        return {
-            "plan_id": plan_id, "state": "approved", "assigned": assignment.get("assigned", []),
-            "waiting": assignment.get("waiting", []),
-        }
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
-        reason = str(exc).splitlines()[0][:300] or type(exc).__name__
-        if SECRET_VALUE.search(reason):
-            reason = "automatic assignment failed safely"
-        return {"plan_id": plan_id, "state": "approved_waiting", "reason": reason}
+    # The pipeline does not own pane state. The monitor assigns ready tasks on
+    # its next pass after checking that each destination pane is idle.
+    return {"plan_id": plan_id, "state": "approved", "auto_assign": {
+        "state": "waiting_for_idle_pane", "agents": agents,
+    }}
 
 
 def main(argv: list[str] | None = None) -> int:

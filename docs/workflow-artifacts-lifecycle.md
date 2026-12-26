@@ -106,7 +106,7 @@ docs PR未merge時（monitorの現在行はplan操作labelのまま）:
 現在: 人:内容確認→approve | 計画=<title> (<plan-id>)（未mergeなら`plan-approve`が拒否）
 ```
 
-人のplan approve後、pipeline implementation taskがreadyになる。controller経由のapproveで`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`が設定されている場合だけ、空きprovider paneへのassign-readyを自動実行する。自動assignの失敗はplan承認を戻さず、`auto_assign.state=needs_human`としてmonitorへ渡す。設定がない場合はmonitorに`@orch assign <task-id> <agent>`を表示し、人がassignする。実装taskはdocs PR mergeとplan approveの両方が完了するまでassignしない。
+人のplan approve後、pipeline implementation taskがreadyになる。controller経由のapproveは`auto_assign.state=waiting_for_idle_pane`を返し、monitorが次の巡回で一意にidleなprovider paneを確認してからassign-readyを実行する。自動assignが無効ならmonitorに`@orch assign <task-id> <agent>`を表示し、人がassignする。実装taskはdocs PR mergeとplan approveの両方が完了するまでassignしない。
 
 既存の`phase`/`task_status`との対応は次の通りである。
 

@@ -1178,7 +1178,7 @@ def main() -> int:
             try:
                 PLAN_WORK_NOTICE = ""
                 WORKFLOW_PIPELINE_NOTICE = ""
-                panes = agent_pane_states() if auto_notify_assignments else {}
+                panes = agent_pane_states() if auto_advance else {}
                 assignment_agents = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
                 if auto_advance:
                     # Recover abandoned assignments before looking for the next plan-work task.
@@ -1189,7 +1189,7 @@ def main() -> int:
                         )
                     except (OSError, subprocess.TimeoutExpired):
                         pass
-                    panes = agent_pane_states() if auto_notify_assignments else {}
+                    panes = agent_pane_states()
                     assignment_agents = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
                     command = advance_status_command(workflow_workspace, workflow_state_root, assignment_agents)
                     try:
@@ -1210,9 +1210,9 @@ def main() -> int:
                     # Planning/review work is a separate task. Only a unique idle pane
                     # in this workspace may receive it; implementation tasks keep
                     # their existing plan-approval gate.
-                    panes = agent_pane_states() if auto_notify_assignments else {}
+                    panes = agent_pane_states()
                     eligible = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
-                    if eligible and auto_notify_assignments:
+                    if eligible:
                         command = workflow_status_command(workflow_workspace, workflow_state_root, "assign-plan-work")
                         for agent in eligible:
                             command.extend(("--agent", agent))
@@ -1234,7 +1234,7 @@ def main() -> int:
                 if auto_notify_assignments:
                     panes = agent_pane_states()
                     try:
-                        deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents, panes)
+                        deliver_assignment_events(workflow_workspace, workflow_state_root, auto_agents, panes)
                     except (OSError, subprocess.TimeoutExpired):
                         pass
             finally:
