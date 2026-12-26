@@ -2732,7 +2732,7 @@ def plan_review_import_parser(parser: argparse.ArgumentParser) -> None:
 
 def validate_assignment(task: dict[str, Any], agent: str, assignment_id: str | None) -> None:
     owner = task.get("agent")
-    if owner and owner != agent:
+    if (task.get("assignment_contract") == 2 and owner != agent) or (owner and owner != agent):
         raise ValueError(f"task belongs to agent {owner}, not {agent}")
     current_id = task.get("assignment_id")
     if assignment_id is not None:

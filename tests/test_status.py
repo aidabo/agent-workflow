@@ -2052,6 +2052,15 @@ class StatusTests(unittest.TestCase):
             atomic_write(root / "agents/codex.json", {
                 "agent": "codex", "active_task_ids": ["task-1"], "current_task_id": "task-1",
             })
+            before = json.loads((root / "tasks/task-1.json").read_text())
+            base = ["--workspace", tmp, "--agent", "codex", "--task-id", "task-1",
+                    "--assignment-id", "old-id"]
+            for command in ("begin", "update", "heartbeat", "test", "end", "checkpoint"):
+                args = [command, *base]
+                if command == "begin":
+                    args.extend(["--phase", "coding"])
+                self.assertEqual(main(args), 2, command)
+            self.assertEqual(json.loads((root / "tasks/task-1.json").read_text()), before)
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(main(["reconcile", "--workspace", tmp]), 0)

@@ -38,6 +38,8 @@ REPOS=(
 
 アプリrepositoryのルートから呼び出す。
 
+割当済み task の `ASSIGNMENT_ID` は worker-poll の通知 JSON または `resume` の `resume_candidates[].assignment_id` から取得します。割り当てを経ずに開始する task では `--assignment-id` を省きます。
+
 ```bash
 "$WORKFLOW" agent
 "$WORKFLOW" monitor

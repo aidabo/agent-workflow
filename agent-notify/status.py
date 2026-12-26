@@ -495,6 +495,7 @@ def assignment_prompt(event: dict, workspace: str | None = None, state_root_dir:
     if event.get("assignment_id"):
         lines.insert(2, f"assignment_id: {event['assignment_id']}")
         lines.append(f"statusとcheckpointには毎回 --assignment-id {event['assignment_id']} を指定してください。")
+        lines.append("再割当後は古いassignment_idが拒否されます。拒否されたら作業を止め、最新通知とresume出力を確認してください。")
     return "\n".join(lines)
 
 
