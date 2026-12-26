@@ -2052,7 +2052,10 @@ class StatusTests(unittest.TestCase):
             atomic_write(root / "agents/codex.json", {
                 "agent": "codex", "active_task_ids": ["task-1"], "current_task_id": "task-1",
             })
-            self.assertEqual(main(["reconcile", "--workspace", tmp]), 0)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["reconcile", "--workspace", tmp]), 0)
+            self.assertTrue(any("unowned but busy" in warning for warning in json.loads(output.getvalue())["warnings"]))
             self.assertIsNone(json.loads((root / "tasks/task-1.json").read_text())["agent"])
             self.assertNotIn("assignment_id", json.loads((root / "tasks/task-1.json").read_text()))
             self.assertEqual(main(["heartbeat", "--workspace", tmp, "--agent", "codex", "--task-id", "task-1",

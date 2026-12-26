@@ -1095,7 +1095,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     review_lines = review_lines[:review_budget]
     raw_plan_details = [
         line for line in orchestrator[2:]
-        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  -        ", "  artifact ", "  現在:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:", "  Active / Pending", "  pipeline:", "  Recent Pipeline Events", "  event:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
+        if line.startswith(("  FLOW ", "  ⚠ WARNING", "  人の操作:", "  対象", "  -        ", "  artifact ", "  現在:", "  stale:", "  計画 ", "  PLAN ", "  コマンド:", "  案内:", "  入力:", "  Active / Pending", "  pipeline:", "  Recent Pipeline Events", "  event:")) or re.fullmatch(r"  … 他 \d+ 計画", line)
     ]
     plan_details = [color_pipeline_line(color_workflow_warning(color_human_next_action(color_workflow_header(line)))) for line in raw_plan_details]
     implementation_details = [
@@ -1115,7 +1115,9 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}"
     if columns:
         header_line = truncate_ansi(header_line, columns)
-    running_count = sum(1 for record in records if record.get("state") != "done" and record.get("task_status") != "done" and (record.get("state") == "busy" or record.get("task_status") == "in_progress"))
+    running_count = sum(1 for record in records if record.get("state") not in {"done", "stale"}
+                        and record.get("task_status") != "done"
+                        and (record.get("state") == "busy" or record.get("task_status") == "in_progress"))
     completed_count = sum(1 for record in records if record.get("state") == "done" or record.get("task_status") == "done")
     pipeline_count_label = f" | pipeline (未割当:{unassigned_count} / 実行中:{running_count} / 完了:{completed_count})" if pipeline_details else ""
     plan_heading = truncate_display(f"計画・設計 | plan / review / 次{pipeline_count_label}", terminal_columns)
