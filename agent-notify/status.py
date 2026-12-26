@@ -40,7 +40,7 @@ from pathlib import Path
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agent_workflow.context import check_path, context_projects, expand_path, resolve_context_data
-from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_pipeline_lines, workflow_selected_plan
+from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, is_assignment_pending, is_pipeline_unassigned, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_list_lines, workflow_pipeline_lines, workflow_selected_plan
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -995,6 +995,48 @@ def section_rule(width: int) -> str:
     return f"{DIM}{'─' * max(1, width)}{RESET}"
 
 
+def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents: list[str],
+                              review_lines: list[str], plans: list[dict], requirements: list[dict],
+                              rows: int, columns: int, task_view_all: bool, task_offset: int) -> str:
+    """Give concurrent workflows one row each while retaining the PR board."""
+    global LAST_TASK_OFFSET
+    review_count = preferred_review_rows(len(review_lines), rows, recent_done_review_count(review_lines))
+    fixed = 2 + len(agents) + int(bool(review_lines)) + review_count + 2
+    list_budget = max(4, rows - fixed)
+    workflow_lines, max_offset = workflow_list_lines(
+        requirements, plans, records, columns, list_budget, task_offset, task_view_all,
+    )
+    LAST_TASK_OFFSET = min(max(0, task_offset), max_offset)
+    provider_lines = [truncate_ansi(f"{BOLD}{CYAN}provider{RESET} {line.lstrip()}", columns) for line in agents]
+    view_label = "全task" if task_view_all else "割当・進行中"
+    header_line = truncate_ansi(
+        f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}", columns,
+    )
+    styled = []
+    for line in workflow_lines:
+        if line.startswith("Needs you") or "◆ NEEDS YOU" in line or "◆ CONFIRM" in line:
+            styled.append(f"{YELLOW}{BOLD}{line}{RESET}")
+        elif line.startswith("Active") or "● IN PROGRESS" in line or "● INTERVIEW" in line:
+            styled.append(f"{CYAN}{line}{RESET}")
+        elif line.startswith("Queued") or line.startswith("Done"):
+            styled.append(f"{DIM}{line}{RESET}")
+        elif "◇ IN REVIEW" in line:
+            styled.append(f"{MAGENTA}{line}{RESET}")
+        elif "✓ " in line:
+            styled.append(f"{GREEN}{line}{RESET}")
+        else:
+            styled.append(line)
+    AGENT_ROWS[0] = len(agents)
+    ORCHESTRATOR_ROWS[0] = len(workflow_lines)
+    TASK_ROWS[0] = 0
+    return "\n".join((
+        color_gh_limit_line(truncate_display(gh_limit_line(), columns)), header_line,
+        *provider_lines,
+        *([f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []),
+        *review_lines[:review_count], "", section_rule(columns), *styled,
+    )[:rows])
+
+
 def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
     global LAST_TASK_OFFSET
     records = task_records()
@@ -1002,6 +1044,13 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     agents = agent_lines(records, review_lines)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
+    if terminal_columns >= 160 and terminal_rows >= 32:
+        plans = state_records("plans")
+        if plans:
+            return concurrent_workflow_frame(
+                reviews, records, agents, review_lines, plans, state_records("requirements"),
+                terminal_rows, terminal_columns, task_view_all, task_offset,
+            )
     show_workflow_headers = terminal_columns >= 120 and terminal_rows >= 28
     plan_records = state_records("plans")
     requirement_records = state_records("requirements")

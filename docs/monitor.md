@@ -139,6 +139,10 @@ review-live paneは既定で画面高の20%を使い、残りをboardの状態�
 `AGENTS_MONITOR_REVIEW_LIVE_PERCENT=30` のように10〜50の範囲で上書きできる。monitorを再起動した
 場合は既存sessionのreview-live高さも設定値へ再調整する。
 boardではcross-review行を優先し、40行以上のpaneでは最大10行分の領域を先に確保する。40行未満では画面高の約4分の1（最低3行）を先に確保し、plan操作行を残す。残りの空き行はreviewへ戻すため、task/plan詳細が少ない場合は確保数を超えてreviewが表示される。例えば30行paneではplan操作行を守りながら最大7行分を先に確保する。
+
+幅160列以上・高さ32行以上のboardは、計画・設計・taskを`Needs you`、`Active`、`Queued`、`Done`の一覧で表示する。列は`STATUS | ID | TITLE | BOT | AGENT LLM | NEXT / 実行者`で、planの親行とtask行を同時に表示する。cross-review行を先に確保し、残りを一覧に使う。`a`で完了と未承認planのtaskを含む全件表示へ切り替え、`j/k`でスクロールする。既定表示では未承認planの実装taskを割当可能なREADYとして扱わず、plan行に停止理由を示す。幅・高さが足りない場合は従来の短い表示を使う。
+
+一覧の`I01-P01-T001`形式は既存のrequirement、plan、taskを作成時刻順に並べた表示用IDである。操作コマンドとstate fileは従来の完全IDを使う。過去データを後から取り込んだ場合は表示番号が変わり得るため、永続的な短いIDの採番・逆引きは別のstate契約として実装する。
 短いboardでも最低3行（summary、Open、PR）を確保し、task詳細を先に省略する。
 100列未満は短い従来形式へ切り替える。monitorのboardとreview-liveは異常終了時に
 終了コードが0以外なら3秒後から段階的に再起動する（最大30秒間隔）。
