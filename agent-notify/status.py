@@ -356,6 +356,11 @@ def idle_delivery_target(rows: list[tuple[str, str, str]], workspace: str, repo_
     return matches[0] if len(matches) == 1 else None
 
 
+def idle_auto_assign_agents(agents: list[str], panes: dict[str, list[tuple[str, str, str]]], workspace: str) -> list[str]:
+    """Only assign to an unambiguous idle worker pane in this workspace."""
+    return [agent for agent in agents if idle_delivery_target(panes.get(agent, []), workspace, workspace)]
+
+
 def assignment_context(workspace: str, state_root_dir: str, event: dict) -> dict:
     context_file = Path(workspace).expanduser() / "agent-context.json"
     if not context_file.is_file():
@@ -1174,7 +1179,7 @@ def main() -> int:
                 PLAN_WORK_NOTICE = ""
                 WORKFLOW_PIPELINE_NOTICE = ""
                 panes = agent_pane_states() if auto_notify_assignments else {}
-                assignment_agents = auto_agents
+                assignment_agents = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
                 if auto_advance:
                     # Recover abandoned assignments before looking for the next plan-work task.
                     try:
@@ -1184,6 +1189,8 @@ def main() -> int:
                         )
                     except (OSError, subprocess.TimeoutExpired):
                         pass
+                    panes = agent_pane_states() if auto_notify_assignments else {}
+                    assignment_agents = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
                     command = advance_status_command(workflow_workspace, workflow_state_root, assignment_agents)
                     try:
                         subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
@@ -1203,8 +1210,8 @@ def main() -> int:
                     # Planning/review work is a separate task. Only a unique idle pane
                     # in this workspace may receive it; implementation tasks keep
                     # their existing plan-approval gate.
-                    eligible = [agent for agent in assignment_agents
-                                if idle_delivery_target(panes.get(agent, []), workflow_workspace, workflow_workspace)]
+                    panes = agent_pane_states() if auto_notify_assignments else {}
+                    eligible = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
                     if eligible and auto_notify_assignments:
                         command = workflow_status_command(workflow_workspace, workflow_state_root, "assign-plan-work")
                         for agent in eligible:
@@ -1225,6 +1232,7 @@ def main() -> int:
                         except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
                             PLAN_WORK_NOTICE = "割当確認に失敗"
                 if auto_notify_assignments:
+                    panes = agent_pane_states()
                     try:
                         deliver_assignment_events(workflow_workspace, workflow_state_root, assignment_agents, panes)
                     except (OSError, subprocess.TimeoutExpired):

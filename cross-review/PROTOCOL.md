@@ -88,6 +88,8 @@
 - **進行中taskをレビューで中断しない。** cross-reviewはreview専用worktree上のsubagentまたは
   background processで実行し、通常のagent作業paneをreviewerへ切り替えたり、review promptを
   `send-keys`したりしない。結果はinboxへ保存し、作業paneへの通知はidle時だけにする。
+- 計画・設計のdocs PRも同じreview backendを使う。plan-workのworker taskや、人がpaneへ入力した主taskの
+  `current_task_id`・checkpoint・paneをreview開始/終了で変更しない。
 - cross-reviewの開始・完了を理由に、agent indexの`current_task_id`や進行taskのphase/stateを
   reviewer taskへ切り替えない。review状態は対象PR/taskのreview metadataとして記録する。
 - レビュー用 worktree（`REPOS` の 4 列目。作業ツリーの隣に作られる `*-review`）で作業しない。スクリプトが毎回上書きする。

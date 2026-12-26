@@ -533,6 +533,17 @@ class MonitorFrameTests(unittest.TestCase):
             "%7",
         )
 
+    def test_auto_assignment_uses_only_unique_idle_worker_panes(self):
+        panes = {
+            "codex": [("%1", "busy", "/workspace")],
+            "claude": [("%2", "idle", "/workspace/repo")],
+            "deepseek": [("%3", "idle", "/workspace"), ("%4", "idle", "/workspace/repo")],
+        }
+        self.assertEqual(STATUS.idle_auto_assign_agents(["codex", "claude", "deepseek"], panes, "/workspace"),
+                         ["claude"])
+        self.assertEqual(STATUS.idle_auto_assign_agents(["codex"], {"codex": [("%1", "typing", "/workspace")]}, "/workspace"), [])
+        self.assertEqual(STATUS.idle_auto_assign_agents(["codex"], {"codex": [("%1", "attention", "/workspace")]}, "/workspace"), [])
+
     def test_advance_command_has_no_assignment_agents_when_not_configured(self):
         command = STATUS.advance_status_command("/workspace", "/state", [])
         self.assertNotIn("--assign-agent", command)

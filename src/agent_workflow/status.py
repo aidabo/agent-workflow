@@ -2001,8 +2001,9 @@ def command_assign(args: argparse.Namespace) -> int:
         agent_record = read_json(agent_path)
         if not isinstance(agent_record, dict):
             agent_record = {}
-        if task.get("plan_work") is True and active_ids(agent_record):
-            raise ValueError(f"agent {agent} is no longer free for plan work")
+        other_tasks = [value for value in active_ids(agent_record) if value != task_id]
+        if other_tasks:
+            raise ValueError(f"agent {agent} is busy with {', '.join(other_tasks)}; finish or release that task before assignment")
         task["agent"] = agent
         task["phase"] = "assigned"
         task["state"] = "busy"

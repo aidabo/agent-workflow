@@ -138,7 +138,7 @@ for agent in claude codex deepseek; do
   fi
   rm -f "$missing_state"
   if ! pane_is_idle "$pane"; then log "$agent ($pane): 作業中か入力中 — 次の巡回で再試行"; continue; fi
-  msg="cross-review: ${INBOX_DIR/#$HOME/~}/$agent/ にレビューが ${#fresh[@]} 件届きました。${CROSS_REVIEW_HOME/#$HOME/~}/PROTOCOL.md の「レビューを受け取る」に従って対応してください。"
+  msg="cross-review: ${INBOX_DIR/#$HOME/~}/$agent/ にレビューが ${#fresh[@]} 件届きました。主taskを維持し、作業の区切りで ${CROSS_REVIEW_HOME/#$HOME/~}/PROTOCOL.md の「レビューを受け取る」に従って対応してください。"
   tmux send-keys -t "$pane" -l "$msg"
   sleep "${SENDTMUX_DELAY_SECONDS:-1}"
   tmux send-keys -t "$pane" Enter

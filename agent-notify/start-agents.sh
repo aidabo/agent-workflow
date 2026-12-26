@@ -265,30 +265,9 @@ else
   chmod 600 "$auto_assign_disabled_marker"
 fi
 
-# Approved pipeline tasks are assigned automatically when the agent runtime is
-# started. This does not approve plans or create tasks; it only performs the
-# existing fail-closed assign-ready operation for named CLI workers.
-assign_ready_tasks() {
-  [[ "$auto_assign" == "true" ]] || return 0
-  local -a command_args=("$status_script" assign-ready --workspace "$repo_root" --state-root "$workflow_state_root")
-  local -a worker_names=()
-  while IFS=$'\x1e' read -r tag _name _role _brief cli _command; do
-    [[ "$tag" == "A" && -n "$cli" && "$cli" != "none" ]] || continue
-    if [[ ! " ${worker_names[*]} " == *" $cli "* ]]; then
-      worker_names+=("$cli")
-      command_args+=(--agent "$cli")
-    fi
-  done < <(tail -n +2 "$parsed_file")
-  ((${#worker_names[@]} > 0)) || return 0
-  if ! assign_output="$("${command_args[@]}" 2>&1)"; then
-    echo "[start-agents] WARNING: automatic ready-task assignment failed: $assign_output" >&2
-  else
-    assigned_count="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1]).get("assigned", [])))' "$assign_output" 2>/dev/null || echo 0)"
-    [[ "$assigned_count" == "0" ]] || echo "[start-agents] Automatically assigned $assigned_count approved task(s)."
-  fi
-}
-
-assign_ready_tasks
+# The monitor evaluates pane idleness before assigning approved tasks. Do not
+# claim a worker here: an existing session may still be handling a hand-entered
+# task when this launcher re-attaches.
 
 # ── Re-attach check ───────────────────────────────────────────
 if [[ "$force_new" != "true" ]] && tmux has-session -t "$session" 2>/dev/null; then
