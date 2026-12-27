@@ -1,0 +1,23 @@
+{
+  "workflow_id": "plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc",
+  "requirement_id": "interview-052fca37-f88a-48dc-b836-21af0fbadccc",
+  "plan_id": "plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc",
+  "stage": "plan_human_review",
+  "owner": null,
+  "artifacts": {
+    "summary": "summary.md",
+    "plan": "plan.md",
+    "task_plan": "task-plan.md",
+    "verification_matrix": "verification-matrix.md",
+    "reviews": []
+  },
+  "docs_pr": null,
+  "implementation_tasks": [
+    "ghapp-phase0-inventory",
+    "ghapp-phase0-state-contract",
+    "ghapp-phase0-rollout-matrix",
+    "ghapp-phase0-docs-pr"
+  ],
+  "next_action": "review停止理由を人が確認",
+  "human_gate": "plan approve"
+}
