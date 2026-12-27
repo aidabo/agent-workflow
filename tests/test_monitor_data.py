@@ -12,7 +12,7 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_display_id, workflow_flow_line, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_attention_lines, workflow_display_id, workflow_docs_location, workflow_flow_line, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -1399,7 +1399,7 @@ class MonitorDataTests(unittest.TestCase):
             {"task_id": "gh-inventory", "plan_id": "plan-ghapp", "summary": "API 発生源", "state": "stale",
              "agent": "codex", "created_at": "2026-01-05"},
             {"task_id": "gh-webhook", "plan_id": "plan-ghapp", "summary": "Webhook 設計", "state": "idle",
-             "task_status": "ready", "created_at": "2026-01-06"},
+             "task_status": "ready", "pipeline_managed": True, "created_at": "2026-01-06"},
             {"task_id": "gh-done", "plan_id": "plan-ghapp", "summary": "完了", "state": "done",
              "created_at": "2026-01-07"},
         ]
@@ -1412,7 +1412,7 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("● APPROVED", rendered)
         self.assertIn("Workflow 自動改善", rendered)
         self.assertIn("Webhook 設計", rendered)
-        self.assertIn("人 · checkpoint", rendered)
+        self.assertIn("人 · @orch task", rendered)
         self.assertNotIn("I02-P01-T003", rendered)
         self.assertEqual(maximum, 0)
         self.assertTrue(all(display_width(line) <= 180 for line in lines))
@@ -1454,7 +1454,7 @@ class MonitorDataTests(unittest.TestCase):
 
     def test_concurrent_workflow_list_keeps_reviewed_draft_plan_with_human(self):
         requirement = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
-        for pr_state, expected in (("OPEN", "docs PRをmerge"), ("MERGED", "内容確認→approve")):
+        for pr_state, expected in (("OPEN", "docs PR確認→merge"), ("MERGED", "docs確認→@orch plan approve")):
             with self.subTest(pr_state=pr_state):
                 plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "draft",
                         "workflow_contract": "v1", "ai_review": {"status": "approved", "pr_state": pr_state},
@@ -1498,3 +1498,31 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("質問に回答", rendered)
         orphan = "\n".join(workflow_list_lines([], [], [], 180, 10, runs=[run])[0])
         self.assertIn("Which API?", orphan)
+
+    def test_attention_lines_name_docs_location_and_full_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            document = repo / "docs/workflows/plan-one/plan.md"
+            document.parent.mkdir(parents=True)
+            document.write_text("# Plan\n")
+            reviewed = {"plan_id": "plan-one", "status": "draft", "repo_dir": str(repo),
+                        "workflow_contract": "v1", "task_ids": ["task-one"],
+                        "ai_review": {"status": "approved", "pr_state": "MERGED"}}
+            task = {"task_id": "task-one", "plan_id": "plan-one", "pipeline_managed": True,
+                    "state": "idle", "task_status": "ready"}
+            lines = workflow_attention_lines([], [reviewed], [task], 180)
+            self.assertIn(str(document), "\n".join(lines))
+            self.assertIn("@orch plan approve plan-one", "\n".join(lines))
+            self.assertEqual(workflow_docs_location(reviewed), str(document))
+            document.unlink()
+            self.assertIn("未生成", workflow_docs_location(reviewed))
+
+    def test_attention_lines_show_retry_and_stale_task_inspection(self):
+        plan = {"plan_id": "plan-one", "status": "draft", "repo": "aidabo/agent-workflow",
+                "workflow_automation": {"blocked": {"reason": "docs PR creation failed", "retryable": True,
+                                                     "no_docs_pr": True}}}
+        task = {"task_id": "task-one", "plan_id": "plan-one", "state": "stale", "agent": "codex"}
+        rendered = "\n".join(workflow_attention_lines([], [plan], [task], 180))
+        self.assertIn("docs: 未生成", rendered)
+        self.assertIn("workflow-pipeline-advance --retry --plan-id plan-one", rendered)
+        self.assertIn("@orch task task-one", rendered)

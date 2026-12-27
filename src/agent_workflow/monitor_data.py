@@ -448,15 +448,12 @@ def workflow_plan_label(plan: dict, limit: int = 48, id_limit: int = 22) -> str:
     return f"{truncate_display(short_text(title, 1_000_000), title_limit)} ({plan_id})"
 
 
-def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list[dict],
-                        width: int, max_lines: int, offset: int = 0,
-                        show_all: bool = False, runs: list[dict] | None = None) -> tuple[list[str], int]:
-    """Render concurrent workflows as a bounded, scrollable status list."""
+def workflow_compact_ids(requirements: list[dict], plans: list[dict], tasks: list[dict]) -> dict[str, str]:
+    """Build display-only parent IDs from the current artifact order."""
     ordered_requirements = sorted(requirements, key=lambda row: (str(row.get("created_at") or ""), str(row.get("requirement_id") or "")))
     requirement_ids = {row.get("requirement_id"): f"I{index:02d}"
                        for index, row in enumerate(ordered_requirements, 1)}
     ordered_plans = sorted(plans, key=lambda row: (str(row.get("created_at") or ""), str(row.get("plan_id") or "")))
-    plans_by_id = {plan.get("plan_id"): plan for plan in ordered_plans}
     plan_ids: dict[str, str] = {}
     plan_numbers: dict[str, int] = {}
     for plan in ordered_plans:
@@ -466,8 +463,6 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         plan_numbers[parent] = plan_numbers.get(parent, 0) + 1
         plan_ids[plan["plan_id"]] = f"{parent}-P{plan_numbers[parent]:02d}"
     ordered_tasks = sorted(tasks, key=lambda row: (str(row.get("created_at") or ""), str(row.get("task_id") or "")))
-    tasks_by_id = {task.get("task_id"): task for task in tasks if isinstance(task.get("task_id"), str)}
-    runs_by_id = {run.get("run_id"): run for run in (runs or []) if isinstance(run.get("run_id"), str)}
     task_ids: dict[str, str] = {}
     task_numbers: dict[str, int] = {}
     for task in ordered_tasks:
@@ -476,6 +471,20 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             continue
         task_numbers[parent] = task_numbers.get(parent, 0) + 1
         task_ids[task["task_id"]] = f"{parent}-T{task_numbers[parent]:03d}"
+    return {**requirement_ids, **plan_ids, **task_ids}
+
+
+def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list[dict],
+                        width: int, max_lines: int, offset: int = 0,
+                        show_all: bool = False, runs: list[dict] | None = None) -> tuple[list[str], int]:
+    """Render concurrent workflows as a bounded, scrollable status list."""
+    compact_ids = workflow_compact_ids(requirements, plans, tasks)
+    ordered_requirements = sorted(requirements, key=lambda row: (str(row.get("created_at") or ""), str(row.get("requirement_id") or "")))
+    ordered_plans = sorted(plans, key=lambda row: (str(row.get("created_at") or ""), str(row.get("plan_id") or "")))
+    plans_by_id = {plan.get("plan_id"): plan for plan in ordered_plans}
+    ordered_tasks = sorted(tasks, key=lambda row: (str(row.get("created_at") or ""), str(row.get("task_id") or "")))
+    tasks_by_id = {task.get("task_id"): task for task in tasks if isinstance(task.get("task_id"), str)}
+    runs_by_id = {run.get("run_id"): run for run in (runs or []) if isinstance(run.get("run_id"), str)}
 
     groups: dict[str, list[tuple[str, str, str, str, str, str]]] = {
         "Needs you": [], "Active": [], "Queued": [], "Done": [],
@@ -492,7 +501,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         group = "Needs you" if needs_answer or needs_confirmation else "Active"
         if status in {"done", "approved"}:
             group = "Done"
-        identity = requirement_ids.get(requirement.get("requirement_id"), workflow_display_id(requirement.get("requirement_id"), 18))
+        identity = compact_ids.get(requirement.get("requirement_id"), workflow_display_id(requirement.get("requirement_id"), 18))
         title = short_text(requirement.get("title") or requirement.get("desired_outcome") or requirement.get("problem"), 200)
         next_step = ("人 · 質問に回答" if needs_answer else "人 · 要件summaryを確認"
                      if group == "Needs you" else "bot · 計画を作成")
@@ -529,14 +538,17 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         elif blocked or human_action or review.get("status") == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
             label = plan_action_label(action) if action else "review指摘を確認"
-            next_step = ("人 · 停止理由を確認 → botが再試行" if blocked else
+            next_step = ("人 · docs未生成→作業ツリー確認" if blocked.get("no_docs_pr") else
+                         "人 · 停止理由を確認" if blocked else
+                         "人 · docs確認→@orch plan approve" if action and action.startswith("@orch plan approve") else
+                         "人 · docs PR確認→merge" if action and action.startswith("人:docs PR merge") else
                          "人 · " + label.removeprefix("人:").removeprefix("人が"))
         elif review.get("status") in {"in_review", "reviewing", "pending"}:
             group, badge, next_step = "Active", "◇ IN REVIEW", "bot · 設計reviewを取り込む"
         else:
             group, badge = "Queued", "○ DRAFT"
             next_step = "bot · " + plan_action_label(action) if action else "bot · plan-workを割当"
-        identity = plan_ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
+        identity = compact_ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
         title = short_text(plan.get("title") or plan.get("requirement"), 200)
         stream = short_text(plan.get("workstream"), 10) if plan.get("workstream") else ""
         groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", "—", next_step))
@@ -554,7 +566,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge, next_step = "Done", "✓ DONE", "bot · 次taskを評価"
         elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
-            next_step = "人 · checkpointと割当を確認" if status == "stale" else "人 · 停止理由を確認"
+            next_step = "人 · @orch taskで割当を確認" if status == "stale" else "人 · @orch taskで停止理由を確認"
         elif task.get("agent") or status == "busy" or progress == "in_progress":
             group, badge = "Active", "● IN PROGRESS"
             next_step = "agent · 計画docs・review" if task.get("plan_work") else "agent · 実装・test → PR"
@@ -575,7 +587,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
                     badge, next_step = "○ WAIT", "bot · " + step
                 else:
                     group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · " + step
-        identity = task_ids.get(task_id, workflow_display_id(task_id, 19, "task"))
+        identity = compact_ids.get(task_id, workflow_display_id(task_id, 19, "task"))
         title = short_text(task.get("summary") or task.get("goal") or task_id, 200)
         agent = short_text(task.get("agent") or "—", 12)
         stream = short_text(parent_plan.get("workstream"), 10) if parent_plan.get("workstream") else ""
@@ -608,6 +620,55 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
     offset = min(max(0, offset), max_offset)
     lines = [header, row(("STATUS", "ID", "TITLE", "BOT", "AGENT LLM", "NEXT / 実行者"))]
     return (lines + body[offset:offset + capacity])[:max_lines], max_offset
+
+
+def workflow_docs_location(plan: dict) -> str:
+    """Show an existing plan document, or clearly name its expected location."""
+    plan_id = plan.get("plan_id")
+    if not isinstance(plan_id, str) or not SAFE_ID.fullmatch(plan_id):
+        return "docs位置不明（plan ID不正）"
+    relative = Path("docs") / "workflows" / plan_id / "plan.md"
+    repo_dir = plan.get("repo_dir")
+    if isinstance(repo_dir, str) and repo_dir:
+        target = Path(repo_dir).expanduser()
+        worktree = target.parent / f"{target.name}-workflow-{plan_id}"
+        for candidate in (worktree / relative, target / relative):
+            if candidate.is_file() and not candidate.is_symlink():
+                return str(candidate)
+        return f"未生成（予定: {target / relative}）"
+    return f"未生成（予定: {relative}）"
+
+
+def workflow_attention_lines(requirements: list[dict], plans: list[dict], tasks: list[dict],
+                             width: int, max_lines: int = 8) -> list[str]:
+    """Keep the document and command for each visible human stop copyable."""
+    ids = workflow_compact_ids(requirements, plans, tasks)
+    lines: list[str] = []
+    for plan in plans:
+        plan_id = plan.get("plan_id")
+        if not isinstance(plan_id, str) or plan.get("status") != "draft":
+            continue
+        action = plan_user_action(plan, tasks)
+        automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+        blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
+        if not blocked and not (action and action.startswith(("人", "@orch plan approve", "taskを作成"))):
+            continue
+        label = ids.get(plan_id, workflow_display_id(plan_id, 20, "plan"))
+        lines.append(truncate_display(f"  {label} docs: {workflow_docs_location(plan)}", width))
+        command = plan_action_command(action)
+        if blocked.get("retryable") is True:
+            command = f"agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
+        if command:
+            lines.append(truncate_display(f"  {label} コマンド: {command}", width))
+    for task in tasks:
+        task_id = task.get("task_id")
+        if not isinstance(task_id, str) or task.get("superseded_by"):
+            continue
+        if task.get("state") not in {"stale", "blocked", "waiting_user", "needs_human"} and task.get("task_status") != "needs_human":
+            continue
+        label = ids.get(task_id, workflow_display_id(task_id, 20, "task"))
+        lines.append(truncate_display(f"  {label} コマンド: @orch task {task_id}", width))
+    return lines[:max_lines]
 
 
 def _current_workflow_text(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None,

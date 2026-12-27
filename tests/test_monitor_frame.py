@@ -37,6 +37,13 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def test_needs_you_colors_only_status_and_human_action(self):
+        row = "◆ NEEDS YOU      I01-P01  Phase 0 docs  orch  —  人 · docs確認"
+        colored = STATUS.color_workflow_list_line(row)
+        self.assertEqual(STATUS.ANSI.sub("", colored), row)
+        self.assertIn(STATUS.RESET + "      I01-P01  Phase 0 docs", colored)
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD + "人 · docs確認", colored)
+
     def test_wide_frame_uses_concurrent_status_list(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

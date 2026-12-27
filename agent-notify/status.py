@@ -40,7 +40,7 @@ from pathlib import Path
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agent_workflow.context import check_path, context_projects, expand_path, resolve_context_data
-from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, interview_run_records, is_assignment_pending, is_pipeline_unassigned, pipeline_event_lines, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_selected_plan, workflow_warning_line
+from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, interview_run_records, is_assignment_pending, is_pipeline_unassigned, pipeline_event_lines, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_attention_lines, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_selected_plan, workflow_warning_line
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -1001,25 +1001,40 @@ def section_rule(width: int) -> str:
     return f"{DIM}{'─' * max(1, width)}{RESET}"
 
 
+def color_workflow_list_line(line: str) -> str:
+    """Emphasize status and the human actor while leaving titles readable."""
+    if line.startswith("Needs you"):
+        return f"{YELLOW}{BOLD}{line}{RESET}"
+    if line.startswith("Active"):
+        return f"{CYAN}{line}{RESET}"
+    if line.startswith(("Queued", "Done")):
+        return f"{DIM}{line}{RESET}"
+    color = (YELLOW + BOLD if line.startswith("◆") else CYAN if line.startswith("●")
+             else MAGENTA if line.startswith("◇") else GREEN if line.startswith("✓")
+             else DIM if line.startswith("○") else "")
+    if not color:
+        return line
+    badge, separator, remainder = line.partition("  ")
+    styled = f"{color}{badge}{RESET}{separator}{remainder}"
+    if line.startswith("◆") and "人 ·" in styled:
+        before, marker, after = styled.rpartition("人 ·")
+        return f"{before}{YELLOW}{BOLD}{marker}{after}{RESET}"
+    return styled
+
+
 def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents: list[str],
                               review_lines: list[str], plans: list[dict], requirements: list[dict],
                               rows: int, columns: int, task_view_all: bool, task_offset: int) -> str:
     """Give concurrent workflows one row each while retaining the PR board."""
     global LAST_TASK_OFFSET, LAST_TASK_MAX_OFFSET
     review_count = preferred_review_rows(len(review_lines), rows, recent_done_review_count(review_lines))
-    extras = []
+    extras = workflow_attention_lines(requirements, plans, records, columns)
     warning = workflow_warning_line(plans, columns)
     if warning:
         extras.append(warning)
         action = workflow_human_action_line(plans)
         if action:
             extras.append(truncate_display(action, columns))
-    commands = [plan_action_command(plan_user_action(plan, records)) for plan in plans]
-    approval_commands = [command for command in commands if command and command.startswith("@orch plan approve")]
-    manual_commands = ([] if os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS") else
-                       [command for command in commands if command and command.startswith("@orch assign")])
-    extras.extend(truncate_display(f"  コマンド: {command}", columns)
-                  for command in (approval_commands + manual_commands)[:2])
     if PLAN_WORK_NOTICE:
         extras.append(truncate_display(f"  計画task {PLAN_WORK_NOTICE}", columns))
     if WORKFLOW_PIPELINE_NOTICE:
@@ -1038,20 +1053,7 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     header_line = truncate_ansi(
         f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}", columns,
     )
-    styled = []
-    for line in workflow_lines:
-        if line.startswith("Needs you") or "◆ NEEDS YOU" in line or "◆ CONFIRM" in line:
-            styled.append(f"{YELLOW}{BOLD}{line}{RESET}")
-        elif line.startswith("Active") or "● IN PROGRESS" in line or "● INTERVIEW" in line:
-            styled.append(f"{CYAN}{line}{RESET}")
-        elif line.startswith("Queued") or line.startswith("Done"):
-            styled.append(f"{DIM}{line}{RESET}")
-        elif "◇ IN REVIEW" in line:
-            styled.append(f"{MAGENTA}{line}{RESET}")
-        elif "✓ " in line:
-            styled.append(f"{GREEN}{line}{RESET}")
-        else:
-            styled.append(line)
+    styled = [color_workflow_list_line(line) for line in workflow_lines]
     AGENT_ROWS[0] = len(agents)
     ORCHESTRATOR_ROWS[0] = len(workflow_lines)
     TASK_ROWS[0] = 0

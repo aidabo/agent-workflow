@@ -142,15 +142,17 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 幅160列以上・高さ32行以上のboardは、計画・設計・taskを`Needs you`、`Active`、`Queued`、`Done`の一覧で表示する。列は`STATUS | ID | TITLE | BOT | AGENT LLM | NEXT / 実行者`で、planの親行とtask行を同時に表示する。cross-review行を先に確保し、残りを一覧に使う。`a`で完了と未承認planのtaskを含む全件表示へ切り替え、`j/k`でスクロールする。既定表示では未承認planの実装taskを割当可能なREADYとして扱わず、plan行に停止理由を示す。幅・高さが足りない場合は従来の短い表示を使う。
 
-ワイド一覧では、plan行の下に停止理由、コピー可能な人のcommand、計画task通知、直近pipeline eventを表示する。コマンド行は人が実行するplan承認を優先し、自動割当が設定されていれば手動の`@orch assign`を並べない。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。
+ワイド一覧では、`Needs you`のplanごとに`docs/workflows/<plan-id>/plan.md`の実在する絶対path（未生成なら作成予定path）と、コピー可能な完全ID付きcommandを表示する。docs PR作成が停止した場合は原因を表示し、再試行可能なら`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`を示す。stale/blocked taskには`@orch task <task-id>`を示す。これらの詳細に続けて警告、計画task通知、直近pipeline eventを表示する。plan承認のcommandは`@orch plan approve <plan-id>`で示し、自動割当が設定されていれば手動の`@orch assign`を並べない。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。
 
 ```text
-Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · checkpointと割当を確認
+Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · @orch taskで割当を確認
 Active     ● APPROVED   I02-P01       GitHub App Phase 0  orch/github-app  —  bot · ready taskを評価
 Queued     ○ READY      I02-P01-T002  Webhook設計         orch/github-app  —  bot · 空きagentへ割当
 ```
 
 `Needs you`は要件への回答・plan承認・実装stale・割当記録の修復など人の操作、`Active`は実行中の作業と未完了taskを持つ承認済みplan、`Queued`は依存・review・空きagent待ちを表す。
+
+`bot · ready taskを評価`はmonitorの各巡回で`assign-ready`を呼ぶ自動処理を指す。`bot · 空きagentへ割当`は、所有taskがなく、配送先paneもidleと確認できるworkerへの割当・通知を指す。paneで主taskを実行中のproviderに別taskを渡す背景subagent workerは現行の割当対象ではない。将来追加する場合は、背景workerを別identity、別worktree、別checkpointで登録し、provider paneの`current_task_id`を触らずに割当・通知・復旧を行う。計画docsと実装taskが同じファイルを編集するときは同時実行を避ける。この背景worker経路は設計案としてcross-reviewで評価する。
 
 一覧の`I01-P01-T001`形式は既存のrequirement、plan、taskを作成時刻順に並べた表示用IDである。操作コマンドとstate fileは従来の完全IDを使う。過去データを後から取り込んだ場合は表示番号が変わり得るため、永続的な短いIDの採番・逆引きは別のstate契約として実装する。
 短いboardでも最低3行（summary、Open、PR）を確保し、task詳細を先に省略する。
