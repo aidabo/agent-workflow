@@ -1,0 +1,24 @@
+{
+  "workflow_id": "plan-interview-e6ee7a3b-009d-4655-be15-e7320317bfa7",
+  "requirement_id": "interview-e6ee7a3b-009d-4655-be15-e7320317bfa7",
+  "plan_id": "plan-interview-e6ee7a3b-009d-4655-be15-e7320317bfa7",
+  "stage": "plan_human_review",
+  "owner": null,
+  "artifacts": {
+    "summary": "summary.md",
+    "plan": "plan.md",
+    "task_plan": "task-plan.md",
+    "verification_matrix": "verification-matrix.md",
+    "reviews": []
+  },
+  "docs_pr": null,
+  "implementation_tasks": [
+    "ghapp-architecture-permissions",
+    "ghapp-token-broker",
+    "ghapp-orch-control-plane",
+    "ghapp-rollout-security",
+    "ghapp-docs-config-tests"
+  ],
+  "next_action": "review停止理由を人が確認",
+  "human_gate": "plan approve"
+}
