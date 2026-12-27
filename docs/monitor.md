@@ -142,7 +142,7 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 幅160列以上・高さ32行以上のboardは、計画・設計・taskを`Needs you`、`Active`、`Queued`、`Done`の一覧で表示する。列は`STATUS | ID | TITLE | BOT | AGENT LLM | NEXT / 実行者`で、planの親行とtask行を同時に表示する。cross-review行を先に確保し、残りを一覧に使う。`a`で完了と未承認planのtaskを含む全件表示へ切り替え、`j/k`でスクロールする。既定表示では未承認planの実装taskを割当可能なREADYとして扱わず、plan行に停止理由を示す。幅・高さが足りない場合は従来の短い表示を使う。
 
-ワイド一覧では、`Needs you`のplanごとに`docs/workflows/<plan-id>/plan.md`の実在する絶対path（未生成なら作成予定path）と、完全ID付きcommandを省略せず表示する。端末幅を超えるpathやcommandは次行へ折り返す。docs PR作成が停止した場合は原因を表示し、再試行可能なら`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`を示す。stale/blockedの実装taskには`@orch task <task-id>`を示し、staleなplan-work taskはbotの自動再割当待ちとして扱う。これらの詳細に続けて警告、計画task通知、直近pipeline eventを表示する。plan承認のcommandは`@orch plan approve <plan-id>`で示す。自動割当が無効ならready実装taskを`Needs you`にして`@orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。詳細が多い場合は省略件数と`@orch status`を表示する。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。
+ワイド一覧では、`Needs you`のplanごとに`docs/workflows/<plan-id>/plan.md`の実在する絶対path（未生成なら作成予定path）と、完全ID付きcommandを省略せず表示する。端末幅を超えるpathやcommandは次行へ折り返す。docs PR作成が停止した場合は原因を表示し、再試行可能なら`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`を示す。stale/blockedの実装taskには`@orch task <task-id>`を示す。staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象として`@orch task <task-id>`を示す。これらの詳細に続けて警告、計画task通知、直近pipeline eventを表示する。plan承認のcommandは`@orch plan approve <plan-id>`で示す。自動割当が無効ならready実装taskを`Needs you`にして`@orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。詳細が多い場合は省略件数と`@orch status`を表示する。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。
 
 ```text
 Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · @orch taskで割当を確認
@@ -151,6 +151,14 @@ Queued     ○ READY      I02-P01-T002  Webhook設計         orch/github-app  �
 ```
 
 `Needs you`は要件への回答・plan承認・実装stale・割当記録の修復など人の操作、`Active`は実行中の作業と未完了taskを持つ承認済みplan、`Queued`は依存・review・空きagent待ちを表す。
+
+| 状態 | 自動割当 | 次の実行者・案内 |
+| --- | --- | --- |
+| approved plan の ready 実装task | 有効 | bot が空きworkerを評価・割当 |
+| approved plan の ready 実装task | 無効 | 人が担当を選び `@orch assign <task-id> <agent>` |
+| draft plan の復旧可能な stale plan-work | 有効 | bot が旧claimを解放して再割当 |
+| 上記以外の stale plan-work | 無効または復旧条件外 | 人が `@orch task <task-id>` で停止理由を確認 |
+| review済みでtask草案のないdraft plan | どちらも | 人がagentへtask草案を依頼し内容を確認 |
 
 自動割当が有効な場合、`bot · ready taskを評価`はmonitorの各巡回で`assign-ready`を呼ぶ処理を指す。`bot · 空きagentへ割当`は、所有taskがなく、配送先paneもidleと確認できるworkerへの割当・通知を指す。自動割当が無効な場合は人による担当選択と`@orch assign`を示す。paneで主taskを実行中のproviderに別taskを渡す背景subagent workerは現行の割当対象ではない。将来追加する場合は、背景workerを別identity、別worktree、別checkpointで登録し、provider paneの`current_task_id`を触らずに割当・通知・復旧を行う。計画docsと実装taskが同じファイルを編集するときは同時実行を避ける。この背景worker経路は設計案としてcross-reviewで評価する。
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import shutil
@@ -210,8 +211,7 @@ def unassigned_reason(task: dict, by_id: dict[str, dict], plans: dict[str, dict]
     if isinstance(dependencies, list):
         incomplete = [value for value in dependencies if isinstance(value, str) and not task_dependency_done(value, by_id)]
         if incomplete:
-            closed = [value for value in incomplete if by_id.get(value, {}).get("pr_outcome") == "closed_unmerged"
-                      and by_id.get(value, {}).get("superseded_by") not in by_id]
+            closed = [value for value in incomplete if closed_unmerged_dependency(value, by_id)]
             if closed:
                 return "依存PR未mergeでclose=" + ",".join(closed)
             return "依存待ち=" + ",".join(incomplete)
@@ -219,6 +219,54 @@ def unassigned_reason(task: dict, by_id: dict[str, dict], plans: dict[str, dict]
     if context_reason:
         return context_reason
     return "空きagent待ち"
+
+
+def closed_unmerged_dependency(task_id: str, by_id: dict[str, dict]) -> bool:
+    """Find a closed PR at the end of a revision chain, including malformed links."""
+    seen: set[str] = set()
+    current = task_id
+    while current not in seen:
+        seen.add(current)
+        record = by_id.get(current)
+        if not isinstance(record, dict):
+            return False
+        successor = record.get("superseded_by")
+        if not isinstance(successor, str) or successor not in by_id:
+            return record.get("pr_outcome") == "closed_unmerged"
+        current = successor
+    return True
+
+
+def recoverable_stale_plan_work(task: dict, plan: dict, requirement: dict,
+                                auto_assign_enabled: bool) -> bool:
+    """Match the plan-work path that assign-plan-work can actually revisit."""
+    if not auto_assign_enabled or plan.get("status") != "draft":
+        return False
+    if (requirement.get("status") != "clarified"
+            or requirement.get("confirmation_status") == "pending"
+            or requirement.get("open_questions")):
+        return False
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    review_status = review.get("status")
+    if review_status == "changes_requested":
+        history = review.get("history", [])
+        if not isinstance(history, list):
+            return False
+        try:
+            max_rounds = load_workspace_workflow_config(
+                Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())))["max_plan_review_rounds"]
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
+        if len(history) + 1 >= max_rounds:
+            return False
+        kind = "review"
+    elif not plan.get("task_ids") and review_status in {None, "not_started"}:
+        kind = "draft"
+    else:
+        return False
+    revision = review.get("updated_at") or plan.get("updated_at") or "initial"
+    digest = hashlib.sha256(str(revision).encode()).hexdigest()[:8]
+    return task.get("task_id") == f"plan-work-{kind}-{plan.get('plan_id')}-{digest}"
 
 
 def is_pipeline_unassigned(record: dict) -> bool:
@@ -489,6 +537,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
     ordered_requirements = sorted(requirements, key=lambda row: (str(row.get("created_at") or ""), str(row.get("requirement_id") or "")))
     ordered_plans = sorted(plans, key=lambda row: (str(row.get("created_at") or ""), str(row.get("plan_id") or "")))
     plans_by_id = {plan.get("plan_id"): plan for plan in ordered_plans}
+    requirements_by_id = {requirement.get("requirement_id"): requirement for requirement in requirements}
     ordered_tasks = sorted(tasks, key=lambda row: (str(row.get("created_at") or ""), str(row.get("task_id") or "")))
     tasks_by_id = {task.get("task_id"): task for task in tasks if isinstance(task.get("task_id"), str)}
     runs_by_id = {run.get("run_id"): run for run in (runs or []) if isinstance(run.get("run_id"), str)}
@@ -543,7 +592,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             for task in tasks
         )
         action = plan_user_action(plan, tasks)
-        human_action = bool(action and action.startswith(("人", "@orch plan approve")))
+        human_action = bool(action and action.startswith(("人", "@orch plan approve", "taskを作成")))
         if status == "approved" and ready_for_manual:
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 担当を選び@orch assign"
         elif status == "approved" and unfinished:
@@ -557,6 +606,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
                          "人 · 停止理由を確認" if blocked else
                          "人 · docs確認→@orch plan approve" if action and action.startswith("@orch plan approve") else
                          "人 · docs PR確認→merge" if action and action.startswith("人:docs PR merge") else
+                         "人 · agentへtask草案を依頼→内容確認" if action and action.startswith("taskを作成") else
                          "人 · " + label.removeprefix("人:").removeprefix("人が"))
         elif review.get("status") in {"in_review", "reviewing", "pending"}:
             group, badge, next_step = "Active", "◇ IN REVIEW", "bot · 設計reviewを取り込む"
@@ -579,7 +629,9 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             continue
         if status == "done" or progress == "done":
             group, badge, next_step = "Done", "✓ DONE", "bot · 次taskを評価"
-        elif status == "stale" and task.get("plan_work") is True:
+        elif (status == "stale" and task.get("plan_work") is True
+              and recoverable_stale_plan_work(task, parent_plan,
+                  requirements_by_id.get(parent_plan.get("requirement_id"), {}), auto_assign_enabled)):
             group, badge, next_step = "Queued", "○ RECOVER", "bot · stale claim解放→再割当"
         elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
@@ -687,6 +739,7 @@ def workflow_attention_lines(requirements: list[dict], plans: list[dict], tasks:
     task_entries: list[list[str]] = []
     tasks_by_id = {task.get("task_id"): task for task in tasks if isinstance(task.get("task_id"), str)}
     plans_by_id = {plan.get("plan_id"): plan for plan in plans if isinstance(plan.get("plan_id"), str)}
+    requirements_by_id = {requirement.get("requirement_id"): requirement for requirement in requirements}
     for plan in plans:
         plan_id = plan.get("plan_id")
         if not isinstance(plan_id, str) or plan.get("status") != "draft":
@@ -710,7 +763,10 @@ def workflow_attention_lines(requirements: list[dict], plans: list[dict], tasks:
             continue
         label = copyable_id(ids.get(task_id, workflow_display_id(task_id, 20, "task")))
         if task.get("state") == "stale" and task.get("plan_work") is True:
-            continue
+            plan = plans_by_id.get(task.get("plan_id"), {})
+            requirement = requirements_by_id.get(plan.get("requirement_id"), {})
+            if recoverable_stale_plan_work(task, plan, requirement, auto_assign_enabled):
+                continue
         if task.get("state") in {"stale", "blocked", "waiting_user", "needs_human"} or task.get("task_status") == "needs_human":
             task_entries.append(workflow_attention_entry(label, "コマンド", f"@orch task {copyable_id(task_id)}", width))
         elif task.get("plan_work") is not True and task.get("pipeline_managed") is True \
@@ -1000,7 +1056,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
             seen_runs.add(run["run_id"])
         title = short_text(requirement.get("desired_outcome") or requirement.get("problem") or requirement_id, 36)
         stage = "Interview"
-        if requirement.get("confirmation_status") != "confirmed":
+        if requirement.get("confirmation_status") == "pending":
             label = "summary確認待ち"
         elif run:
             questions = run.get("questions") if isinstance(run.get("questions"), list) else []

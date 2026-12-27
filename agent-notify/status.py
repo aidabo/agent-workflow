@@ -1030,7 +1030,8 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     review_count = preferred_review_rows(len(review_lines), rows, recent_done_review_count(review_lines))
     fixed = 2 + len(agents) + int(bool(review_lines)) + review_count + 2
     auto_assign_enabled = (os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
-                           and bool(os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").strip()))
+                           and bool(os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").strip())
+                           and not (state_root() / "auto-assign.disabled").exists())
     other_extras = []
     warning = workflow_warning_line(plans, columns)
     if warning:

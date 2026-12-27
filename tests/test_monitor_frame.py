@@ -63,6 +63,24 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("@orch assign task-one <agent>", rendered)
         self.assertNotIn("bot · 空きagentへ割当", rendered)
 
+    def test_wide_frame_auto_advance_off_requires_human_for_stale_plan_work(self):
+        requirement = {"requirement_id": "interview-one", "status": "clarified"}
+        plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "draft"}
+        task = {"task_id": "plan-work-one", "plan_id": "plan-one", "plan_work": True,
+                "state": "stale", "agent": "claude"}
+        with patch.dict(os.environ, {"AGENT_WORKFLOW_AUTO_ADVANCE": "0",
+                                  "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "claude"}), \
+             patch.object(STATUS, "gh_limit_line", return_value="gh: cached"), \
+             patch.object(STATUS, "workflow_warning_line", return_value=""), \
+             patch.object(STATUS, "pipeline_event_lines", return_value=[]), \
+             patch.object(STATUS, "interview_run_records", return_value=[]):
+            rendered = STATUS.ANSI.sub("", STATUS.concurrent_workflow_frame(
+                SimpleNamespace(), [task], ["claude idle"], [], [plan], [requirement],
+                32, 160, False, 0))
+        self.assertIn("人 · @orch taskで割当を確認", rendered)
+        self.assertIn("@orch task plan-work-one", rendered)
+        self.assertNotIn("bot · stale claim解放", rendered)
+
     def test_minimum_wide_frame_keeps_human_task_and_overflow_notice_with_many_reviews(self):
         plans = [{"plan_id": f"plan-{index}", "status": "draft",
                   "workflow_automation": {"blocked": {"retryable": True, "no_docs_pr": True}}}

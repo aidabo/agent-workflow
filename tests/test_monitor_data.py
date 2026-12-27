@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sys
@@ -1555,6 +1556,12 @@ class MonitorDataTests(unittest.TestCase):
         queued = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
         self.assertIn("bot · 依存task完了待ち", queued)
         self.assertNotIn("依存PRの後継taskを作成/確認", queued)
+        replacement.update({"state": "done", "task_status": "done", "pr_outcome": "closed_unmerged"})
+        needs_you_again = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
+        self.assertIn("依存PRの後継taskを作成/確認", needs_you_again)
+        dependency["superseded_by"] = ["malformed"]
+        malformed = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
+        self.assertIn("依存PRの後継taskを作成/確認", malformed)
 
     def test_attention_overflow_retains_task_and_plan_actions(self):
         plans = [{"plan_id": f"plan-{index}", "status": "draft",
@@ -1581,21 +1588,47 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn(str(repo / "docs/workflows" / plan_id / "plan.md"), joined)
             self.assertIn(f"--plan-id {plan_id}", joined)
 
-    def test_stale_plan_work_and_legacy_clarified_requirement_do_not_ask_human(self):
+    def test_stale_plan_work_without_eligible_plan_needs_human_but_legacy_requirement_does_not(self):
         requirement = {"requirement_id": "interview-one", "status": "clarified",
                        "title": "Clarified without confirmation_status"}
         task = {"task_id": "plan-work-one", "plan_id": "plan-one", "plan_work": True,
                 "state": "stale", "agent": "claude"}
         rendered = "\n".join(workflow_list_lines([requirement], [], [task], 180, 12)[0])
         self.assertIn("bot · 計画を作成", rendered)
-        self.assertIn("bot · stale claim解放→再割当", rendered)
+        self.assertIn("人 · @orch taskで割当を確認", rendered)
         self.assertNotIn("要件summaryを確認", rendered)
-        self.assertNotIn("@orch task plan-work-one", "\n".join(workflow_attention_lines([requirement], [], [task], 180)))
+        self.assertIn("@orch task plan-work-one", "\n".join(workflow_attention_lines([requirement], [], [task], 180)))
 
-    def test_taskless_reviewed_plan_names_bot_once(self):
+    def test_stale_plan_work_is_bot_only_when_draft_assignment_can_recover_it(self):
+        requirement = {"requirement_id": "interview-one", "status": "clarified"}
+        plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "draft"}
+        digest = hashlib.sha256(b"initial").hexdigest()[:8]
+        task_id = f"plan-work-draft-plan-one-{digest}"
+        task = {"task_id": task_id, "plan_id": "plan-one", "plan_work": True,
+                "state": "stale", "agent": "claude"}
+        def check(bot_expected: bool, auto_assign: bool = True):
+            rendered = "\n".join(workflow_list_lines([requirement], [plan], [task], 180, 12,
+                                                    auto_assign_enabled=auto_assign)[0])
+            details = "\n".join(workflow_attention_lines([requirement], [plan], [task], 180,
+                                                       auto_assign_enabled=auto_assign))
+            if bot_expected:
+                self.assertIn("bot · stale claim解放→再割当", rendered)
+                self.assertNotIn(f"@orch task {task_id}", details)
+            else:
+                self.assertIn("人 · @orch taskで割当を確認", rendered)
+                self.assertIn(f"@orch task {task_id}", details)
+        check(True)
+        check(False, auto_assign=False)
+        plan["status"] = "approved"
+        check(False)
+        plan["status"] = "draft"
+        plan["ai_review"] = {"status": "pending"}
+        check(False)
+
+    def test_taskless_reviewed_plan_asks_human_for_draft_request(self):
         plan = {"plan_id": "plan-one", "status": "draft", "workflow_contract": "v1",
                 "ai_review": {"status": "approved", "pr_state": "MERGED"}}
         rendered = "\n".join(workflow_list_lines([], [plan], [], 180, 12)[0])
-        self.assertIn("bot · task草案→人確認", rendered)
+        self.assertIn("人 · agentへtask草案を依頼→内容確認", rendered)
         self.assertNotIn("人 · agent:", rendered)
         self.assertNotIn("bot · agent:", rendered)
