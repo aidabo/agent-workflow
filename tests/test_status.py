@@ -23,6 +23,14 @@ from agent_workflow.status import _workflow_stage, append_pipeline_event, atomic
 
 
 class StatusTests(unittest.TestCase):
+    def test_summary_markdown_prints_readable_plan_without_json_wrapper(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("agent_workflow.workflow_summary.render_workflow_summary",
+                   return_value={"markdown": "# Plan\n\nReview the design."}), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["summary", "-w", tmp, "-p", "plan-one", "-m"]), 0)
+        self.assertEqual(output.getvalue(), "# Plan\n\nReview the design.\n")
+
     def _auto_plan_fixture(self, workspace: Path, risk: str = "low"):
         root = workspace / ".agent-workflow/state"
         for directory in ("plans", "requirements", "tasks", "agents"):
