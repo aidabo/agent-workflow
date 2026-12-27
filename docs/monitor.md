@@ -108,7 +108,7 @@ review完了後は`現在: review確認待ち | 担当=... | 次=人がreview結
 artifact表とtask件数は根拠の詳細であり、現在地の代替ではない。review結果の返却はorchestratorの`@orch status`で確認し、
 確認後は`@orch review ack <event_id>`で消費する。`event_id`は`@orch status`の`review_returns[].event_id`から取得する。ackしない返却は未消費として次回statusにも残るが、planが承認済みで、返却の完了時刻が承認時刻以前の解決済み返却は表示から自動除外する。承認時刻や完了時刻を判定できない返却は安全側で表示を残す。
 
-高さ28行以上・幅112列以上で計画が存在する場合、現在行の下に`FLOW interview(要件) ━━━▶ plan(計画) ━━━▶ task ━━━▶ provider`を表示する。その下に要件・plan・taskを同じ列位置で表示し、複数taskは有効なものを優先して最大2行表示する。幅112列未満では表を省略して既存の計画・task表示を優先する。確認済みの工程は緑、現在の工程は黄色、次に進む矢印だけをblinkで強調する。端末やtmuxがblinkに対応しない場合も、工程名と状態文字は残る。
+高さ28行以上・幅112列以上で計画が存在し、ワイド一覧の条件（幅160列以上・高さ32行以上）を満たさない場合、現在行の下に`FLOW interview(要件) ━━━▶ plan(計画) ━━━▶ task ━━━▶ provider`を表示する。その下に要件・plan・taskを同じ列位置で表示し、複数taskは有効なものを優先して最大2行表示する。幅112列未満では表を省略して既存の計画・task表示を優先する。確認済みの工程は緑、現在の工程は黄色、次に進む矢印だけをblinkで強調する。端末やtmuxがblinkに対応しない場合も、工程名と状態文字は残る。
 
 `人:`／`人が`／`コマンド:`を含む次の操作は黄色太字で表示し、agentの自動処理・待機と区別する。
 monitorの警告行は幅に関係なく`⚠ WARNING | plan=<短い題名> (<id>) | <理由> | 次=plan-work再開`と短縮する。理由が省略された場合は`@orch status`の`workflow_warning`で全文を確認できる。
@@ -132,7 +132,7 @@ taskのstateと`test=`は既存ANSI色で強調するが、色なしでも文字
 通常のTASK行ではPR番号とtest結果をtaskの実行情報として表示し、PRのreview判定は上のcross-review欄を正本として一度だけ表示する。
 計画・設計欄はorchestratorが進めるrequirement/plan/taskの現在地・担当・次の操作を示し、TASK欄は個々の実行taskと担当agentの状態を示す。
 既定の`割当・進行中`表示では完了taskを省き、`a`で`全task`へ切り替えたときだけ完了taskも一覧へ含める。空いた行はcross-reviewのDone欄から最近のMERGED/CLOSED PRを最大2件表示するために先に確保する。
-boardは上から時刻ヘッダー、`provider` pane状態、`PR・コードレビュー`、`計画・設計 | plan / review / 次`の順に表示する。
+短いboardは上から時刻ヘッダー、`provider` pane状態、`PR・コードレビュー`、`計画・設計 | plan / review / 次`の順に表示する。
 要件・plan・taskのartifact表に選択planのtask名・state・agentとplan IDなしのlegacy/error taskをまとめ、端末幅に合わせて列を右へ広げる。別planのtaskは現在の表へ混ぜない。通常表示は選択中planのtaskをj/kでスクロールする。`a`で全task表示にするとFLOWカードをtask一覧へ切り替え、広いpaneでも全planのtaskを確認できる。狭いpaneでは従来のTASK行へfallbackする。完了taskは件数行で確認し、taskの次の操作はFLOWとplan guidanceまたはTASK行で確認する。
 完了task・待機pane・成功済みtest/reviewは緑色を使わず、通常の薄い表示にして、確認待ち・失敗・警告を優先する。
 review-live paneは既定で画面高の20%を使い、残りをboardの状態集計へ割り当てる。必要なら
@@ -141,6 +141,16 @@ review-live paneは既定で画面高の20%を使い、残りをboardの状態�
 boardではcross-review行を優先し、40行以上のpaneでは最大10行分の領域を先に確保する。40行未満では画面高の約4分の1（最低3行）を先に確保し、plan操作行を残す。残りの空き行はreviewへ戻すため、task/plan詳細が少ない場合は確保数を超えてreviewが表示される。例えば30行paneではplan操作行を守りながら最大7行分を先に確保する。
 
 幅160列以上・高さ32行以上のboardは、計画・設計・taskを`Needs you`、`Active`、`Queued`、`Done`の一覧で表示する。列は`STATUS | ID | TITLE | BOT | AGENT LLM | NEXT / 実行者`で、planの親行とtask行を同時に表示する。cross-review行を先に確保し、残りを一覧に使う。`a`で完了と未承認planのtaskを含む全件表示へ切り替え、`j/k`でスクロールする。既定表示では未承認planの実装taskを割当可能なREADYとして扱わず、plan行に停止理由を示す。幅・高さが足りない場合は従来の短い表示を使う。
+
+ワイド一覧では、plan行の下に停止理由、コピー可能な人のcommand、計画task通知、直近pipeline eventを表示する。コマンド行は人が実行するplan承認を優先し、自動割当が設定されていれば手動の`@orch assign`を並べない。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。
+
+```text
+Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · checkpointと割当を確認
+Active     ● APPROVED   I02-P01       GitHub App Phase 0  orch/github-app  —  bot · ready taskを評価
+Queued     ○ READY      I02-P01-T002  Webhook設計         orch/github-app  —  bot · 空きagentへ割当
+```
+
+`Needs you`は要件への回答・plan承認・実装stale・割当記録の修復など人の操作、`Active`は実行中の作業と未完了taskを持つ承認済みplan、`Queued`は依存・review・空きagent待ちを表す。
 
 一覧の`I01-P01-T001`形式は既存のrequirement、plan、taskを作成時刻順に並べた表示用IDである。操作コマンドとstate fileは従来の完全IDを使う。過去データを後から取り込んだ場合は表示番号が変わり得るため、永続的な短いIDの採番・逆引きは別のstate契約として実装する。
 短いboardでも最低3行（summary、Open、PR）を確保し、task詳細を先に省略する。

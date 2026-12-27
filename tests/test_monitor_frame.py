@@ -68,6 +68,69 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertNotIn("FLOW interview", rendered)
             self.assertLessEqual(len(lines), 40)
 
+    def test_wide_frame_keeps_warning_command_notice_event_and_interview(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for kind in ("requirements", "plans", "tasks", "orchestrator/runs", "pipeline"):
+                (root / kind).mkdir(parents=True, exist_ok=True)
+            (root / "plans/blocked.json").write_text(json.dumps({
+                "plan_id": "blocked", "status": "draft", "title": "Blocked docs",
+                "ai_review": {"status": "needs_human"},
+                "workflow_automation": {"blocked": {"reason": "docs PR creation failed: target worktree is dirty", "retryable": True}},
+            }))
+            (root / "plans/approved-review.json").write_text(json.dumps({
+                "plan_id": "approved-review", "status": "draft", "title": "Ready for approval",
+                "workflow_contract": "v1", "task_ids": ["task-one"],
+                "ai_review": {"status": "approved", "pr_state": "MERGED"},
+            }))
+            (root / "tasks/task-one.json").write_text(json.dumps({
+                "task_id": "task-one", "plan_id": "approved-review", "state": "idle",
+                "task_status": "ready", "pipeline_managed": True,
+            }))
+            (root / "orchestrator/runs/run-one.json").write_text(json.dumps({
+                "run_id": "run-one", "state": "awaiting_answer", "questions": [{"text": "What should change?"}],
+            }))
+            (root / "pipeline/events.jsonl").write_text(json.dumps({
+                "schema_version": 1, "stage": "plan", "action": "plan_created",
+                "plan_id": "approved-review", "created_at": "2026-01-01",
+            }) + "\n")
+            review = SimpleNamespace(render=lambda: ["Open", "PR #1"])
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((180, 45))), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS, "gh_limit_line", return_value="gh: cached"), \
+                 patch.object(STATUS, "PLAN_WORK_NOTICE", "割当待ち"), \
+                 patch.object(STATUS, "WORKFLOW_PIPELINE_NOTICE", "plan=blocked停止"):
+                rendered = STATUS.ANSI.sub("", STATUS.frame(review))
+            self.assertIn("docs PR creation failed", rendered)
+            self.assertIn("@orch plan approve approved-review", rendered)
+            self.assertIn("計画task 割当待ち", rendered)
+            self.assertIn("pipeline: plan=blocked停止", rendered)
+            self.assertIn("What should change?", rendered)
+            self.assertIn("質問に回答", rendered)
+            self.assertIn("planを作成", rendered)
+
+    def test_wide_frame_end_offset_includes_plan_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "tasks").mkdir()
+            for index in range(40):
+                (root / f"plans/plan-{index}.json").write_text(json.dumps({
+                    "plan_id": f"plan-{index}", "status": "draft", "title": f"Plan {index}",
+                }))
+            review = SimpleNamespace(render=lambda: [])
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((180, 32))), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS, "gh_limit_line", return_value="gh: cached"):
+                STATUS.frame(review)
+                self.assertGreater(STATUS.monitor_end_offset(), len(STATUS.task_records()))
+                tail = STATUS.ANSI.sub("", STATUS.frame(review, task_offset=STATUS.monitor_end_offset()))
+            self.assertIn("Plan 9", tail)
+
     def test_gh_limit_line_uses_cached_rate_limit_command(self):
         STATUS.GH_LIMIT_CACHE.update({"at": 0.0, "line": "gh: unavailable"})
         completed = subprocess.CompletedProcess([], 0, stdout="123/5000 remaining 4877 reset 2026-12-23 12:00:00 JST\n", stderr="")

@@ -110,6 +110,24 @@ def state_records(kind: str, root: Path | None = None) -> list[dict]:
     return records
 
 
+def interview_run_records(root: Path) -> list[dict]:
+    """Read recent interview runs without following an untrusted runs symlink."""
+    directory = root / "orchestrator" / "runs"
+    if not directory.is_dir() or directory.is_symlink():
+        return []
+    records = []
+    for path in sorted(directory.glob("*.json"))[-200:]:
+        if path.is_symlink():
+            continue
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(record, dict) and isinstance(record.get("run_id"), str) and SAFE_ID.fullmatch(record["run_id"]):
+            records.append(record)
+    return records
+
+
 def status_summary(records: list[dict], field: str = "status") -> str:
     counts: dict[str, int] = {}
     for record in records:
@@ -432,7 +450,7 @@ def workflow_plan_label(plan: dict, limit: int = 48, id_limit: int = 22) -> str:
 
 def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list[dict],
                         width: int, max_lines: int, offset: int = 0,
-                        show_all: bool = False) -> tuple[list[str], int]:
+                        show_all: bool = False, runs: list[dict] | None = None) -> tuple[list[str], int]:
     """Render concurrent workflows as a bounded, scrollable status list."""
     ordered_requirements = sorted(requirements, key=lambda row: (str(row.get("created_at") or ""), str(row.get("requirement_id") or "")))
     requirement_ids = {row.get("requirement_id"): f"I{index:02d}"
@@ -448,6 +466,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         plan_numbers[parent] = plan_numbers.get(parent, 0) + 1
         plan_ids[plan["plan_id"]] = f"{parent}-P{plan_numbers[parent]:02d}"
     ordered_tasks = sorted(tasks, key=lambda row: (str(row.get("created_at") or ""), str(row.get("task_id") or "")))
+    tasks_by_id = {task.get("task_id"): task for task in tasks if isinstance(task.get("task_id"), str)}
+    runs_by_id = {run.get("run_id"): run for run in (runs or []) if isinstance(run.get("run_id"), str)}
     task_ids: dict[str, str] = {}
     task_numbers: dict[str, int] = {}
     for task in ordered_tasks:
@@ -465,13 +485,31 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         if requirement.get("requirement_id") in linked:
             continue
         status = str(requirement.get("status") or "draft")
-        group = "Needs you" if requirement.get("confirmation_status") == "pending" else "Active"
+        interview = requirement.get("interview") if isinstance(requirement.get("interview"), dict) else {}
+        run = runs_by_id.get(interview.get("run_id"), {})
+        needs_answer = status == "needs_clarification" or run.get("state") == "awaiting_answer"
+        needs_confirmation = requirement.get("confirmation_status") != "confirmed" or run.get("state") == "awaiting_confirmation"
+        group = "Needs you" if needs_answer or needs_confirmation else "Active"
         if status in {"done", "approved"}:
             group = "Done"
         identity = requirement_ids.get(requirement.get("requirement_id"), workflow_display_id(requirement.get("requirement_id"), 18))
         title = short_text(requirement.get("title") or requirement.get("desired_outcome") or requirement.get("problem"), 200)
-        next_step = "人 · 要件を確認" if group == "Needs you" else "bot · 計画を作成"
+        next_step = ("人 · 質問に回答" if needs_answer else "人 · 要件summaryを確認"
+                     if group == "Needs you" else "bot · 計画を作成")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW", identity, title, "orch", "—", next_step))
+    linked_runs = {requirement.get("interview", {}).get("run_id") for requirement in requirements
+                   if isinstance(requirement.get("interview"), dict)}
+    for index, run in enumerate(sorted((runs or []), key=lambda row: (str(row.get("created_at") or ""), str(row.get("run_id") or ""))), len(ordered_requirements) + 1):
+        if run.get("run_id") in linked_runs or run.get("state") not in {"interactive", "awaiting_answer", "answered", "awaiting_confirmation"}:
+            continue
+        group = "Needs you" if run.get("state") in {"awaiting_answer", "awaiting_confirmation"} else "Active"
+        questions = run.get("questions") if isinstance(run.get("questions"), list) else []
+        first_question = questions[0].get("text") if questions and isinstance(questions[0], dict) else ""
+        title = short_text(run.get("summary") or first_question or "Interview", 200)
+        next_step = ("人 · 質問に回答" if run.get("state") == "awaiting_answer" else
+                     "人 · 要件summaryを確認" if group == "Needs you" else "bot · 次の質問を提示")
+        groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW",
+                              f"I{index:02d}", title, "orch", "—", next_step))
     for plan in ordered_plans:
         plan_id = plan.get("plan_id")
         if not isinstance(plan_id, str):
@@ -481,25 +519,30 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
         unfinished = any(task.get("plan_id") == plan_id and task.get("state") != "done"
-                         and task.get("task_status") != "done" for task in tasks)
+                         and task.get("task_status") != "done" and not task.get("superseded_by") for task in tasks)
+        action = plan_user_action(plan, tasks)
+        human_action = bool(action and (action.startswith(("人", "@orch plan approve", "taskを作成"))))
         if status == "approved" and unfinished:
             group, badge, next_step = "Active", "● APPROVED", "bot · ready taskを評価"
         elif status == "approved":
             group, badge, next_step = "Done", "✓ APPROVED", "bot · 完了"
-        elif blocked or review.get("status") in {"needs_human", "changes_requested"}:
+        elif blocked or human_action or review.get("status") == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
-            next_step = "人 · 停止理由を確認 → botが再試行" if blocked else "人 · review指摘を確認"
+            label = plan_action_label(action) if action else "review指摘を確認"
+            next_step = ("人 · 停止理由を確認 → botが再試行" if blocked else
+                         "人 · " + label.removeprefix("人:").removeprefix("人が"))
         elif review.get("status") in {"in_review", "reviewing", "pending"}:
             group, badge, next_step = "Active", "◇ IN REVIEW", "bot · 設計reviewを取り込む"
         else:
-            group, badge, next_step = "Queued", "○ DRAFT", "bot · plan-workを割当"
+            group, badge = "Queued", "○ DRAFT"
+            next_step = "bot · " + plan_action_label(action) if action else "bot · plan-workを割当"
         identity = plan_ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
         title = short_text(plan.get("title") or plan.get("requirement"), 200)
         stream = short_text(plan.get("workstream"), 10) if plan.get("workstream") else ""
         groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", "—", next_step))
     for task in ordered_tasks:
         task_id = task.get("task_id")
-        if not isinstance(task_id, str):
+        if not isinstance(task_id, str) or task.get("superseded_by"):
             continue
         status = task.get("state")
         progress = task.get("task_status")
@@ -517,17 +560,28 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             next_step = "agent · 計画docs・review" if task.get("plan_work") else "agent · 実装・test → PR"
         else:
             group, badge = "Queued", "○ PLANNED" if unapproved else "○ READY"
-            dependencies = task.get("depends_on") if isinstance(task.get("depends_on"), list) else []
-            pending = [dep for dep in dependencies if isinstance(dep, str) and not task_dependency_done(dep, {row.get("task_id"): row for row in tasks})]
-            next_step = ("bot · plan承認待ち" if unapproved else
-                         "bot · 依存taskを待つ" if pending else "bot · 空きworkerに割当")
+            if unapproved:
+                next_step = "人 · plan承認待ち"
+            elif task.get("plan_work"):
+                next_step = "bot · plan-workを割当"
+            elif not task.get("pipeline_managed"):
+                group, badge, next_step = "Needs you", "◆ UNTRACKED", "人 · taskの所有者/planを確認"
+            else:
+                reason = unassigned_reason(task, tasks_by_id, plans_by_id, tasks)
+                step = unassigned_next_step(reason)
+                if reason == "空きagent待ち":
+                    next_step = "bot · " + step
+                elif reason.startswith(("依存待ち=", "revision-review=pending", "plan=draft")):
+                    badge, next_step = "○ WAIT", "bot · " + step
+                else:
+                    group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · " + step
         identity = task_ids.get(task_id, workflow_display_id(task_id, 19, "task"))
         title = short_text(task.get("summary") or task.get("goal") or task_id, 200)
         agent = short_text(task.get("agent") or "—", 12)
         stream = short_text(parent_plan.get("workstream"), 10) if parent_plan.get("workstream") else ""
         groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", agent, next_step))
 
-    groups["Queued"].sort(key=lambda item: (0 if "空きworker" in item[5] else 1, item[1]))
+    groups["Queued"].sort(key=lambda item: (0 if item[0] == "○ READY" else 1, item[1]))
 
     counts = {name: len(values) for name, values in groups.items()}
     header = f"計画・設計・タスク  {counts['Active']} active / {counts['Needs you']} needs you / {counts['Queued']} queued / {counts['Done']} done"
@@ -747,18 +801,7 @@ def _pipeline_active_items(root: Path, requirements: list[dict], plan_records: l
     for task in records:
         if isinstance(task.get("plan_id"), str) and SAFE_ID.fullmatch(task["plan_id"]) and task.get("plan_work") is not True:
             task_by_plan.setdefault(task["plan_id"], []).append(task)
-    run_records: dict[str, dict] = {}
-    run_dir = root / "orchestrator" / "runs"
-    if run_dir.is_dir() and not run_dir.is_symlink():
-        for path in sorted(run_dir.glob("*.json"))[-200:]:
-            if path.is_symlink():
-                continue
-            try:
-                run = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, TypeError, json.JSONDecodeError):
-                continue
-            if isinstance(run, dict) and isinstance(run.get("run_id"), str) and SAFE_ID.fullmatch(run["run_id"]):
-                run_records[run["run_id"]] = run
+    run_records = {run["run_id"]: run for run in interview_run_records(root)}
 
     items: list[tuple[str, str]] = []
     seen_requirements: set[str] = set()

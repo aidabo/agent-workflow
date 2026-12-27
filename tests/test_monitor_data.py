@@ -1434,7 +1434,7 @@ class MonitorDataTests(unittest.TestCase):
         requirements = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
         plans = [{"plan_id": "plan-one", "requirement_id": "interview-one", "status": "draft",
                   "workstream": "github-app", "title": "Phase 0 docs"}]
-        tasks = [{"task_id": "task-one", "plan_id": "plan-one", "state": "idle",
+        tasks = [{"task_id": "task-one", "plan_id": "plan-one", "pipeline_managed": True, "state": "idle",
                   "task_status": "ready", "summary": "Unapproved work"}]
         normal = "\n".join(workflow_list_lines(requirements, plans, tasks, 180, 10)[0])
         expanded = "\n".join(workflow_list_lines(requirements, plans, tasks, 180, 10, show_all=True)[0])
@@ -1449,4 +1449,52 @@ class MonitorDataTests(unittest.TestCase):
                   "summary": "Legacy work"}]
         rendered = "\n".join(workflow_list_lines([], [], tasks, 160, 10)[0])
         self.assertIn("Legacy work", rendered)
-        self.assertIn("空きworker", rendered)
+        self.assertIn("UNTRACKED", rendered)
+        self.assertIn("所有者/planを確認", rendered)
+
+    def test_concurrent_workflow_list_keeps_reviewed_draft_plan_with_human(self):
+        requirement = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
+        for pr_state, expected in (("OPEN", "docs PRをmerge"), ("MERGED", "内容確認→approve")):
+            with self.subTest(pr_state=pr_state):
+                plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "draft",
+                        "workflow_contract": "v1", "ai_review": {"status": "approved", "pr_state": pr_state},
+                        "task_ids": ["task-one"]}
+                task = {"task_id": "task-one", "plan_id": "plan-one", "pipeline_managed": True,
+                        "state": "idle", "task_status": "ready"}
+                rendered = "\n".join(workflow_list_lines(requirement, [plan], [task], 180, 10)[0])
+                self.assertIn("Needs you", rendered)
+                self.assertIn(expected, rendered)
+                self.assertNotIn("bot · plan-workを割当", rendered)
+
+    def test_concurrent_workflow_list_omits_superseded_task_and_checks_assignment_blocks(self):
+        requirement = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
+        plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "approved"}
+        tasks = [
+            {"task_id": "old", "plan_id": "plan-one", "superseded_by": "new", "state": "needs_human"},
+            {"task_id": "new", "plan_id": "plan-one", "state": "done", "task_status": "done"},
+            {"task_id": "revision", "plan_id": "plan-one", "pipeline_managed": True, "state": "idle",
+             "task_status": "ready", "previous_task_id": "old", "summary": "Revision pending"},
+            {"task_id": "tracking", "plan_id": "plan-one", "pipeline_managed": True, "state": "idle",
+             "task_status": "ready", "phase": "docs", "summary": "Tracking missing"},
+            {"task_id": "missing", "plan_id": "plan-unknown", "pipeline_managed": True, "state": "idle",
+             "task_status": "ready", "summary": "Plan missing"},
+        ]
+        rendered = "\n".join(workflow_list_lines(requirement, [plan], tasks, 180, 20)[0])
+        self.assertNotIn(" old ", rendered)
+        self.assertIn("Revision pending", rendered)
+        self.assertIn("revision再レビュー", rendered)
+        self.assertIn("Tracking missing", rendered)
+        self.assertIn("lifecycle_status", rendered)
+        self.assertIn("Plan missing", rendered)
+        self.assertIn("planの作成/登録", rendered)
+
+    def test_concurrent_workflow_list_shows_interview_answer_waiting(self):
+        requirement = [{"requirement_id": "interview-one", "status": "needs_clarification",
+                        "desired_outcome": "Clarify API", "interview": {"run_id": "run-one"}}]
+        run = {"run_id": "run-one", "state": "awaiting_answer", "questions": [{"text": "Which API?"}]}
+        rendered = "\n".join(workflow_list_lines(requirement, [], [], 180, 10, runs=[run])[0])
+        self.assertIn("I01", rendered)
+        self.assertIn("Needs you", rendered)
+        self.assertIn("質問に回答", rendered)
+        orphan = "\n".join(workflow_list_lines([], [], [], 180, 10, runs=[run])[0])
+        self.assertIn("Which API?", orphan)
