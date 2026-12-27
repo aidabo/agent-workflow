@@ -2939,7 +2939,10 @@ def command_summary(args: argparse.Namespace) -> int:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(result["markdown"], encoding="utf-8")
         result["output"] = str(output)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.markdown:
+        print(result["markdown"])
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -3616,11 +3619,12 @@ def main(argv: list[str] | None = None) -> int:
     workspace_inspect.add_argument("--docs-dir", default="docs")
     workspace_inspect.add_argument("--max-files", type=int, default=200)
     summary = sub.add_parser("summary")
-    summary.add_argument("--workspace", default=".")
+    summary.add_argument("-w", "--workspace", default=".")
     summary.add_argument("--state-root")
-    summary.add_argument("--plan-id")
+    summary.add_argument("-p", "--plan-id")
     summary.add_argument("--output")
     summary.add_argument("--force", action="store_true")
+    summary.add_argument("-m", "--markdown", action="store_true")
     workflow_artifacts = sub.add_parser("workflow-artifacts")
     workflow_artifacts.add_argument("--workspace", default=".")
     workflow_artifacts.add_argument("--state-root")

@@ -81,7 +81,7 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("@orch task plan-work-one", rendered)
         self.assertNotIn("bot · stale claim解放", rendered)
 
-    def test_minimum_wide_frame_keeps_human_task_and_overflow_notice_with_many_reviews(self):
+    def test_minimum_wide_frame_keeps_human_actions_scrollable_with_many_reviews(self):
         plans = [{"plan_id": f"plan-{index}", "status": "draft",
                   "workflow_automation": {"blocked": {"retryable": True, "no_docs_pr": True}}}
                  for index in range(4)]
@@ -96,9 +96,13 @@ class MonitorFrameTests(unittest.TestCase):
             rendered = STATUS.ANSI.sub("", STATUS.concurrent_workflow_frame(
                 SimpleNamespace(), [task], ["codex busy", "claude busy", "deepseek busy"],
                 review_lines, plans, [], 32, 160, False, 0))
+            tail = STATUS.ANSI.sub("", STATUS.concurrent_workflow_frame(
+                SimpleNamespace(), [task], ["codex busy", "claude busy", "deepseek busy"],
+                review_lines, plans, [], 32, 160, False, STATUS.monitor_end_offset()))
         self.assertLessEqual(len(rendered.splitlines()), 32)
-        self.assertIn("@orch task stale-task", rendered)
-        self.assertIn("… 他", rendered)
+        self.assertIn("plan-0 docs未生成", rendered)
+        self.assertIn("@orch task stale-task", tail)
+        self.assertNotIn("pipeline:", rendered)
 
     def test_wide_frame_uses_concurrent_status_list(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,7 +135,7 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertNotIn("FLOW interview", rendered)
             self.assertLessEqual(len(lines), 40)
 
-    def test_wide_frame_keeps_warning_command_notice_event_and_interview(self):
+    def test_wide_frame_shows_only_human_actions_beside_needs_you(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for kind in ("requirements", "plans", "tasks", "orchestrator/runs", "pipeline"):
@@ -166,13 +170,13 @@ class MonitorFrameTests(unittest.TestCase):
                  patch.object(STATUS, "PLAN_WORK_NOTICE", "割当待ち"), \
                  patch.object(STATUS, "WORKFLOW_PIPELINE_NOTICE", "plan=blocked停止"):
                 rendered = STATUS.ANSI.sub("", STATUS.frame(review))
-            self.assertIn("docs PR creation failed", rendered)
+            self.assertIn("agent-status summary -w", rendered)
             self.assertIn("@orch plan approve approved-review", rendered)
-            self.assertIn("計画task 割当待ち", rendered)
-            self.assertIn("pipeline: plan=blocked停止", rendered)
+            self.assertNotIn("計画task 割当待ち", rendered)
+            self.assertNotIn("pipeline: plan=blocked停止", rendered)
             self.assertIn("What should change?", rendered)
             self.assertIn("質問に回答", rendered)
-            self.assertIn("planを作成", rendered)
+            self.assertIn("@orch status", rendered)
 
     def test_wide_frame_end_offset_includes_plan_rows(self):
         with tempfile.TemporaryDirectory() as tmp:

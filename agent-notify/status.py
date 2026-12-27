@@ -40,7 +40,7 @@ from pathlib import Path
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agent_workflow.context import check_path, context_projects, expand_path, resolve_context_data
-from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, interview_run_records, is_assignment_pending, is_pipeline_unassigned, pipeline_event_lines, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_attention_lines, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_selected_plan, workflow_warning_line
+from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, interview_run_records, is_assignment_pending, is_pipeline_unassigned, pipeline_event_lines, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_attention_entries, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_selected_plan, workflow_warning_line
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -1032,26 +1032,11 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     auto_assign_enabled = (os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
                            and bool(os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").strip())
                            and not (state_root() / "auto-assign.disabled").exists())
-    other_extras = []
-    warning = workflow_warning_line(plans, columns)
-    if warning:
-        other_extras.append(warning)
-        action = workflow_human_action_line(plans)
-        if action:
-            other_extras.append(truncate_display(action, columns))
-    if PLAN_WORK_NOTICE:
-        other_extras.append(truncate_display(f"  計画task {PLAN_WORK_NOTICE}", columns))
-    if WORKFLOW_PIPELINE_NOTICE:
-        other_extras.append(truncate_display(f"  pipeline: {WORKFLOW_PIPELINE_NOTICE}", columns))
-    other_extras.extend(truncate_display(line, columns) for line in pipeline_event_lines(state_root(), 2))
-    other_extras = other_extras[:max(0, rows - fixed - 5)]
-    attention_budget = max(1, min(8, rows - fixed - len(other_extras) - 4))
-    extras = workflow_attention_lines(requirements, plans, records, columns,
-                                      max_lines=attention_budget, auto_assign_enabled=auto_assign_enabled) + other_extras
-    list_budget = max(4, rows - fixed - len(extras))
+    list_budget = max(4, rows - fixed)
+    details = workflow_attention_entries(requirements, plans, records, columns, auto_assign_enabled)
     workflow_lines, max_offset = workflow_list_lines(
         requirements, plans, records, columns, list_budget, task_offset, task_view_all,
-        interview_run_records(state_root()), auto_assign_enabled,
+        interview_run_records(state_root()), auto_assign_enabled, details,
     )
     LAST_TASK_OFFSET = min(max(0, task_offset), max_offset)
     LAST_TASK_MAX_OFFSET = max_offset
@@ -1069,7 +1054,6 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
         *provider_lines,
         *([f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []),
         *review_lines[:review_count], "", section_rule(columns), *styled,
-        *(color_workflow_warning(color_human_next_action(line)) for line in extras),
     )[:rows])
 
 

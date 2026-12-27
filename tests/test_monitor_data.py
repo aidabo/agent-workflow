@@ -1500,23 +1500,23 @@ class MonitorDataTests(unittest.TestCase):
         orphan = "\n".join(workflow_list_lines([], [], [], 180, 10, runs=[run])[0])
         self.assertIn("Which API?", orphan)
 
-    def test_attention_lines_name_docs_location_and_full_commands(self):
+    def test_attention_lines_link_github_docs_and_show_approval_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
-            document = repo / "docs/workflows/plan-one/plan.md"
-            document.parent.mkdir(parents=True)
-            document.write_text("# Plan\n")
-            reviewed = {"plan_id": "plan-one", "status": "draft", "repo_dir": str(repo),
+            manifest = repo / "docs/workflows/plan-one/workflow.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(json.dumps({"docs_pr": {"url": "https://github.com/owner/repo/pull/17"}}))
+            reviewed = {"plan_id": "plan-one", "status": "draft", "repo_dir": str(repo), "repo": "owner/repo",
                         "workflow_contract": "v1", "task_ids": ["task-one"],
                         "ai_review": {"status": "approved", "pr_state": "MERGED"}}
             task = {"task_id": "task-one", "plan_id": "plan-one", "pipeline_managed": True,
                     "state": "idle", "task_status": "ready"}
             lines = workflow_attention_lines([], [reviewed], [task], 180)
-            self.assertIn(str(document), "\n".join(lines))
+            self.assertIn("https://github.com/owner/repo/pull/17", "\n".join(lines))
             self.assertIn("@orch plan approve plan-one", "\n".join(lines))
-            self.assertEqual(workflow_docs_location(reviewed), str(document))
-            document.unlink()
-            self.assertIn("未生成", workflow_docs_location(reviewed))
+            self.assertEqual(workflow_docs_location(reviewed), "https://github.com/owner/repo/pull/17")
+            manifest.unlink()
+            self.assertEqual(workflow_docs_location(reviewed), "未生成")
 
     def test_attention_lines_show_retry_and_stale_task_inspection(self):
         plan = {"plan_id": "plan-one", "status": "draft", "repo": "aidabo/agent-workflow",
@@ -1524,7 +1524,8 @@ class MonitorDataTests(unittest.TestCase):
                                                      "no_docs_pr": True}}}
         task = {"task_id": "task-one", "plan_id": "plan-one", "state": "stale", "agent": "codex"}
         rendered = "\n".join(workflow_attention_lines([], [plan], [task], 180))
-        self.assertIn("docs: 未生成", rendered)
+        self.assertIn("docs未生成", rendered)
+        self.assertIn("agent-status summary -w", rendered)
         self.assertIn("workflow-pipeline-advance --retry --plan-id plan-one", rendered)
         self.assertIn("@orch task task-one", rendered)
 
@@ -1563,7 +1564,7 @@ class MonitorDataTests(unittest.TestCase):
         malformed = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
         self.assertIn("依存PRの後継taskを作成/確認", malformed)
 
-    def test_attention_overflow_retains_task_and_plan_actions(self):
+    def test_attention_overflow_points_to_scrollable_rows(self):
         plans = [{"plan_id": f"plan-{index}", "status": "draft",
                   "workflow_automation": {"blocked": {"retryable": True, "no_docs_pr": True}}}
                  for index in range(4)]
@@ -1571,12 +1572,11 @@ class MonitorDataTests(unittest.TestCase):
         lines = workflow_attention_lines([], plans, [task], 180)
         rendered = "\n".join(lines)
         self.assertEqual(len(lines), 8)
-        self.assertIn("@orch task stale-task", rendered)
-        self.assertIn("plan-0 docs:", rendered)
+        self.assertIn("plan-0 docs未生成", rendered)
         self.assertIn("workflow-pipeline-advance --retry --plan-id plan-0", rendered)
-        self.assertIn("他 1 件（@orch status）", rendered)
+        self.assertIn("他の操作は一覧をスクロール", rendered)
 
-    def test_long_docs_path_and_command_wrap_without_losing_id(self):
+    def test_long_docs_command_wrap_without_exposing_local_path(self):
         plan_id = "plan-interview-01234567-89ab-cdef-0123-456789abcdef"
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / ("a" * 80) / "repo"
@@ -1585,7 +1585,8 @@ class MonitorDataTests(unittest.TestCase):
             lines = workflow_attention_lines([], [plan], [], 160)
             self.assertTrue(all(display_width(line) <= 160 for line in lines))
             joined = "".join(line.strip() for line in lines)
-            self.assertIn(str(repo / "docs/workflows" / plan_id / "plan.md"), joined)
+            self.assertNotIn(str(repo), joined)
+            self.assertIn("agent-status summary -w", joined)
             self.assertIn(f"--plan-id {plan_id}", joined)
 
     def test_stale_plan_work_without_eligible_plan_needs_human_but_legacy_requirement_does_not(self):
