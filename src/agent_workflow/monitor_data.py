@@ -533,7 +533,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
                         width: int, max_lines: int, offset: int = 0,
                         show_all: bool = False, runs: list[dict] | None = None,
                         auto_assign_enabled: bool = True,
-                        human_details: dict[str, list[str]] | None = None) -> tuple[list[str], int]:
+                        human_details: dict[tuple[str, str], list[str]] | None = None) -> tuple[list[str], int]:
     """Render concurrent workflows as a bounded, scrollable status list."""
     compact_ids = workflow_compact_ids(requirements, plans, tasks)
     ordered_requirements = sorted(requirements, key=lambda row: (str(row.get("created_at") or ""), str(row.get("requirement_id") or "")))
@@ -544,7 +544,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
     tasks_by_id = {task.get("task_id"): task for task in tasks if isinstance(task.get("task_id"), str)}
     runs_by_id = {run.get("run_id"): run for run in (runs or []) if isinstance(run.get("run_id"), str)}
 
-    groups: dict[str, list[tuple[str, str, str, str, str, str]]] = {
+    groups: dict[str, list[tuple[str, str, str, str, str, str, tuple[str, str]]]] = {
         "Needs you": [], "Active": [], "Queued": [], "Done": [],
     }
     linked = {plan.get("requirement_id") for plan in plans}
@@ -563,7 +563,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         title = short_text(requirement.get("title") or requirement.get("desired_outcome") or requirement.get("problem"), 200)
         next_step = ("人 · 質問に回答" if needs_answer else "人 · 要件summaryを確認"
                      if group == "Needs you" else "bot · 計画を作成")
-        groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW", identity, title, "orch", "—", next_step))
+        groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW", identity, title, "orch", "—", next_step,
+                              ("requirement", str(requirement.get("requirement_id") or ""))))
     linked_runs = {requirement.get("interview", {}).get("run_id") for requirement in requirements
                    if isinstance(requirement.get("interview"), dict)}
     for index, run in enumerate(sorted((runs or []), key=lambda row: (str(row.get("created_at") or ""), str(row.get("run_id") or ""))), len(ordered_requirements) + 1):
@@ -576,7 +577,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         next_step = ("人 · 質問に回答" if run.get("state") == "awaiting_answer" else
                      "人 · 要件summaryを確認" if group == "Needs you" else "bot · 次の質問を提示")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW",
-                              f"I{index:02d}", title, "orch", "—", next_step))
+                              f"I{index:02d}", title, "orch", "—", next_step, ("run", str(run.get("run_id") or ""))))
     for plan in ordered_plans:
         plan_id = plan.get("plan_id")
         if not isinstance(plan_id, str):
@@ -619,7 +620,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         identity = compact_ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
         title = short_text(plan.get("title") or plan.get("requirement"), 200)
         stream = short_text(plan.get("workstream"), 10) if plan.get("workstream") else ""
-        groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", "—", next_step))
+        groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", "—", next_step,
+                              ("plan", plan_id)))
     for task in ordered_tasks:
         task_id = task.get("task_id")
         if not isinstance(task_id, str) or task.get("superseded_by"):
@@ -666,7 +668,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         title = short_text(task.get("summary") or task.get("goal") or task_id, 200)
         agent = short_text(task.get("agent") or "—", 12)
         stream = short_text(parent_plan.get("workstream"), 10) if parent_plan.get("workstream") else ""
-        groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", agent, next_step))
+        groups[group].append((badge, identity, title, f"orch/{stream}" if stream else "orch", agent, next_step,
+                              ("task", task_id)))
 
     groups["Queued"].sort(key=lambda item: (0 if item[0] == "○ READY" else 1, item[1]))
 
@@ -679,8 +682,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         value = truncate_display(value, size)
         return value + " " * max(0, size - display_width(value))
 
-    def row(values: tuple[str, str, str, str, str, str]) -> str:
-        badge, identity, title, bot, agent, next_step = values
+    def row(values: tuple[str, str, str, str, str, str, tuple[str, str]]) -> str:
+        badge, identity, title, bot, agent, next_step, _source = values
         return "  ".join((cell(badge, 15), cell(identity, 20), cell(title, title_width),
                           cell(bot, 16), cell(agent, 12), truncate_display(next_step, next_width)))
 
@@ -692,12 +695,12 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         for item in values:
             body.append(row(item))
             if name == "Needs you" and human_details is not None:
-                body.extend(human_details.get(item[1],
+                body.extend(human_details.get(item[6],
                                           workflow_attention_entry(item[1], "確認", "@orch status", width)))
     capacity = max(0, max_lines - 2)
     max_offset = max(0, len(body) - capacity)
     offset = min(max(0, offset), max_offset)
-    lines = [header, row(("STATUS", "ID", "TITLE", "BOT", "AGENT LLM", "NEXT / 実行者"))]
+    lines = [header, row(("STATUS", "ID", "TITLE", "BOT", "AGENT LLM", "NEXT / 実行者", ("", "")))]
     return (lines + body[offset:offset + capacity])[:max_lines], max_offset
 
 
@@ -705,7 +708,7 @@ def workflow_docs_location(plan: dict) -> str:
     """Return the GitHub docs PR URL when its manifest records one."""
     plan_id = plan.get("plan_id")
     if not isinstance(plan_id, str) or not SAFE_ID.fullmatch(plan_id):
-        return "未生成"
+        return "docs PR未作成"
     relative = Path("docs") / "workflows" / plan_id / "workflow.json"
     repo_dir = plan.get("repo_dir")
     if isinstance(repo_dir, str) and repo_dir:
@@ -724,7 +727,7 @@ def workflow_docs_location(plan: dict) -> str:
             if isinstance(url, str) and isinstance(repo, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) \
                     and re.fullmatch(rf"https://github\.com/{re.escape(repo)}/pull/[0-9]+", url):
                 return url
-    return "未生成"
+    return "docs PR未作成"
 
 
 def workflow_attention_entry(label: str, kind: str, value: str, width: int) -> list[str]:
@@ -747,21 +750,11 @@ def workflow_attention_entry(label: str, kind: str, value: str, width: int) -> l
     return lines
 
 
-def workflow_attention_lines(requirements: list[dict], plans: list[dict], tasks: list[dict],
-                             width: int, max_lines: int = 8, auto_assign_enabled: bool = True) -> list[str]:
-    """Return only human-stop details; never expose local docs paths."""
-    entries = workflow_attention_entries(requirements, plans, tasks, width, auto_assign_enabled)
-    lines = [line for details in entries.values() for line in details]
-    if len(lines) <= max_lines:
-        return lines
-    return lines[:max(0, max_lines - 1)] + [truncate_display("  … 他の操作は一覧をスクロール", width)]
-
-
 def workflow_attention_entries(requirements: list[dict], plans: list[dict], tasks: list[dict],
-                               width: int, auto_assign_enabled: bool = True) -> dict[str, list[str]]:
+                               width: int, auto_assign_enabled: bool = True) -> dict[tuple[str, str], list[str]]:
     """Attach one copyable inspection line to each Needs you row."""
     ids = workflow_compact_ids(requirements, plans, tasks)
-    entries: dict[str, list[str]] = {}
+    entries: dict[tuple[str, str], list[str]] = {}
     tasks_by_id = {task.get("task_id"): task for task in tasks if isinstance(task.get("task_id"), str)}
     plans_by_id = {plan.get("plan_id"): plan for plan in plans if isinstance(plan.get("plan_id"), str)}
     requirements_by_id = {requirement.get("requirement_id"): requirement for requirement in requirements}
@@ -770,7 +763,7 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
         if isinstance(requirement_id, str) and (requirement.get("confirmation_status") == "pending"
                                                 or requirement.get("status") == "needs_clarification"):
             label = ids.get(requirement_id, workflow_display_id(requirement_id, 18))
-            entries[label] = workflow_attention_entry(label, "確認", "@orch status", width)
+            entries[("requirement", requirement_id)] = workflow_attention_entry(label, "確認", "@orch status", width)
     for plan in plans:
         plan_id = plan.get("plan_id")
         if not isinstance(plan_id, str):
@@ -786,7 +779,7 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
                 if ready:
                     command = f"@orch assign {copyable_id(ready.get('task_id'))} <agent>"
             if command and command.startswith("@orch assign"):
-                entries[label] = workflow_attention_entry(label, "操作", command, width)
+                entries[("plan", plan_id)] = workflow_attention_entry(label, "操作", command, width)
             continue
         if plan.get("status") != "draft":
             continue
@@ -798,15 +791,22 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
         command = plan_action_command(action)
         if blocked.get("retryable") is True:
             command = f"agent-status workflow-pipeline-advance --retry --plan-id {copyable_id(plan_id)}"
-        if docs == "未生成":
-            workspace = shlex.quote(os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd()))
-            inspect = f"agent-status summary -w {workspace} -p {copyable_id(plan_id)} -m"
-            entry = workflow_attention_entry(label, "docs未生成・内容確認", inspect, width)
+        entry = []
+        if blocked.get("reason"):
+            entry.extend(workflow_attention_entry(label, "停止理由", short_text(blocked["reason"], 1_000_000), width))
+        if docs == "docs PR未作成":
+            workspace = Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())).expanduser().resolve()
+            inspect = f"agent-status summary -w {shlex.quote(str(workspace))} -p {copyable_id(plan_id)} -m"
+            if os.environ.get("AGENT_WORKFLOW_STATE_ROOT"):
+                explicit_root = Path(os.environ["AGENT_WORKFLOW_STATE_ROOT"]).expanduser().resolve()
+                if explicit_root != workspace / ".agent-workflow" / "state":
+                    inspect += f" -s {shlex.quote(str(explicit_root))}"
+            entry.extend(workflow_attention_entry(label, "docs PR未作成・内容確認", inspect, width))
         else:
-            entry = workflow_attention_entry(label, "GitHub docs", docs, width)
+            entry.extend(workflow_attention_entry(label, "GitHub docs", docs, width))
         if command:
             entry.extend(workflow_attention_entry(label, "操作", command, width))
-        entries[label] = entry
+        entries[("plan", plan_id)] = entry
     for task in tasks:
         task_id = task.get("task_id")
         if not isinstance(task_id, str) or task.get("superseded_by"):
@@ -818,21 +818,21 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             if recoverable_stale_plan_work(task, plan, requirement, auto_assign_enabled):
                 continue
         if task.get("state") in {"stale", "blocked", "waiting_user", "needs_human"} or task.get("task_status") == "needs_human":
-            entries[label] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
+            entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
         elif task.get("plan_work") is not True and task.get("pipeline_managed") is True \
                 and unassigned_reason(task, tasks_by_id, plans_by_id, tasks).startswith("依存PR未mergeでclose="):
-            entries[label] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
+            entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
         elif not auto_assign_enabled and task.get("plan_work") is not True and is_pipeline_unassigned(task) \
                 and unassigned_reason(task, tasks_by_id, plans_by_id, tasks) == "空きagent待ち":
-            entries[label] = workflow_attention_entry(label, "操作", f"@orch assign {copyable_id(task_id)} <agent>", width)
+            entries[("task", task_id)] = workflow_attention_entry(label, "操作", f"@orch assign {copyable_id(task_id)} <agent>", width)
         elif task.get("state") not in {"done", "busy"} and task.get("task_status") not in {"done", "in_progress"} \
                 and not task.get("agent") and task.get("plan_work") is not True and not task.get("pipeline_managed"):
-            entries[label] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
+            entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
         elif task.get("state") not in {"done", "busy"} and task.get("task_status") not in {"done", "in_progress"} \
                 and not task.get("agent") and task.get("plan_work") is not True and task.get("pipeline_managed"):
             reason = unassigned_reason(task, tasks_by_id, plans_by_id, tasks)
             if reason != "空きagent待ち" and not reason.startswith(("依存待ち=", "revision-review=pending", "plan=draft")):
-                entries[label] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
+                entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
     return entries
 
 

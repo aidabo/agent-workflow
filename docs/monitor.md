@@ -142,13 +142,20 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 幅160列以上・高さ32行以上のboardは、計画・設計・taskを`Needs you`、`Active`、`Queued`、`Done`の一覧で表示する。列は`STATUS | ID | TITLE | BOT | AGENT LLM | NEXT / 実行者`で、planの親行とtask行を同時に表示する。cross-review行を先に確保し、残りを一覧に使う。`a`で完了と未承認planのtaskを含む全件表示へ切り替え、`j/k`でスクロールする。既定表示では未承認planの実装taskを割当可能なREADYとして扱わず、plan行に停止理由を示す。幅・高さが足りない場合は従来の短い表示を使う。
 
-ワイド一覧では、`Needs you`の行の直下だけに確認先・操作を表示する。docs PRの`workflow.json`にGitHub URLが記録されていればそのURLを示す。未生成ならローカルの作成予定pathは出さず、`agent-status summary -w <workspace> -p <plan-id> -m`で現状のplan内容を端末に表示する。再試行可能な停止には`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`、承認待ちには`@orch plan approve <plan-id>`、stale/blockedのtaskには`@orch task <task-id>`を示す。長いコマンドは折り返し、完全IDを維持する。警告、計画task通知、pipeline eventはこの一覧に重複表示しないため、`Queued`まで見える行数を確保する。staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`Needs you`にして`@orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。
+ワイド一覧では、`Needs you`の行の直下だけに確認先・操作を表示する。docs PRの`workflow.json`にGitHub URLが記録されていればそのURLを示す。docs PRがまだ作られていない場合はローカルの作成予定pathを出さず、`agent-status summary -w <workspace> -p <plan-id> -m`で現状のplan内容を端末に表示する。別のstate rootを使う場合は`-s <state-root>`も付ける。停止したplanには理由の全文を示し、再試行可能なら`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`を続ける。承認待ちには`@orch plan approve <plan-id>`、stale/blockedのtaskには`@orch task <task-id>`を示す。長いコマンドは折り返し、完全IDを維持する。警告、計画task通知、pipeline eventはこの一覧に表示しない。停止理由と確認コマンドは対応する`Needs you`行で見られる。staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`Needs you`にして`@orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。表示用の短いIDが衝突しても、操作は完全IDで対象へ結び付ける。
 
 ```text
 Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · @orch taskで割当を確認
 Active     ● APPROVED   I02-P01       GitHub App Phase 0  orch/github-app  —  bot · ready taskを評価
 Queued     ○ READY      I02-P01-T002  Webhook設計         orch/github-app  —  bot · 空きagentへ割当
+
+Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 · dirty worktree確認→retry
+             I03-P01 停止理由: docs PR creation failed: target repository worktree is dirty
+             I03-P01 docs PR未作成・内容確認: agent-status summary -w <workspace> -p <plan-id> -m
+             I03-P01 操作: agent-status workflow-pipeline-advance --retry --plan-id <plan-id>
 ```
+
+`summary -m`を実行すると、`# Workflow summary: ...`から始まる仕様、現在のreview状態、task一覧をMarkdownで表示する。
 
 `Needs you`は要件への回答・plan承認・実装stale・割当記録の修復など人の操作、`Active`は実行中の作業と未完了taskを持つ承認済みplan、`Queued`は依存・review・空きagent待ちを表す。
 

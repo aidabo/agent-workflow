@@ -100,7 +100,7 @@ class MonitorFrameTests(unittest.TestCase):
                 SimpleNamespace(), [task], ["codex busy", "claude busy", "deepseek busy"],
                 review_lines, plans, [], 32, 160, False, STATUS.monitor_end_offset()))
         self.assertLessEqual(len(rendered.splitlines()), 32)
-        self.assertIn("plan-0 docs未生成", rendered)
+        self.assertIn("plan-0 docs PR未作成", rendered)
         self.assertIn("@orch task stale-task", tail)
         self.assertNotIn("pipeline:", rendered)
 
@@ -171,6 +171,7 @@ class MonitorFrameTests(unittest.TestCase):
                  patch.object(STATUS, "WORKFLOW_PIPELINE_NOTICE", "plan=blocked停止"):
                 rendered = STATUS.ANSI.sub("", STATUS.frame(review))
             self.assertIn("agent-status summary -w", rendered)
+            self.assertIn("停止理由: docs PR creation failed: target worktree is dirty", rendered)
             self.assertIn("@orch plan approve approved-review", rendered)
             self.assertNotIn("計画task 割当待ち", rendered)
             self.assertNotIn("pipeline: plan=blocked停止", rendered)

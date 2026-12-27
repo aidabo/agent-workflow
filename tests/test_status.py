@@ -31,6 +31,19 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main(["summary", "-w", tmp, "-p", "plan-one", "-m"]), 0)
         self.assertEqual(output.getvalue(), "# Plan\n\nReview the design.\n")
 
+    def test_summary_markdown_supports_plan_without_linked_requirement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "state"
+            (state / "plans").mkdir(parents=True)
+            (state / "plans/plan-one.json").write_text(json.dumps({
+                "plan_id": "plan-one", "status": "draft", "title": "Ad hoc plan",
+                "requirement": "Fix the monitor", "task_ids": [],
+            }))
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(["summary", "-w", tmp, "-s", str(state), "-p", "plan-one", "-m"]), 0)
+        self.assertIn("requirement: 未連携", output.getvalue())
+        self.assertIn("Fix the monitor", output.getvalue())
+
     def _auto_plan_fixture(self, workspace: Path, risk: str = "low"):
         root = workspace / ".agent-workflow/state"
         for directory in ("plans", "requirements", "tasks", "agents"):

@@ -50,8 +50,15 @@ def _depends_on(task: dict[str, Any]) -> str:
 def render_workflow_summary(root: Path, plan_id: str | None = None) -> dict[str, Any]:
     plan = _choose_plan(root, plan_id)
     resolved_plan_id = safe_id(str(plan.get("plan_id") or ""), "plan_id")
-    requirement_id = safe_id(str(plan.get("requirement_id") or ""), "requirement_id")
-    requirement = _read_record(root / "requirements" / f"{requirement_id}.json", "requirement")
+    raw_requirement_id = plan.get("requirement_id")
+    if raw_requirement_id:
+        requirement_id = safe_id(str(raw_requirement_id), "requirement_id")
+        requirement = _read_record(root / "requirements" / f"{requirement_id}.json", "requirement")
+        requirement_line = f"- requirement: `{requirement_id}` ({requirement.get('status', 'unknown')})"
+    else:
+        requirement_id = None
+        requirement = {"problem": plan.get("requirement"), "desired_outcome": plan.get("title")}
+        requirement_line = "- requirement: 未連携（plan作成時の記述を表示）"
     task_ids = plan.get("task_ids") or []
     if not isinstance(task_ids, list):
         raise ValueError(f"plan has invalid task_ids: {resolved_plan_id}")
@@ -63,7 +70,7 @@ def render_workflow_summary(root: Path, plan_id: str | None = None) -> dict[str,
     lines = [
         f"# Workflow summary: {plan.get('title') or resolved_plan_id}",
         "",
-        f"- requirement: `{requirement_id}` ({requirement.get('status', 'unknown')})",
+        requirement_line,
         f"- plan: `{resolved_plan_id}` ({plan.get('status', 'unknown')})",
         "",
         "## 仕様",
