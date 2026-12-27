@@ -1028,23 +1028,30 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     """Give concurrent workflows one row each while retaining the PR board."""
     global LAST_TASK_OFFSET, LAST_TASK_MAX_OFFSET
     review_count = preferred_review_rows(len(review_lines), rows, recent_done_review_count(review_lines))
-    extras = workflow_attention_lines(requirements, plans, records, columns)
+    fixed = 2 + len(agents) + int(bool(review_lines)) + review_count + 2
+    auto_assign_enabled = (os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
+                           and bool(os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").strip())
+                           and not (state_root() / "auto-assign.disabled").exists())
+    other_extras = []
     warning = workflow_warning_line(plans, columns)
     if warning:
-        extras.append(warning)
+        other_extras.append(warning)
         action = workflow_human_action_line(plans)
         if action:
-            extras.append(truncate_display(action, columns))
+            other_extras.append(truncate_display(action, columns))
     if PLAN_WORK_NOTICE:
-        extras.append(truncate_display(f"  計画task {PLAN_WORK_NOTICE}", columns))
+        other_extras.append(truncate_display(f"  計画task {PLAN_WORK_NOTICE}", columns))
     if WORKFLOW_PIPELINE_NOTICE:
-        extras.append(truncate_display(f"  pipeline: {WORKFLOW_PIPELINE_NOTICE}", columns))
-    extras.extend(truncate_display(line, columns) for line in pipeline_event_lines(state_root(), 2))
-    fixed = 2 + len(agents) + int(bool(review_lines)) + review_count + 2
+        other_extras.append(truncate_display(f"  pipeline: {WORKFLOW_PIPELINE_NOTICE}", columns))
+    other_extras.extend(truncate_display(line, columns) for line in pipeline_event_lines(state_root(), 2))
+    other_extras = other_extras[:max(0, rows - fixed - 5)]
+    attention_budget = max(1, min(8, rows - fixed - len(other_extras) - 4))
+    extras = workflow_attention_lines(requirements, plans, records, columns,
+                                      max_lines=attention_budget, auto_assign_enabled=auto_assign_enabled) + other_extras
     list_budget = max(4, rows - fixed - len(extras))
     workflow_lines, max_offset = workflow_list_lines(
         requirements, plans, records, columns, list_budget, task_offset, task_view_all,
-        interview_run_records(state_root()),
+        interview_run_records(state_root()), auto_assign_enabled,
     )
     LAST_TASK_OFFSET = min(max(0, task_offset), max_offset)
     LAST_TASK_MAX_OFFSET = max_offset

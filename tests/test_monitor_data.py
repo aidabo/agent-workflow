@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sys
@@ -1526,3 +1527,108 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("docs: 未生成", rendered)
         self.assertIn("workflow-pipeline-advance --retry --plan-id plan-one", rendered)
         self.assertIn("@orch task task-one", rendered)
+
+    def test_concurrent_list_manual_assignment_names_human_and_command(self):
+        plan = {"plan_id": "plan-one", "status": "approved", "title": "Ready plan"}
+        task = {"task_id": "task-one", "plan_id": "plan-one", "pipeline_managed": True,
+                "state": "idle", "task_status": "ready", "summary": "Ready task"}
+        rendered = "\n".join(workflow_list_lines([], [plan], [task], 180, 12,
+                                                auto_assign_enabled=False)[0])
+        details = "\n".join(workflow_attention_lines([], [plan], [task], 180,
+                                                   auto_assign_enabled=False))
+        self.assertIn("◆ NEEDS YOU", rendered)
+        self.assertIn("人 · 担当を選び@orch assign", rendered)
+        self.assertNotIn("bot · ready taskを評価", rendered)
+        self.assertNotIn("bot · 空きagentへ割当", rendered)
+        self.assertIn("@orch assign task-one <agent>", details)
+
+    def test_closed_unmerged_dependency_needs_successor_but_existing_successor_waits(self):
+        plan = {"plan_id": "plan-one", "status": "approved"}
+        dependency = {"task_id": "old", "plan_id": "plan-one", "state": "done",
+                      "task_status": "done", "pr_outcome": "closed_unmerged", "pr": 3}
+        task = {"task_id": "next", "plan_id": "plan-one", "pipeline_managed": True,
+                "state": "idle", "task_status": "ready", "depends_on": ["old"], "summary": "Next"}
+        needs_you = "\n".join(workflow_list_lines([], [plan], [dependency, task], 180, 12)[0])
+        self.assertIn("依存PRの後継taskを作成/確認", needs_you)
+        self.assertIn("@orch task next", "\n".join(workflow_attention_lines([], [plan], [dependency, task], 180)))
+        dependency["superseded_by"] = "replacement"
+        replacement = {"task_id": "replacement", "plan_id": "plan-one", "state": "busy"}
+        queued = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
+        self.assertIn("bot · 依存task完了待ち", queued)
+        self.assertNotIn("依存PRの後継taskを作成/確認", queued)
+        replacement.update({"state": "done", "task_status": "done", "pr_outcome": "closed_unmerged"})
+        needs_you_again = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
+        self.assertIn("依存PRの後継taskを作成/確認", needs_you_again)
+        dependency["superseded_by"] = ["malformed"]
+        malformed = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
+        self.assertIn("依存PRの後継taskを作成/確認", malformed)
+
+    def test_attention_overflow_retains_task_and_plan_actions(self):
+        plans = [{"plan_id": f"plan-{index}", "status": "draft",
+                  "workflow_automation": {"blocked": {"retryable": True, "no_docs_pr": True}}}
+                 for index in range(4)]
+        task = {"task_id": "stale-task", "state": "stale", "agent": "codex"}
+        lines = workflow_attention_lines([], plans, [task], 180)
+        rendered = "\n".join(lines)
+        self.assertEqual(len(lines), 8)
+        self.assertIn("@orch task stale-task", rendered)
+        self.assertIn("plan-0 docs:", rendered)
+        self.assertIn("workflow-pipeline-advance --retry --plan-id plan-0", rendered)
+        self.assertIn("他 1 件（@orch status）", rendered)
+
+    def test_long_docs_path_and_command_wrap_without_losing_id(self):
+        plan_id = "plan-interview-01234567-89ab-cdef-0123-456789abcdef"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / ("a" * 80) / "repo"
+            plan = {"plan_id": plan_id, "status": "draft", "repo_dir": str(repo),
+                    "workflow_automation": {"blocked": {"retryable": True, "no_docs_pr": True}}}
+            lines = workflow_attention_lines([], [plan], [], 160)
+            self.assertTrue(all(display_width(line) <= 160 for line in lines))
+            joined = "".join(line.strip() for line in lines)
+            self.assertIn(str(repo / "docs/workflows" / plan_id / "plan.md"), joined)
+            self.assertIn(f"--plan-id {plan_id}", joined)
+
+    def test_stale_plan_work_without_eligible_plan_needs_human_but_legacy_requirement_does_not(self):
+        requirement = {"requirement_id": "interview-one", "status": "clarified",
+                       "title": "Clarified without confirmation_status"}
+        task = {"task_id": "plan-work-one", "plan_id": "plan-one", "plan_work": True,
+                "state": "stale", "agent": "claude"}
+        rendered = "\n".join(workflow_list_lines([requirement], [], [task], 180, 12)[0])
+        self.assertIn("bot · 計画を作成", rendered)
+        self.assertIn("人 · @orch taskで割当を確認", rendered)
+        self.assertNotIn("要件summaryを確認", rendered)
+        self.assertIn("@orch task plan-work-one", "\n".join(workflow_attention_lines([requirement], [], [task], 180)))
+
+    def test_stale_plan_work_is_bot_only_when_draft_assignment_can_recover_it(self):
+        requirement = {"requirement_id": "interview-one", "status": "clarified"}
+        plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "draft"}
+        digest = hashlib.sha256(b"initial").hexdigest()[:8]
+        task_id = f"plan-work-draft-plan-one-{digest}"
+        task = {"task_id": task_id, "plan_id": "plan-one", "plan_work": True,
+                "state": "stale", "agent": "claude"}
+        def check(bot_expected: bool, auto_assign: bool = True):
+            rendered = "\n".join(workflow_list_lines([requirement], [plan], [task], 180, 12,
+                                                    auto_assign_enabled=auto_assign)[0])
+            details = "\n".join(workflow_attention_lines([requirement], [plan], [task], 180,
+                                                       auto_assign_enabled=auto_assign))
+            if bot_expected:
+                self.assertIn("bot · stale claim解放→再割当", rendered)
+                self.assertNotIn(f"@orch task {task_id}", details)
+            else:
+                self.assertIn("人 · @orch taskで割当を確認", rendered)
+                self.assertIn(f"@orch task {task_id}", details)
+        check(True)
+        check(False, auto_assign=False)
+        plan["status"] = "approved"
+        check(False)
+        plan["status"] = "draft"
+        plan["ai_review"] = {"status": "pending"}
+        check(False)
+
+    def test_taskless_reviewed_plan_asks_human_for_draft_request(self):
+        plan = {"plan_id": "plan-one", "status": "draft", "workflow_contract": "v1",
+                "ai_review": {"status": "approved", "pr_state": "MERGED"}}
+        rendered = "\n".join(workflow_list_lines([], [plan], [], 180, 12)[0])
+        self.assertIn("人 · agentへtask草案を依頼→内容確認", rendered)
+        self.assertNotIn("人 · agent:", rendered)
+        self.assertNotIn("bot · agent:", rendered)

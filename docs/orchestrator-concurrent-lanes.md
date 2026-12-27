@@ -6,7 +6,7 @@
 
 現行の `assign-ready` は承認済み plan の ready task を全件走査できるが、task ID 順に空き agent へ割り当てる。`assign-plan-work` は draft plan をファイル名順に走査し、1巡回で一つの計画作業を選ぶ。monitor の FLOW は一つの plan を中心に表示する。このため、複数計画が存在しても各レーンの進捗と待機理由が一目で分からず、先頭の plan/task が待機中のとき次に何を進めるかも bot の出力から読み取りにくい。
 
-2026-12-26 23:15 JST 時点の `/home/aidabo/work/legacy/.agent-workflow/state` では GitHub App Phase 0 の approved plan に stale な `gh-limit-source-inventory` と、依存のない ready な `github-app-webhook-theory` がある。別の GitHub App docs plan は draft、agent-workflow 改善は PR 単位で進んでおり独立したレーン表示がない。実装 task の stale な割当を黙って解放せず、空いている別 worker と別レーンの仕事は進める。
+2026-12-26 23:15 JST 時点の `<workspace>/.agent-workflow/state` では GitHub App Phase 0 の approved plan に stale な `gh-limit-source-inventory` と、依存のない ready な `github-app-webhook-theory` がある。別の GitHub App docs plan は draft、agent-workflow 改善は PR 単位で進んでおり独立したレーン表示がない。実装 task の stale な割当を黙って解放せず、空いている別 worker と別レーンの仕事は進める。
 
 ## 状態と所有権
 

@@ -44,6 +44,62 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn(STATUS.RESET + "      I01-P01  Phase 0 docs", colored)
         self.assertIn(STATUS.YELLOW + STATUS.BOLD + "人 · docs確認", colored)
 
+    def test_wide_frame_without_auto_assignment_keeps_manual_command_at_minimum_size(self):
+        review = SimpleNamespace(render=lambda: ["Open", "PR #1"])
+        plan = {"plan_id": "plan-one", "status": "approved", "title": "Manual assignment"}
+        task = {"task_id": "task-one", "plan_id": "plan-one", "pipeline_managed": True,
+                "state": "idle", "task_status": "ready", "summary": "Ready task"}
+        with patch.dict(os.environ, {"AGENT_WORKFLOW_AUTO_ADVANCE": "1",
+                                  "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": ""}), \
+             patch.object(STATUS, "gh_limit_line", return_value="gh: cached"), \
+             patch.object(STATUS, "workflow_warning_line", return_value=""), \
+             patch.object(STATUS, "pipeline_event_lines", return_value=[]), \
+             patch.object(STATUS, "interview_run_records", return_value=[]):
+            rendered = STATUS.ANSI.sub("", STATUS.concurrent_workflow_frame(
+                review, [task], ["codex busy"], ["Open", "PR #1"], [plan], [],
+                32, 160, False, 0))
+        self.assertIn("PR #1", rendered)
+        self.assertIn("人 · 担当を選び@orch assign", rendered)
+        self.assertIn("@orch assign task-one <agent>", rendered)
+        self.assertNotIn("bot · 空きagentへ割当", rendered)
+
+    def test_wide_frame_auto_advance_off_requires_human_for_stale_plan_work(self):
+        requirement = {"requirement_id": "interview-one", "status": "clarified"}
+        plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "draft"}
+        task = {"task_id": "plan-work-one", "plan_id": "plan-one", "plan_work": True,
+                "state": "stale", "agent": "claude"}
+        with patch.dict(os.environ, {"AGENT_WORKFLOW_AUTO_ADVANCE": "0",
+                                  "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "claude"}), \
+             patch.object(STATUS, "gh_limit_line", return_value="gh: cached"), \
+             patch.object(STATUS, "workflow_warning_line", return_value=""), \
+             patch.object(STATUS, "pipeline_event_lines", return_value=[]), \
+             patch.object(STATUS, "interview_run_records", return_value=[]):
+            rendered = STATUS.ANSI.sub("", STATUS.concurrent_workflow_frame(
+                SimpleNamespace(), [task], ["claude idle"], [], [plan], [requirement],
+                32, 160, False, 0))
+        self.assertIn("人 · @orch taskで割当を確認", rendered)
+        self.assertIn("@orch task plan-work-one", rendered)
+        self.assertNotIn("bot · stale claim解放", rendered)
+
+    def test_minimum_wide_frame_keeps_human_task_and_overflow_notice_with_many_reviews(self):
+        plans = [{"plan_id": f"plan-{index}", "status": "draft",
+                  "workflow_automation": {"blocked": {"retryable": True, "no_docs_pr": True}}}
+                 for index in range(4)]
+        task = {"task_id": "stale-task", "state": "stale", "agent": "codex"}
+        review_lines = [f"PR #{index}" for index in range(10)]
+        with patch.dict(os.environ, {"AGENT_WORKFLOW_AUTO_ADVANCE": "1",
+                                  "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "codex"}), \
+             patch.object(STATUS, "gh_limit_line", return_value="gh: cached"), \
+             patch.object(STATUS, "workflow_warning_line", return_value=""), \
+             patch.object(STATUS, "pipeline_event_lines", return_value=["event one", "event two"]), \
+             patch.object(STATUS, "interview_run_records", return_value=[]):
+            rendered = STATUS.ANSI.sub("", STATUS.concurrent_workflow_frame(
+                SimpleNamespace(), [task], ["codex busy", "claude busy", "deepseek busy"],
+                review_lines, plans, [], 32, 160, False, 0))
+        self.assertLessEqual(len(rendered.splitlines()), 32)
+        self.assertIn("@orch task stale-task", rendered)
+        self.assertIn("… 他", rendered)
+
     def test_wide_frame_uses_concurrent_status_list(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
