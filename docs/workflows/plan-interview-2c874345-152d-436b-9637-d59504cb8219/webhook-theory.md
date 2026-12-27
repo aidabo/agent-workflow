@@ -107,14 +107,16 @@ flowchart LR
   TOKEN --> API[GitHub REST / GraphQL<br/>fetch authoritative state]
   API --> UPDATE[Update canonical state<br/>head SHA / review / label]
   UPDATE --> UI
+  API -. response headers / 403, 429 .-> GATE
   GATE -->|primary limit 403/429| WAIT[Record x-ratelimit-reset<br/>suppress API calls, keep cache visible]
   GATE -->|secondary limit| BACKOFF[Wait Retry-After or backoff<br/>suppress API calls]
-  WAIT -->|window reset| POLL
-  BACKOFF -->|wait elapsed| POLL
+  WAIT -->|window reset| RESUME[Resume reconciliation poll<br/>and queued webhook API fetches]
+  BACKOFF -->|wait elapsed| RESUME
+  RESUME --> GATE
 ```
 
-- **Rate-limit gate を共通にする**: Webhook を契機にした API 取得も reconciliation poll も、同じ Installation / repository 単位の gate を通す。gate は primary limit の `x-ratelimit-remaining` / `x-ratelimit-reset`（UTC epoch 秒）を読み、403 / 429 で `remaining: 0` のときは reset まで API 呼出しを抑止する。secondary limit では `retry-after` があればその秒数、なければ少なくとも 1 分待ち、繰り返す場合は指数 backoff にする。rate limit 中も monitor / @orch / task 追跡 / cache 表示は止めない。reset / Retry-After 後に自動再開する。
-- **現行との差**: 現行の cross-review cooldown は machine 内で共有する固定 backoff であり、応答の `Retry-After` や `x-ratelimit-reset` を読まず、machine 間でも共有しない。ヘッダー対応と Installation 単位の machine 間調整は `monitor-rate-control` または後続の high-risk 計画の未実装要件とする。
+- **Rate-limit gate を共通にする**: Webhook を契機にした API 取得も reconciliation poll も、同じ Installation / repository 単位の gate を通す。gate は API 応答の header と status（primary limit の `x-ratelimit-remaining` / `x-ratelimit-reset` UTC epoch 秒、403 / 429、secondary limit の `retry-after`）を読み、`remaining: 0` のときは reset まで API 呼出しを抑止する。secondary limit では `retry-after` があればその秒数、なければ少なくとも 1 分待ち、繰り返す場合は指数 backoff にする。抑止された Webhook 起点の取得は捨てずに queue item を保持し、gate 解除後に再試行する（取りこぼしは reconciliation poll が同じ stale 状態を補完する）。rate limit 中も monitor / @orch / task 追跡 / cache 表示は止めない。reset / Retry-After 後に自動再開する。
+- **現行との差**: 現行の cross-review cooldown は machine 内で共有する指数 backoff（rate limit は既定 60 秒〜最大 30 分、gh timeout は既定 30 秒〜最大 5 分、`cross-review/gh_api_guard.py`）であり、応答の `Retry-After` や `x-ratelimit-reset` は読まず、machine 間でも共有しない。ヘッダー対応と Installation 単位の machine 間調整は `monitor-rate-control` または後続の high-risk 計画の未実装要件とする。
 - **Webhook は API 呼出しを自動で減らさない**: Webhook は通知の受信経路であり、追加の API 取得（current head / review / label）を発生させ得る。Installation token の REST quota は Installation 単位なので、repo や machine ごとに独立した枠があると仮定しない。[REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)。
 
 | ケース | 次の処理 | API 使用 |
@@ -130,25 +132,27 @@ flowchart LR
 
 ## 費用対効果評価への input
 
-`github-app-cost-effectiveness` と `gh-limit-source-inventory` には、以下の同じ観測窓の実測値を渡す。Webhook delivery 数と GitHub API request 数、token 発行・broker の運用、receiver / queue の運用費を混ぜず、別列で比較する。測定値がない段階で削減率や Go 判定を断定しない。
+`gh-limit-source-inventory` が現行 PAT 運用の baseline を実測し、その結果と本設計の Webhook 見積り・導入後計測値を `github-app-cost-effectiveness` が判断表へ渡す。Webhook delivery 数と GitHub API request 数、token 発行・broker の運用、receiver / queue の運用費を混ぜず、別列で比較する。Phase 0 では Webhook を実装しないため、Webhook 側の数値は「見積り」と明記し、導入後に同じ観測窓で実測して置き換える。測定値がない段階で削減率や Go 判定を断定しない。
 
-| 入力 | 定義 / 測り方 | 比較での使い方 |
-| --- | --- | --- |
-| 現行 polling baseline | machine / process / repo / operation 別の送信 request 数、成功・失敗・timeout・cooldown 抑止・cache hit、review 到達遅延 | Webhook なしの現行コスト。同じ repo・稼働時間・PR 数帯で比較する |
-| Webhook delivery 量 | event / action 別の受信 delivery 数、payload サイズ、署名失敗・隔離・重複数 | 受信・検証・queue・監視の負荷と可用性コスト |
-| Webhook 起点 API 呼出し | 受理した event のうち current head / review / label を API で取得した件数、API request 数、取得しなかった件数 | 「Webhook で poll がどこまで置き換わったか」と、追加 API 呼出しの相殺 |
-| token broker | token 発行回数、再利用期間（1 時間以内）、対象 repository / permissions の数、失敗・失効・再発行数 | token 運用・secret 管理・権限最小化のコストと risk |
-| reconciliation poll | 低頻度 poll の回数、検知した欠落・stale head 数、検知遅延 | Webhook 単独にしない場合の残余 polling コスト |
-| 失敗・再送 | delivery 失敗数、手動 / API redelivery 数、検知から再送までの時間、queue 滞留・再試行数 | 自動再送がないことによる運用負荷と検知遅延 |
-| rate limit 影響 | primary / secondary の発生数、`x-ratelimit-reset` / `Retry-After` 待ち時間、抑止した API 呼出し数、reset 後の再開遅延 | 併用時の API 予算と stop / resume 契約の妥当性 |
-| 固定・継続費用 | receiver / queue / dedupe store の運用、secret 保管・ローテーション、監視・障害対応、実装工数、教育 | 初期費用・継続費用・撤退条件の比較 |
-| 拡張性 | repo 数・開発者数・Installation 数・所属 tenant 数を増やしたときの request / delivery / 運用の増分 | 固定上限を仮定せず段階導入を判断する |
+| 入力 | 定義 / 測り方 | Phase 0 での入手方法 | 比較での使い方 |
+| --- | --- | --- | --- |
+| 現行 polling baseline | machine / process / repo / operation 別の送信 request 数、成功・失敗・timeout・cooldown 抑止・cache hit、review 到達遅延 | `gh-limit-source-inventory` が実測 | Webhook なしの現行コスト。同じ repo・稼働時間・PR 数帯で比較する |
+| Webhook delivery 量 | event / action 別の受信 delivery 数、payload サイズ、署名失敗・隔離・重複数 | 導入後計測（Phase 0 は見積り） | 受信・検証・queue・監視の負荷と可用性コスト |
+| Webhook 起点 API 呼出し | 受理した event のうち current head / review / label を API で取得した件数、API request 数、取得しなかった件数 | 導入後計測（Phase 0 は見積り） | 「Webhook で poll がどこまで置き換わったか」と、追加 API 呼出しの相殺 |
+| token broker | token 発行回数、再利用期間（1 時間以内）、対象 repository / permissions の数、失敗・失効・再発行数 | 設計から見積り（導入後に計測） | token 運用・secret 管理・権限最小化のコストと risk |
+| reconciliation poll | 低頻度 poll の回数、検知した欠落・stale head 数、検知遅延 | 導入後計測（Phase 0 は見積り） | Webhook 単独にしない場合の残余 polling コスト |
+| 失敗・再送 | delivery 失敗数、手動 / API redelivery 数、検知から再送までの時間、queue 滞留・再試行数 | 導入後計測（Phase 0 は見積り） | 自動再送がないことによる運用負荷と検知遅延 |
+| rate limit 影響 | primary / secondary の発生数、`x-ratelimit-reset` / `Retry-After` 待ち時間、抑止した API 呼出し数、reset 後の再開遅延 | 現行は `gh-limit-source-inventory`、Webhook 併用後は導入後計測 | 併用時の API 予算と stop / resume 契約の妥当性 |
+| 固定・継続費用 | receiver / queue / dedupe store の運用、secret 保管・ローテーション、監視・障害対応、実装工数、教育 | 設計から見積り | 初期費用・継続費用・撤退条件の比較 |
+| 拡張性 | repo 数・開発者数・Installation 数・所属 tenant 数を増やしたときの request / delivery / 運用の増分 | 設計から見積り | 固定上限を仮定せず段階導入を判断する |
 
 **比較の式（同じ観測窓）:**
 
 - API 削減量 = 現行 polling の API request 数 −（Webhook 起点 API request 数 + reconciliation poll の API request 数）
 - 総コスト比較 = API request 数だけでなく、delivery 処理数 × receiver / queue の単価、token broker・secret 管理・監視の運用費、実装費、失敗時の復旧費を含める
 - 判定は [decision record](decision-record.md) の Request budget・Identity・Security・Rollback の gate と、[verification matrix](verification-matrix.md) の AC-07 に渡す
+
+**仮の計算例（実測値ではない）:** 同じ観測窓で現行 polling が 1,000 API requests、Webhook 併用で Webhook 起点の必要時取得が 300、reconciliation poll が 100 の場合、削減量は `1,000 − (300 + 100) = 600`。Webhook 起点の取得が 800 に増えれば `1,000 − (800 + 100) = 100`、900 に増えれば `1,000 − (900 + 100) = 0`、それ以上なら負になり、Webhook を入れただけでは API request は減らない。この数値は計算例であり、実測ではない。
 
 ## Phase 0 の確認項目と後続判断
 

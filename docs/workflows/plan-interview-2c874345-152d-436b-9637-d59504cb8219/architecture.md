@@ -28,7 +28,7 @@ flowchart LR
 
 - Webhook受信とInstallation tokenは別の境界である。Webhookはイベント通知、Installation tokenはGitHub API操作の認証に使う。
 - 受信時はraw bodyを保持して署名を検証し、delivery IDを冪等性キーとしてredeliveryを重複適用しない。
-- tenantの正本識別子は`installation_id + repository_id/full_name`を起点にし、workflow目的・plan/taskを加える。machine名はlease保持者・監視・診断用であり、重複防止の正本キーにはしない。
+- tenantの正本識別子は`installation_id + repository_id`を起点にし、`repository.full_name`は改名可能な表示用として扱い、workflow目的・plan/taskを加える。machine名はlease保持者・監視・診断用であり、重複防止の正本キーにはしない。
 - 署名失敗または対象外repoは拒否・監査記録のみとし、状態更新もAPI取得も行わない。Webhookが欠落した場合、および署名検証済みイベントの情報が不足する場合だけ、deliveryとは独立した定期pollまたは必要時API取得へフォールバックする。いずれもrate limit/cooldown契約を経由し、token値は状態・ログ・reviewへ保存しない。
 
 ## Pollingとの比較
