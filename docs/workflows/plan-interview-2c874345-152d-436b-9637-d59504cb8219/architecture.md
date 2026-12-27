@@ -4,7 +4,7 @@ Phase 0は設計・計測だけを行う。GitHub Appの作成、Installation、
 
 ## Authentication and event boundary
 
-Webhook の署名・再送・tenant 解決と Installation token の境界は [Phase 0 Webhook 理論と sequence diagram](webhook-theory.md) に詳述する。
+Webhook の署名・再送・tenant 解決と Installation token の境界、公式仕様の引用、polling 併用図、費用対効果評価への input は [Phase 0 Webhook 理論と sequence diagram](webhook-theory.md) に詳述する。
 
 ```mermaid
 flowchart LR
@@ -41,8 +41,13 @@ flowchart LR
 | tenant | repo設定とmachine診断情報 | installation/repositoryを正本に解決 |
 | Phase 0 | 現行発生源と削減量を計測 | event契約と導入コストを設計のみ |
 
-## 参照仕様
+## 参照仕様（2026-12-27 確認）
+
+GitHub Docs の各ページに版番号・改訂日の表示はないため、URL と確認日を記録する。詳細な引用と確認した事実は [webhook-theory.md](webhook-theory.md) の「公式仕様の根拠」にある。
 
 - [Authenticating as a GitHub App installation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
 - [Validating webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries)
+- [Best practices for using webhooks](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks)
+- [Handling failed webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries)
 - [Webhook events and payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads)
+- [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
