@@ -2,7 +2,7 @@
   "workflow_id": "plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc",
   "requirement_id": "interview-052fca37-f88a-48dc-b836-21af0fbadccc",
   "plan_id": "plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc",
-  "stage": "plan_human_review",
+  "stage": "plan_review",
   "owner": null,
   "artifacts": {
     "summary": "summary.md",
@@ -22,6 +22,6 @@
     "ghapp-phase0-rollout-matrix",
     "ghapp-phase0-docs-pr"
   ],
-  "next_action": "review停止理由を人が確認",
+  "next_action": "review結果を待つ",
   "human_gate": "plan approve"
 }
