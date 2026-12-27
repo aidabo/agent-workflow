@@ -4,7 +4,7 @@ Phase 0は設計・計測だけを行う。GitHub Appの作成、Installation、
 
 ## Authentication and event boundary
 
-Webhook の署名・再送・tenant 解決と Installation token の境界は [Phase 0 Webhook 理論と sequence diagram](webhook-theory.md) に詳述する。
+Webhook の署名・再送・tenant 解決と Installation token の境界、公式仕様の引用、polling 併用図、費用対効果評価への input は [Phase 0 Webhook 理論と sequence diagram](webhook-theory.md) に詳述する。
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,7 @@ flowchart LR
 
 - Webhook受信とInstallation tokenは別の境界である。Webhookはイベント通知、Installation tokenはGitHub API操作の認証に使う。
 - 受信時はraw bodyを保持して署名を検証し、delivery IDを冪等性キーとしてredeliveryを重複適用しない。
-- tenantの正本識別子は`installation_id + repository_id/full_name`を起点にし、workflow目的・plan/taskを加える。machine名はlease保持者・監視・診断用であり、重複防止の正本キーにはしない。
+- tenantの正本識別子は`installation_id + repository_id`を起点にし、`repository.full_name`は改名可能な表示用として扱い、workflow目的・plan/taskを加える。machine名はlease保持者・監視・診断用であり、重複防止の正本キーにはしない。
 - 署名失敗または対象外repoは拒否・監査記録のみとし、状態更新もAPI取得も行わない。Webhookが欠落した場合、および署名検証済みイベントの情報が不足する場合だけ、deliveryとは独立した定期pollまたは必要時API取得へフォールバックする。いずれもrate limit/cooldown契約を経由し、token値は状態・ログ・reviewへ保存しない。
 
 ## Pollingとの比較
@@ -41,8 +41,13 @@ flowchart LR
 | tenant | repo設定とmachine診断情報 | installation/repositoryを正本に解決 |
 | Phase 0 | 現行発生源と削減量を計測 | event契約と導入コストを設計のみ |
 
-## 参照仕様
+## 参照仕様（2026-12-27 確認）
+
+GitHub Docs の各ページに版番号・改訂日の表示はないため、URL と確認日を記録する。詳細な引用と確認した事実は [webhook-theory.md](webhook-theory.md) の「公式仕様の根拠」にある。
 
 - [Authenticating as a GitHub App installation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
 - [Validating webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries)
+- [Best practices for using webhooks](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks)
+- [Handling failed webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries)
 - [Webhook events and payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads)
+- [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
