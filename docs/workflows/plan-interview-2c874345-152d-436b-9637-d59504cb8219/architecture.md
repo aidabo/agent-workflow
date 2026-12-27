@@ -4,6 +4,8 @@ Phase 0は設計・計測だけを行う。GitHub Appの作成、Installation、
 
 ## Authentication and event boundary
 
+Webhook の署名・再送・tenant 解決と Installation token の境界は [Phase 0 Webhook 理論と sequence diagram](webhook-theory.md) に詳述する。
+
 ```mermaid
 flowchart LR
   GH[GitHub App installation]
