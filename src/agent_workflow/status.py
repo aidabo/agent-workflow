@@ -3620,7 +3620,7 @@ def main(argv: list[str] | None = None) -> int:
     workspace_inspect.add_argument("--max-files", type=int, default=200)
     summary = sub.add_parser("summary")
     summary.add_argument("-w", "--workspace", default=".")
-    summary.add_argument("--state-root")
+    summary.add_argument("-s", "--state-root")
     summary.add_argument("-p", "--plan-id")
     summary.add_argument("--output")
     summary.add_argument("--force", action="store_true")

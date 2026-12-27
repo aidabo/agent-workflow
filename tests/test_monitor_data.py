@@ -13,7 +13,12 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_attention_lines, workflow_display_id, workflow_docs_location, workflow_flow_line, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_attention_entries, workflow_display_id, workflow_docs_location, workflow_flow_line, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
+
+
+def attention_lines(requirements, plans, tasks, width, auto_assign_enabled=True):
+    entries = workflow_attention_entries(requirements, plans, tasks, width, auto_assign_enabled)
+    return [line for detail in entries.values() for line in detail]
 
 
 class MonitorDataTests(unittest.TestCase):
@@ -1500,6 +1505,16 @@ class MonitorDataTests(unittest.TestCase):
         orphan = "\n".join(workflow_list_lines([], [], [], 180, 10, runs=[run])[0])
         self.assertIn("Which API?", orphan)
 
+    def test_human_detail_rows_cover_interview_and_untracked_task(self):
+        requirement = {"requirement_id": "interview-one", "status": "needs_clarification",
+                       "title": "Clarify API"}
+        task = {"task_id": "untracked-task", "state": "idle", "summary": "Untracked"}
+        details = workflow_attention_entries([requirement], [], [task], 180)
+        rendered = "\n".join(workflow_list_lines([requirement], [], [task], 180, 12,
+                                                human_details=details)[0])
+        self.assertIn("I01 確認: @orch status", rendered)
+        self.assertIn("untracked-task 確認: @orch task untracked-task", rendered)
+
     def test_attention_lines_link_github_docs_and_show_approval_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
@@ -1511,23 +1526,67 @@ class MonitorDataTests(unittest.TestCase):
                         "ai_review": {"status": "approved", "pr_state": "MERGED"}}
             task = {"task_id": "task-one", "plan_id": "plan-one", "pipeline_managed": True,
                     "state": "idle", "task_status": "ready"}
-            lines = workflow_attention_lines([], [reviewed], [task], 180)
+            lines = attention_lines([], [reviewed], [task], 180)
             self.assertIn("https://github.com/owner/repo/pull/17", "\n".join(lines))
             self.assertIn("@orch plan approve plan-one", "\n".join(lines))
             self.assertEqual(workflow_docs_location(reviewed), "https://github.com/owner/repo/pull/17")
             manifest.unlink()
-            self.assertEqual(workflow_docs_location(reviewed), "未生成")
+            self.assertEqual(workflow_docs_location(reviewed), "docs PR未作成")
+
+    def test_docs_url_rejects_other_repositories_malformed_manifest_and_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            manifest = repo / "docs/workflows/plan-one/workflow.json"
+            manifest.parent.mkdir(parents=True)
+            plan = {"plan_id": "plan-one", "repo": "owner/repo", "repo_dir": str(repo)}
+            for url in ("https://github.com/other/repo/pull/17", "https://example.com/owner/repo/pull/17"):
+                manifest.write_text(json.dumps({"docs_pr": {"url": url}}))
+                self.assertEqual(workflow_docs_location(plan), "docs PR未作成")
+            manifest.write_text("{")
+            self.assertEqual(workflow_docs_location(plan), "docs PR未作成")
+            manifest.unlink()
+            outside = Path(tmp) / "outside.json"
+            outside.write_text(json.dumps({"docs_pr": {"url": "https://github.com/owner/repo/pull/17"}}))
+            manifest.symlink_to(outside)
+            self.assertEqual(workflow_docs_location(plan), "docs PR未作成")
 
     def test_attention_lines_show_retry_and_stale_task_inspection(self):
         plan = {"plan_id": "plan-one", "status": "draft", "repo": "aidabo/agent-workflow",
                 "workflow_automation": {"blocked": {"reason": "docs PR creation failed", "retryable": True,
                                                      "no_docs_pr": True}}}
         task = {"task_id": "task-one", "plan_id": "plan-one", "state": "stale", "agent": "codex"}
-        rendered = "\n".join(workflow_attention_lines([], [plan], [task], 180))
-        self.assertIn("docs未生成", rendered)
+        rendered = "\n".join(attention_lines([], [plan], [task], 180))
+        self.assertIn("docs PR未作成", rendered)
+        self.assertIn("停止理由: docs PR creation failed", rendered)
         self.assertIn("agent-status summary -w", rendered)
         self.assertIn("workflow-pipeline-advance --retry --plan-id plan-one", rendered)
         self.assertIn("@orch task task-one", rendered)
+
+    def test_colliding_display_ids_keep_each_plan_and_task_command_with_its_own_row(self):
+        plans = [{"plan_id": f"plan-monitor-redesign-{suffix}", "status": "draft", "title": suffix,
+                  "workflow_automation": {"blocked": {"reason": f"blocked {suffix}", "retryable": True}}}
+                 for suffix in ("alpha", "beta")]
+        tasks = [{"task_id": f"task-monitor-redesign-{suffix}", "state": "stale", "summary": suffix,
+                  "agent": "codex"} for suffix in ("alpha", "beta")]
+        details = workflow_attention_entries([], plans, tasks, 180)
+        rendered = "\n".join(workflow_list_lines([], plans, tasks, 180, 25, human_details=details)[0])
+        lines = rendered.splitlines()
+        for kind in ("plan", "task"):
+            for suffix, other in (("alpha", "beta"), ("beta", "alpha")):
+                row = next(index for index, line in enumerate(lines)
+                           if line.startswith("◆ NEEDS YOU") and f"{kind}-monitor" in line and f" {suffix}" in line)
+                following = "\n".join(lines[row + 1:next((i for i in range(row + 1, len(lines))
+                                                            if "◆" in lines[i]), len(lines))])
+                self.assertIn(f"{kind}-monitor-redesign-{suffix}", following)
+                self.assertNotIn(f"{kind}-monitor-redesign-{other}", following)
+
+    def test_nondefault_state_root_is_in_copyable_summary_command(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "AGENT_WORKFLOW_WORKSPACE": tmp, "AGENT_WORKFLOW_STATE_ROOT": str(Path(tmp) / "custom-state")}):
+            plan = {"plan_id": "plan-one", "status": "draft",
+                    "workflow_automation": {"blocked": {"reason": "docs PR failed"}}}
+            details = "\n".join(workflow_attention_entries([], [plan], [], 180)[("plan", "plan-one")])
+            self.assertIn(f"-s {tmp}/custom-state", details)
 
     def test_concurrent_list_manual_assignment_names_human_and_command(self):
         plan = {"plan_id": "plan-one", "status": "approved", "title": "Ready plan"}
@@ -1535,8 +1594,8 @@ class MonitorDataTests(unittest.TestCase):
                 "state": "idle", "task_status": "ready", "summary": "Ready task"}
         rendered = "\n".join(workflow_list_lines([], [plan], [task], 180, 12,
                                                 auto_assign_enabled=False)[0])
-        details = "\n".join(workflow_attention_lines([], [plan], [task], 180,
-                                                   auto_assign_enabled=False))
+        details = "\n".join(attention_lines([], [plan], [task], 180,
+                                            auto_assign_enabled=False))
         self.assertIn("◆ NEEDS YOU", rendered)
         self.assertIn("人 · 担当を選び@orch assign", rendered)
         self.assertNotIn("bot · ready taskを評価", rendered)
@@ -1551,7 +1610,7 @@ class MonitorDataTests(unittest.TestCase):
                 "state": "idle", "task_status": "ready", "depends_on": ["old"], "summary": "Next"}
         needs_you = "\n".join(workflow_list_lines([], [plan], [dependency, task], 180, 12)[0])
         self.assertIn("依存PRの後継taskを作成/確認", needs_you)
-        self.assertIn("@orch task next", "\n".join(workflow_attention_lines([], [plan], [dependency, task], 180)))
+        self.assertIn("@orch task next", "\n".join(attention_lines([], [plan], [dependency, task], 180)))
         dependency["superseded_by"] = "replacement"
         replacement = {"task_id": "replacement", "plan_id": "plan-one", "state": "busy"}
         queued = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
@@ -1564,17 +1623,17 @@ class MonitorDataTests(unittest.TestCase):
         malformed = "\n".join(workflow_list_lines([], [plan], [dependency, replacement, task], 180, 15)[0])
         self.assertIn("依存PRの後継taskを作成/確認", malformed)
 
-    def test_attention_overflow_points_to_scrollable_rows(self):
+    def test_attention_entries_keep_all_human_actions_for_scrolling(self):
         plans = [{"plan_id": f"plan-{index}", "status": "draft",
                   "workflow_automation": {"blocked": {"retryable": True, "no_docs_pr": True}}}
                  for index in range(4)]
         task = {"task_id": "stale-task", "state": "stale", "agent": "codex"}
-        lines = workflow_attention_lines([], plans, [task], 180)
+        lines = attention_lines([], plans, [task], 180)
         rendered = "\n".join(lines)
-        self.assertEqual(len(lines), 8)
-        self.assertIn("plan-0 docs未生成", rendered)
+        self.assertIn("plan-0 docs PR未作成", rendered)
         self.assertIn("workflow-pipeline-advance --retry --plan-id plan-0", rendered)
-        self.assertIn("他の操作は一覧をスクロール", rendered)
+        self.assertIn("workflow-pipeline-advance --retry --plan-id plan-3", rendered)
+        self.assertIn("@orch task stale-task", rendered)
 
     def test_long_docs_command_wrap_without_exposing_local_path(self):
         plan_id = "plan-interview-01234567-89ab-cdef-0123-456789abcdef"
@@ -1582,7 +1641,7 @@ class MonitorDataTests(unittest.TestCase):
             repo = Path(tmp) / ("a" * 80) / "repo"
             plan = {"plan_id": plan_id, "status": "draft", "repo_dir": str(repo),
                     "workflow_automation": {"blocked": {"retryable": True, "no_docs_pr": True}}}
-            lines = workflow_attention_lines([], [plan], [], 160)
+            lines = attention_lines([], [plan], [], 160)
             self.assertTrue(all(display_width(line) <= 160 for line in lines))
             joined = "".join(line.strip() for line in lines)
             self.assertNotIn(str(repo), joined)
@@ -1598,7 +1657,7 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("bot · 計画を作成", rendered)
         self.assertIn("人 · @orch taskで割当を確認", rendered)
         self.assertNotIn("要件summaryを確認", rendered)
-        self.assertIn("@orch task plan-work-one", "\n".join(workflow_attention_lines([requirement], [], [task], 180)))
+        self.assertIn("@orch task plan-work-one", "\n".join(attention_lines([requirement], [], [task], 180)))
 
     def test_stale_plan_work_is_bot_only_when_draft_assignment_can_recover_it(self):
         requirement = {"requirement_id": "interview-one", "status": "clarified"}
@@ -1610,8 +1669,8 @@ class MonitorDataTests(unittest.TestCase):
         def check(bot_expected: bool, auto_assign: bool = True):
             rendered = "\n".join(workflow_list_lines([requirement], [plan], [task], 180, 12,
                                                     auto_assign_enabled=auto_assign)[0])
-            details = "\n".join(workflow_attention_lines([requirement], [plan], [task], 180,
-                                                       auto_assign_enabled=auto_assign))
+            details = "\n".join(attention_lines([requirement], [plan], [task], 180,
+                                              auto_assign_enabled=auto_assign))
             if bot_expected:
                 self.assertIn("bot · stale claim解放→再割当", rendered)
                 self.assertNotIn(f"@orch task {task_id}", details)
