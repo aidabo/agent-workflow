@@ -2,7 +2,7 @@
   "workflow_id": "plan-interview-e6ee7a3b-009d-4655-be15-e7320317bfa7",
   "requirement_id": "interview-e6ee7a3b-009d-4655-be15-e7320317bfa7",
   "plan_id": "plan-interview-e6ee7a3b-009d-4655-be15-e7320317bfa7",
-  "stage": "plan_human_review",
+  "stage": "plan_review",
   "owner": null,
   "artifacts": {
     "summary": "summary.md",
@@ -23,6 +23,6 @@
     "ghapp-rollout-security",
     "ghapp-docs-config-tests"
   ],
-  "next_action": "review停止理由を人が確認",
+  "next_action": "review結果を待つ",
   "human_gate": "plan approve"
 }
