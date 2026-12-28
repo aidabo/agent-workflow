@@ -35,6 +35,7 @@ GitHub の公式仕様では Installation token は 1 時間で失効し、使�
 
 - 実測ファクト表（repo・operation 行）: `t01 | watch | owner/repo | PR詳細GET | 2026-12-26T10:00Z | sent_success=80 | sent_timeout=1 | HTTP request=81`（この行に稼働分は書かない）
 - 稼働分の記録（一意キー別表）: `t01 | watch | 2026-12-26T10:00Z | observed_running_minutes=60`
+- 実時間の和集合を計算するときは process interval 表にも UTC の `[start, end)` 区間を記録し、UTC hour 境界で切り分ける。例: `watch | 10:00Z | 10:40Z | running` と `monitor | 10:20Z | 11:00Z | running` は延べ80分・実時間60分。正確な区間がない場合は延べ稼働時間だけを使い、実時間率は未算出とする。停止区間は `run_state=stopped` と理由を残し、分母へ加えない。
 - 結合して `HTTP request 81 ÷ (60 / 60) = 81 request/時`。同じ `(machine, process, UTC hour)` の repo・operation 行が複数あっても稼働分は1回だけ数える。同じ形式の baseline / after 表を [verification matrix](verification-matrix.md) の AC-01 / AC-02 evidence に結び付ける。
 
 ## 段階と停止条件
