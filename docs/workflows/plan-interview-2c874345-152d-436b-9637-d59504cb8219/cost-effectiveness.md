@@ -13,7 +13,7 @@
 
 ## 共通の比較基準
 
-比較の単位は `認証主体 × rate-limit resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯を内訳として保持する。各 machine で同じ24時間以上の観測窓を取り、稼働時間、repo 数、open PR 数帯、review 件数を揃える。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) を正本とする（主体の非秘匿 `principal_alias`、`rate_limit_resource`、`open_pr_count_band`、稼働時間の算出規則を含む）。
+比較の単位は `認証主体 × rate-limit resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、検知した review event 数を内訳として保持する。各 machine で同じ24時間以上の観測窓を取り、稼働分数、repo 数、open PR 数帯、review event 数を揃える。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) を正本とする（主体の非秘匿 `principal_alias`、`rate_limit_resource`、`open_pr_count_band`、`observed_running_minutes`、`review_events_detected` の列を含む）。
 
 | 入力 | 記録方法 | 未取得時の扱い |
 |---|---|---|
@@ -27,7 +27,7 @@
 
 **比較の式（同じ観測窓）:**
 
-- 送信率 = `sent_http / 稼働時間`（稼働時間は UTC hour bucket ごとの `run_state=running` の観測分の合計）
+- 送信率 = `sent_http / (observed_running_minutes / 60)`（request/稼働 hour。稼働分数は UTC hour bucket ごとの実観測値）
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得なら算出しない）
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
 - 品質は review 検知遅延、review 未到達、失敗率、手動停止の維持で別に比較する。
@@ -88,10 +88,10 @@
 |---|---|---|---|
 | G0 計測・削減実験（PAT） | Phase 0 の観測窓と担当が決まる | AC-01/02 の実測、削減前後の `sent_http / 稼働時間`、検知遅延、失敗率 | 全 machine・経路の実測が揃う。遅延・未到達・鮮度悪化が出た変更は元に戻す |
 | G1 判断（見送り / App 評価へ） | G0 完了、判断基準を記入済み | 本表の各案、実測値、月次費用見積り、decision record の4 gate | PAT 削減で予算・品質を満たせば**見送り**。不足し Identity/Security/Rollback を満たせれば G2。未知が残れば判断保留 |
-| G2 限定 App token 導入 | 人が段階導入を選択。限定 repo・1 tenant・必要なら 1 runner | token broker、権限表、tenant 解決、shared store/lease、監査、rollback 訓練 | 限定 repo で送信数・遅延・失敗率・監査が基準内なら G3。認証障害・権限逸脱・rollback 失敗・費用超過なら限定停止し PAT へ戻す |
+| G2 限定 App token 導入 | 人が段階導入を選び、high-risk 計画を承認。手順・担当・訓練計画を設計レビューし、**本番認証を切り替える前に** rollback 訓練が成功している | token broker、権限表、tenant 解決、shared store/lease、監査、rollback 訓練結果 | 限定 repo で送信数・遅延・失敗率・監査が基準内なら G3。認証障害・権限逸脱・rollback 失敗・費用超過なら限定停止し PAT へ戻す |
 | G3 複数 runner / tenant へ拡張 | G2 の限定運用が基準を満たす | shared quota/cache/cooldown、tenant 分離、TEN-01〜09 相当の検証 | 枠余裕・検知遅延・運用負荷が基準内で次の repo/tenant を追加。枠超過や cross-tenant の漏れ・障害があれば G2 の限定運用へ戻す |
 | G4 Webhook 併用（必要な場合だけ） | polling の削減だけでは不足し、delivery 運用の余力がある | delivery 数、必要時 API 取得、reconciliation poll、欠落・再送、receiver 負荷 | API 削減と品質・欠落率が基準内なら拡大。欠落・receiver 障害・費用超過なら Webhook を止めて polling へ戻す |
-| 拡張（organization repo） | 各段階の証拠と容量確認 | `R`・`P`・`D`・`T` 増加時の request/時、枠余裕、監査・運用工数 | 固定上限を仮定せず段階ごとに再評価。超過時は拡張を保留し、polling 削減・batch 読み取り・Installation 分割を検討する |
+| 拡張（organization repo） | 各段階の証拠と容量確認 | `R`・`P`・`D`・`T` 増加時の request/時、枠余裕、監査・運用工数 | 固定上限を仮定せず段階ごとに再評価。超過時は拡張を保留し、polling 削減・batch 読み取りを先に検討する。quota を独立させる必要がある場合も、Installation を分ければ枠が増えるとは仮定せず、GitHub の適用条件と管理境界を確認してから設計する |
 
 **即時撤退・停止の条件（いずれか）:** 早期再送・手動停止の誤解除、review/comment/label の欠落や重複 publish、権限逸脱または tenant 境界違反、secret 漏洩疑い、共有 store 障害で GitHub 送信が制御できない、rollback 訓練の失敗、判断基準を超える遅延・費用・失敗率。停止中も monitor・@orch・task 追跡・cache 表示は継続し、GitHub 操作だけを止める（[rate-control-contract.md](rate-control-contract.md)）。
 
@@ -116,11 +116,20 @@
 
 **判断根拠の記録:** 判断した人は decision record に判断日、観測窓、対象 machine/repo/tenant、選んだ案、未取得をどう扱ったか、しきい値、残余 risk、撤退条件を記録する。設計 PR の承認や merge は実測の代わりにならない。
 
+**案別の実測記録（Phase 0 完了時に記入）:** 未取得の値は空欄のままにし、証拠へのリンクと計測 schema の列を使って追跡する。
+
+| 案 | 観測窓・対象 machine/repo/主体 | 稼働分数 | review event 数 | `sent_http` | 送信率（request/稼働 hour） | 検知遅延・未到達 | 月次費用（人時・実費） | evidence |
+|---|---|---:|---:|---:|---:|---|---|---|
+| PAT baseline | 未取得 |  |  |  |  |  |  |  |
+| PAT + request 削減 | 未取得 |  |  |  |  |  |  |  |
+| App 段階導入 | 未取得（Phase 0 では認証変更なし） |  |  |  |  |  |  |  |
+| App + Webhook | 未取得（Phase 0 では認証変更なし） |  |  |  |  |  |  |  |
+
 ## 高リスク本実装計画への引き継ぎ条件
 
 導入（段階導入を含む）を選ぶ場合は、次の条件が揃ってから**別の high-risk 計画**を作り、人の承認を得る。Phase 0 では GitHub App の作成、Installation、private key / Webhook secret の発行、Webhook 登録、本番認証の切替をしない。
 
-1. AC-01/02 の全 machine・全経路の実測と削減実験が完了し、実測値が本表の「実測」列へ反映されている。
+1. AC-01/02 の全 machine・全経路の実測と削減実験が完了し、実測値が本資料の「案別の実測記録」へ反映されている。
 2. 判断基準を人が記入し、[decision-record.md](decision-record.md) の Request budget / Identity / Security / Rollback の gate を通過し、decision record に判断を記録している。
 3. high-risk 計画に次を含める:
    - **token broker**: App JWT / private key の保管、Installation token の最短有効期限（最大1時間）と cache/更新、repository/permission scope の明示、token を状態・ログ・review に保存しないこと、失効・失効検知・監査。
