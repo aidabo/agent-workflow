@@ -13,7 +13,7 @@
 
 ## 共通の比較基準
 
-比較の単位は `認証主体 × rate-limit resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、review event を内訳として保持する。各 machine で同じ24時間以上の観測窓を取り、稼働分数、repo 数、open PR 数帯、`review_events_actual`（GitHub 側の実発生 event）を揃える。`review_events_detected` は検知結果なので負荷帯に使わず、`review_events_missed`（未到達）として品質比較に使う。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) を正本とする（主体の非秘匿 `principal_alias`、`rate_limit_resource`、`open_pr_count_band`、`observed_running_minutes`、`review_events_actual` / `review_events_detected` / `review_events_missed` の列を含む）。
+比較の単位は `認証主体 × rate-limit resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、review event を内訳として保持する。各 machine で同じ24時間以上の観測窓を取り、稼働分数、repo 数、open PR 数帯、`review_events_actual`（GitHub 側の実発生 event）を揃える。`review_events_detected` は検知結果なので負荷帯に使わず、`review_events_missed`（未到達）として品質比較に使う。`review_events_actual` / `review_events_detected` / `review_events_missed` はファクト行の合計ではなく、[API 発生源の棚卸し](api-request-inventory.md) の review event 別表（実発生 event_key と `(event_key, process)` 検知記録）から観測窓全体で算出する。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) を正本とする（実測ファクト表、`(machine, process, UTC hour)` の稼働分の別表、review event の実発生・検知の別表で構成する）。
 
 | 入力 | 記録方法 | 未取得時の扱い |
 |---|---|---|
@@ -27,12 +27,12 @@
 
 **比較の式（同じ観測窓）:**
 
-- 分子の `sent_http` は対象範囲の行を合計する。分母の `observed_running_minutes` は `(machine, process, UTC hour)` の一意キーで1回だけ記録した値を使い、repo・operation 行に重複記録された値を加算しない。
+- 分子の `sent_http` は対象範囲の fact 行を合計する。分母は `(machine, process, UTC hour)` の一意キー別表の `observed_running_minutes` を、fact 行と `(machine, process, UTC hour)` で結合して求める。repo・operation 行ごとに分母を重複加算しない。結合する稼働分キーが存在しない（未取得）区間だけを分割比較から外す（fact 行に稼働分の列がないことは欠損ではない）。
 - machine/process 別の延べ稼働時間 = `Σ unique(machine, process, UTC hour).observed_running_minutes ÷ 60`（時間）。認証主体×rate-limit resource をまとめるときの実時間は、その主体/resource を使う machine/process の稼働区間の和集合（同時刻の重複は1回）とする。延べ稼働時間と実時間を混ぜず、どちらを分母にしたかを表に書く。分単位の区間記録がなく和集合を算出できない場合は UTC hour ごとの `sent_http` 合計（平均・ピーク）で比較し、実時間率は未算出とする。
 - 送信率（request/時） = `sent_http 合計 ÷ 採用した分母（延べ稼働時間または実時間）`
-- 記入例（架空値）: 同じ1時間に 2 process が各60分稼働し、各600 `sent_http` を送った場合、合計は 1,200。主体の実時間は同時刻の重複を1回として1時間なので、主体×resource の負荷は **1,200 request/時**。各 process の稼働分を合計した延べ2時間で割って 600 request/時としたり、各 process の 600 を平均して 600 としない（process 別の送信率はそれぞれ 600 request/時）。`observed_running_minutes` が空欄または0なら率を算出しない。
+- 記入例（架空値）: 同じ1時間に 2 process が各60分稼働し、各600 `sent_http` を送った場合、合計は 1,200。主体の実時間は同時刻の重複を1回として1時間なので、主体×resource の負荷は **1,200 request/時**。各 process の稼働分を合計した延べ2時間で割って 600 request/時としたり、各 process の 600 を平均して 600 としない（process 別の送信率はそれぞれ 600 request/時）。さらに process A が 0〜40分、process B が 20〜60分だけ稼働した場合は、延べ `40 + 40 = 80分` に対し実時間は和集合の `0〜60分 = 60分`。結合した `observed_running_minutes` が空欄または0なら率を算出しない。
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得、または両辺の分母の定義・単位が違う場合は算出しない）
-- `review_events_actual` は `(repo, PR number, full head SHA, event_kind)` の一意な review 対象イベントを事後照合で数え、watch と monitor の二重検知・再送は1件にまとめる。負荷帯はこの実発生数で揃え、`review_events_detected` との差を `review_events_missed`（review 未到達）として品質に記録する。検知数だけで負荷を揃えない。
+- review event は [API 発生源の棚卸し](api-request-inventory.md) の別表で、実発生 `event_key = (repo, PR number, full head SHA, event_kind, event_occurred_at)` を事後照合で数え、検知は `(event_key, process)` の記録の和集合として扱う。観測窓全体の `review_events_actual` は distinct event_key 数、`review_events_detected` は1件以上の検知がある distinct event_key 数（process 別検知数を合計しない）、`review_events_missed` は未検知の distinct event_key 数（負にならない）。負荷帯は `review_events_actual` で揃え、`review_events_missed` は品質に記録する。検知数だけで負荷を揃えない。
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
 - 品質は review 検知遅延、review 未到達（`review_events_missed`）、失敗率、手動停止の維持で別に比較する。
 
@@ -73,25 +73,26 @@
 
 **運用負荷の増え方（固定上限なし）:** 秘密のローテーション回数と障害対応は Installation 数 `I`、Webhook receiver 数、鍵保管方式に比例する。token 発行・失効・再発行は broker の呼び出しと監査行を増やし、Webhook は delivery 数・queue・再送・receiver の可用性監視を増やす。tenant が増えると allowlist、監査分離、権限失効の確認対象が増える。いずれも「トークンを増やせば済む」とは扱わず、段階ごとに担当時間と月次費用を実測・見積りへ記入する。
 
-## 判断基準（実測前に人が記入する）
+## 判断基準（G0 前必須・G1 前）
 
-結果を見てから基準を動かさないよう、**実測を始める前に**次を記入する。未記入の項目が判断を左右する間は「判断保留」とする。
+結果を見てから基準を動かさないよう、**G0 前必須の基準は実測を始める前に、残りは G1 判断までに**記入する。G0 前必須の基準が未記入なら実測を始めない。未記入の項目が判断を左右する間は「判断保留」とする。
 
-| 基準 | 記入欄（判断者・日付） | 使い方 |
-|---|---|---|
-| 通常時・review 中の review 検知遅延の上限 | 未記入（TBD） | 削減実験・App・Webhook の各案が満たすべき品質基準 |
-| request budget の余裕率（ピーク + retry + reserve） | 未記入（TBD） | `予測ピーク + 余裕 ≤ 実測の残り枠` を満たさなければ拡張しない |
-| 月次運用コストの上限（人時・インフラ実費） | 未記入（TBD） | App / Webhook の継続運用・secret 管理・障害対応を含める |
-| 許容する delivery 欠落・review 未到達の上限 | 未記入（TBD） | Webhook 併用時の品質 gate。欠落時は reconciliation poll で補完できても記録する |
-| rollback の目標時間と訓練成功の条件 | 未記入（TBD） | 手動操作で PAT に戻し、cache/cooldown を維持できること（[decision record](decision-record.md)） |
-| 判断者・判断日・対象 machine/repo/tenant | 未記入（TBD） | 決定時に decision record へ記録する |
+| 基準 | 記入時期 | 記入欄（判断者・日付） | 使い方 |
+|---|---|---|---|
+| 通常時・review 中の review 検知遅延の上限 | **G0 前（必須）** | 未記入（TBD） | 削減実験・App・Webhook の各案が満たすべき品質基準。G0 の変更を戻す判断にも使う |
+| 許容する review 未到達（`review_events_missed`）の上限 | **G0 前（必須）** | 未記入（TBD） | G0 の変更を戻す品質基準。検知できない review を削減と見なさない |
+| request budget の余裕率（ピーク + retry + reserve） | **G0 前（必須）** | 未記入（TBD） | `予測ピーク + 余裕 ≤ 実測の残り枠` を満たさなければ拡張しない |
+| 月次運用コストの上限（人時・インフラ実費） | G1 前 | 未記入（TBD） | App / Webhook の継続運用・secret 管理・障害対応を含める |
+| 許容する delivery 欠落の上限 | G1 前 | 未記入（TBD） | Webhook 併用時の品質 gate。欠落時は reconciliation poll で補完できても記録する |
+| rollback の目標時間と訓練成功の条件 | G1 前 | 未記入（TBD） | 手動操作で PAT に戻し、cache/cooldown を維持できること（[decision record](decision-record.md)） |
+| 判断者・判断日・対象 machine/repo/tenant | G1 前 | 未記入（TBD） | 決定時に decision record へ記録する |
 
 ## 段階導入・撤退条件
 
 | 段階 | 開始条件 | 確認する証拠 | 次へ進む条件 / 撤退条件 |
 |---|---|---|---|
-| G0 計測・削減実験（PAT） | Phase 0 の観測窓・担当・計測 schema の列定義と取得手段が決まり、**検知遅延・review 未到達・request budget 余裕率の判断基準を人が記入済み**である | AC-01/02 の実測、削減前後の `sent_http / 稼働時間`、検知遅延、失敗率、`review_events_missed` | 全 machine・経路の実測が揃う。判断基準を超える遅延・未到達・鮮度悪化が出た変更は元に戻す |
-| G1 判断（見送り / App 評価へ） | G0 完了、判断基準を記入済み | 本表の各案、実測値、月次費用見積り、decision record の4 gate | PAT 削減で予算・品質を満たせば**見送り**。不足し Identity/Security/Rollback を満たせれば G2。未知が残れば判断保留 |
+| G0 計測・削減実験（PAT） | **G0 の開始条件の正本。** Phase 0 の観測窓・担当・計測 schema の列定義と取得手段（稼働分・review event の別表を含む）が決まり、上表の **G0 前（必須）** の判断基準（検知遅延・review 未到達・request budget 余裕率）を人が記入済みである | AC-01/02 の実測、削減前後の `sent_http / 稼働時間`、検知遅延、失敗率、`review_events_missed` | 全 machine・経路の実測が揃う。G0 前基準を超える遅延・未到達・鮮度悪化が出た変更は元に戻す |
+| G1 判断（見送り / App 評価へ） | G0 完了、上表の **G1 前** の判断基準を記入済み | 本表の各案、実測値、月次費用見積り、decision record の4 gate | PAT 削減で予算・品質を満たせば**見送り**。不足し Identity/Security/Rollback を満たせれば G2。未知が残れば判断保留 |
 | G2 限定 App token 導入 | 人が段階導入を選び、high-risk 計画を承認。手順・担当・訓練計画を設計レビューし、**本番認証を切り替える前に** rollback 訓練が成功している | token broker、権限表、tenant 解決、shared store/lease、監査、rollback 訓練結果 | 限定 repo で送信数・遅延・失敗率・監査が基準内なら G3。認証障害・権限逸脱・rollback 失敗・費用超過なら限定停止し PAT へ戻す |
 | G3 複数 runner / tenant へ拡張 | G2 の限定運用が基準を満たす | shared quota/cache/cooldown、tenant 分離、TEN-01〜09 相当の検証 | 枠余裕・検知遅延・運用負荷が基準内で次の repo/tenant を追加。枠超過や cross-tenant の漏れ・障害があれば G2 の限定運用へ戻す |
 | G4 Webhook 併用（必要な場合だけ） | polling の削減だけでは不足し、delivery 運用の余力がある | delivery 数、必要時 API 取得、reconciliation poll、欠落・再送、receiver 負荷 | API 削減と品質・欠落率が基準内なら拡大。欠落・receiver 障害・費用超過なら Webhook を止めて polling へ戻す |
@@ -129,7 +130,9 @@
 | App token 段階導入 | 未取得（Phase 0 では認証変更なし） | 未取得 |  |  |  |  |  |  |  |
 | App + Webhook 段階導入 | 未取得（Phase 0 では認証変更なし） | 未取得 |  |  |  |  |  |  |  |
 
-記入例（架空値）: `observed_running_minutes=60`（一意な machine/process/hour）、`sent_http=1,000`、分母を「延べ」とする → 送信率 1,000 request/時。`review_events_actual=2`、`review_events_detected=1`、`review_events_missed=1`。`observed_running_minutes` が空欄または 0 なら送信率を算出しない。
+記入例（架空値）: 稼働分の別表 `machine/process/hour = 60分`、`sent_http=1,000`、分母を「延べ」とする → 送信率 1,000 request/時。review event は実発生2件、検知表に event_key A を watch と monitor の両方が検知・B は未検知 → `review_events_detected=1`（process 別合計の2ではない）、`review_events_missed=1`。結合した `observed_running_minutes` が空欄または 0 なら送信率を算出しない。
+
+`review_events_actual` / `review_events_detected` / `review_events_missed` は実測ファクト表の列合計ではなく、review event 別表（実発生 event_key と `(event_key, process)` 検知記録）から観測窓全体で算出する。
 
 ## 高リスク本実装計画への引き継ぎ条件
 

@@ -31,7 +31,11 @@ GitHub の公式仕様では Installation token は 1 時間で失効し、使�
 
 毎分 cron の場合、repo ごとの open PR 一覧だけで 1 ページなら計算上 60 request/時、2 ページなら最大 120 request/時になる。open PR が 1 件で label 同期が有効なら、さらに詳細 GET が計算上 120 request/時かかる。これは **仮定に基づく計算例** であり、現行環境の実測値ではない。monitor、書き込み操作などは含まない。
 
-集計例（架空値）: `t01 | watch | owner/repo | PR詳細GET | 2026-12-26T10:00Z | sent_success=80 | sent_timeout=1 | HTTP request=81 | 観測=60分`。同じ形式の baseline / after 表を [verification matrix](verification-matrix.md) の AC-01 / AC-02 evidence に結び付ける。
+集計例（架空値）:
+
+- 実測ファクト表（repo・operation 行）: `t01 | watch | owner/repo | PR詳細GET | 2026-12-26T10:00Z | sent_success=80 | sent_timeout=1 | HTTP request=81`（この行に稼働分は書かない）
+- 稼働分の記録（一意キー別表）: `t01 | watch | 2026-12-26T10:00Z | observed_running_minutes=60`
+- 結合して `HTTP request 81 ÷ (60 / 60) = 81 request/時`。同じ `(machine, process, UTC hour)` の repo・operation 行が複数あっても稼働分は1回だけ数える。同じ形式の baseline / after 表を [verification matrix](verification-matrix.md) の AC-01 / AC-02 evidence に結び付ける。
 
 ## 段階と停止条件
 
