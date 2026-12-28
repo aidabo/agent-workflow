@@ -27,12 +27,13 @@
 
 **比較の式（同じ観測窓）:**
 
-- 稼働時間（時間） = `Σ observed_running_minutes ÷ 60`（UTC hour bucket ごとの `run_state=running` の観測分の合計）
-- 送信率（request/時） = `sent_http ÷ 稼働時間`
-- 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得なら算出しない）
-- 記入例（架空値）: baseline が `sent_http=1,800`, `observed_running_minutes=60` → 送信率 1,800 request/時。案が `sent_http=900`, `observed_running_minutes=60` → 900 request/時、削減率 `(1,800−900)/1,800 = 50.0%`。片方でも `observed_running_minutes` が空欄なら算出しない。
+- 稼働時間（延べ、時間） = `Σ unique(machine, process, UTC hour).observed_running_minutes ÷ 60`。`observed_running_minutes` は `(machine, process, UTC hour)` の一意キーで1回だけ数え、repo・operation 別の行の値は重複加算しない。
+- 送信率（machine/process 別、request/時） = その machine/process の `sent_http ÷ 延べ稼働時間`。認証主体×rate-limit resource をまたぐ比較は、同じ UTC hour に属する全行の `sent_http` を合算した時間あたり値（平均・ピーク）を使い、延べ稼働時間と実時間を混ぜない。分単位の稼働区間を記録できる場合は、同時刻の重複を除いた実時間を別に記録し、分母をどちらにしたかを表記する。
+- 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得、または両辺の分母の定義・単位が違う場合は算出しない）。
+- 記入例（架空値・重複除去の確認）: 同じ machine/process・同じ UTC hour に 2 repo × 2 operation の4行があり、各行の `sent_http` が baseline で 400, 200, 250, 150、案で 200, 100, 150, 50 とする。`sent_http` は合計して baseline 1,000、案 500。`observed_running_minutes` は `(machine, process, UTC hour)` に1回だけ記録した 60 分（4行×60分=240分とは数えない）なので、延べ稼働時間は 1 時間、送信率は baseline 1,000 request/時、案 500 request/時、削減率 `(1,000−500)/1,000 = 50.0%`。`observed_running_minutes` が空欄なら算出しない。
+- `review_count` は `(repo, PR, head SHA, reviewer)` の一意な review 1 件を1回だけ数え、operation 行へ重複記録しない。負荷帯を揃えるときはこの一意件数を使う。
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
-- 品質は review 検知遅延、review 未到達、失敗率、手動停止の維持で別に比較する（`review_count` を負荷帯として揃える）。
+- 品質は review 検知遅延、review 未到達、失敗率、手動停止の維持で別に比較する。
 
 ## 選択肢の判断表（同一基準）
 
@@ -67,13 +68,21 @@
 
 判断表の効果・コストは実測が入るまで「未取得」「見積り」のままにし、実測できた行だけをここへ記入して判断表の該当セルを置き換える。値は [api-request-inventory.md](api-request-inventory.md) の schema で集計し、観測窓・担当・根拠データの置き場を併記する。
 
-| 案 | 観測窓 / 稼働時間 | `sent_http / 稼働時間` | 抑止要求 / 稼働時間 | review 検知遅延 | 失敗率・欠落率 | 月次実費・人時 | 根拠（集計・fixture） |
-|---|---|---|---|---|---|---|---|
-| 見送り: 現行 PAT | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-| PAT 削減 + cooldown/cache | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-| App token 段階導入（Webhook なし） | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-| App + Webhook 段階導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-| 参考: App 一括導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
+| 案 | 集計キー（`principal_alias × rate_limit_resource × machine/process` と UTC hour） | 観測窓 / 延べ稼働時間（unique 分） | `sent_http / 延べ稼働時間` | 抑止要求 / 延べ稼働時間 | review 検知遅延 | 失敗率・欠落率 | `review_count`（unique） | 月次実費・人時 | 根拠（集計・fixture） |
+|---|---|---|---|---|---|---|---|---|---|
+| 見送り: 現行 PAT | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
+| PAT 削減 + cooldown/cache（施策ごとに下の表へ） | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
+| App token 段階導入（Webhook なし） | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
+| App + Webhook 段階導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
+| 参考: App 一括導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
+
+### PAT 削減実験の記入表（施策を一つずつ適用）
+
+同じ観測窓・同じ負荷帯（UTC hour、repo、`open_pr_count_band`、`review_count`）で、変更を1つだけ適用した前後を記録する。
+
+| 施策（例: watch 120秒、monitor 60秒、TTL 独立、重複 GET 削減、共有 gate） | baseline `sent_http / 延べ稼働時間` | 変更後 `sent_http / 延べ稼働時間` | 削減率 | review 検知遅延（前→後） | 失敗率・review 未到達 | 採用/戻す |
+|---|---|---|---|---|---|---|
+| 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
 
 ## Installation / repository 単位の quota・cache・cooldown と拡張見積り
 
