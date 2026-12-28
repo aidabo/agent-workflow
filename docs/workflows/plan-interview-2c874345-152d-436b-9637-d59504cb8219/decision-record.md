@@ -18,7 +18,7 @@
 | Request budget | 現行計測でPAT共有が将来規模の予算を超え、削減だけでは不足 | 削減・cache・cooldownで予算内に収まる |
 | Identity | installation/repository/tenantの正本とreview leaseが定義済み | machine labelに依存している、またはtenant境界が曖昧 |
 | Security | 最小権限、short-lived token、secret保管、失敗時停止/復旧が検証可能 | private key/secretの保管責任や復旧手順が未確定 |
-| Rollback | 明示的PATへの人手ロールバックとcache/cooldown維持が検証済み | 認証障害時にGitHub操作だけを止められない |
+| Rollback | 計画・G2 前: 明示的PATへの人手ロールバック手順と訓練計画が設計レビュー済み。G2 本番切替前 / G3 進行前: 訓練で検証済み（cache/cooldown維持を含む） | 手順・訓練計画が未確定、または認証障害時にGitHub操作だけを止められない |
 
 ## Decision log
 
