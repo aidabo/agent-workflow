@@ -31,9 +31,8 @@
 
 - 送信率 = `sum(sent_http) / (union_running_minutes(principal_alias, rate_limit_resource, UTC hour) / 60)`（request/稼働 hour）。分子は repo/operation 行を合計し、分母は API 行に重複する interval を重ねて足さず、同じ主体/resource の実稼働時間範囲の和集合を使う。送信が0件の interval も resource を設定値または既知の主体別 resource から割り当てて分母に含め、resource を特定できない bucket は unknown として率を出さない。interval 欠測または union が0分なら率を算出しない。
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得なら算出しない）
-
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
-- 品質は review 検知遅延、review 到達遅延、review 未到達、失敗率、手動停止の維持で別に比較する。
+- 品質は review 検知遅延、到達遅延、未到達、失敗率、手動停止の維持で別に比較する。
 - review event は review 対象 head の発生（PR 作成・push・draft 解除）を `review_event_key = (repository_id, pr_number, head_sha)` で数え、検知遅延は `watch_first_detected_at_utc - event_time_utc`、到達遅延は `arrival_comment_at_utc - event_time_utc` とする（詳細は [API 発生源の棚卸し](api-request-inventory.md) の review event 照合）。
 
 例: 同じ principal/resource/hour で process A と B がそれぞれ60分稼働し、各600 requestを送った場合、分子は1,200 request、稼働 interval の和集合は60分なので送信率は1,200 request/稼働 hour。repo・operation別の行へ同じ稼働時間が複製されても分母には重ねて足さない。一部だけ重なる例として、A が 0〜40分、B が 20〜60分なら、和集合は60分で単純合計は80分となる。

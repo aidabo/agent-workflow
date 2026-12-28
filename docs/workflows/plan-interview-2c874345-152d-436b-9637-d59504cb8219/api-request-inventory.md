@@ -71,6 +71,8 @@ review event の負荷は GitHub source で確認できた distinct `review_even
 
 `review_count` は `(repo, PR, head SHA, reviewer)` ごとの review 1件を一度だけ数え、API request の operation 行へ重複記録しない。reviewer 名は保存せず、比較用の件数だけを UTC hour・repo・head ごとに集計する。
 
+`review_count` は `(repo, PR, head SHA, reviewer)` ごとの review 1件を一度だけ数え、API request の operation 行へ重複記録しない。reviewer 名は保存せず、比較用の件数だけを UTC hour・repo・head ごとに集計する。
+
 `gh api rate_limit` の開始・終了差分は同一 token の全利用者合計であり、process 別の証拠にはならない。quota 表示と観測窓後の review event 照合は API request 集計に別 operation の監査負荷として記録し、観測窓内の polling baseline に混ぜない。計測項目の名前・取得手段が揃った状態で G0 を開始し、個々の実測値は収集後に比較可能な bucket ごとに記入する。
 
 
