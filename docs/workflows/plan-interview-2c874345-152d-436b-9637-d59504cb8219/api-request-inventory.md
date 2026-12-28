@@ -61,17 +61,17 @@ t07 の `REPOS` は `aidabo/Ghost`、`aidabo/jibunsee-react`、`aidabo/ghost-com
 
 | 記録 | 主な列 | 粒度・取得方法 |
 |---|---|---|
-| API request 集計 | `machine, process, principal_alias, rate_limit_resource, repo, operation, UTC hour, open_pr_count_band, gh_calls, sent_http, sent_success, sent_error, sent_timeout, sent_rate_limited, suppressed_cooldown, watch_pass_suppressed, lock_timeout, cache_hit, retry, page_count, fetch_duration_s` | machine/process/repo/operation/UTC hour ごとの集計。`gh_calls` と HTTP request 数を分ける。`principal_alias` は PAT user または Installation を示す運用担当の非秘匿 alias、`rate_limit_resource` は response header の値。不明なら空欄とし、GitHub username、Installation ID、token 値は記録しない。|
-| 稼働 interval | `machine, process, principal_alias, rate_limit_resource, run_interval_id, start_utc, end_utc` | 連続した実稼働区間ごとに1行。部分区間も実際に観測した開始・終了時刻で記録する。`run_interval_id` で API 集計行への重複参照を除く。|
-| review event 照合 | `github_host, repo, pr_number, review_event_key, event_time_utc, detected_by_process, first_detected_at_utc` | 観測窓の後に GitHub の PR review records と照合し、1 event ごとに1行。`review_event_key` は `(github_host, repository_id, pr_number, review_id)` から作る opaque key とし、review本文やusername、raw review IDを保存しない。watch/monitor双方が検知した場合は `detected_by_process` に両方を記録し、event自体は一度だけ数える。|
+| API request 集計 | `machine, process, principal_alias, rate_limit_resource, repo, operation, UTC hour, run_interval_id, run_state, stop_reason, open_pr_count_band, gh_calls, sent_http, sent_success, sent_error, sent_timeout, sent_rate_limited, suppressed_cooldown, watch_pass_suppressed, lock_timeout, cache_hit, retry, page_count, fetch_duration_s` | machine/process/repo/operation/UTC hour ごとの集計。`gh_calls` と HTTP request 数を分ける。`principal_alias` は PAT user または Installation を示す運用担当の非秘匿 alias、`rate_limit_resource` は response header の値。不明なら空欄とし、GitHub username、Installation ID、token 値は記録しない。|
+| 稼働 interval | `machine, process, principal_alias, rate_limit_resource, run_interval_id, start_utc, end_utc` | 連続した実稼働区間ごとに1行。部分区間も実際に観測した開始・終了時刻で記録する。API 集計行は対応する `run_interval_id` を参照する。`run_state` と `stop_reason` は稼働・停止・観測外を区別し、手動停止・cron 未登録・pane 未起動を別々に記録する。|
+| review target / report 集計 | `github_host, repository_id, repo, pr_number, head_sha, target_event_time_utc, first_detected_at_utc, marker_comment_at_utc, detected_by_process, completed_report_count` | 対象は cross-review 対象となった PR head ごとに1行。key は `(github_host, repository_id, pr_number, head_sha)`。イベント時刻は GitHub PR timeline の open / head-ref push 時刻、取得できない場合は unknown として比較対象から外す。検知時刻は watch が対象 head を初めて処理した時刻、到達時刻はその head の完了 marker issue comment 投稿時刻とする。PR review records は使わない。|
 
 主体/resource/hour 別の `sent_http` は API request 集計行を合計する。分母の稼働時間は、同じ `principal_alias + rate_limit_resource + UTC hour` に属する稼働 interval の時間範囲の和集合（overlap を1回だけ数える）から算出し、repo/operation/request 行に繰り返される process 稼働分数を足し合わせない。分母が欠測または0なら送信率を出さない。
 
-review event の負荷は GitHub source で確認できた distinct `review_event_key` 数を使う。プロセス検知数とは分けて記録し、`未検知 = GitHub source の distinct event 数 - いずれかの対象 process が検知した distinct event 数` とする。検知遅延は `first_detected_at_utc - event_time_utc`。watch と monitor の重複検知は負荷件数に二重計上しない。GitHub source との照合ができない bucket は review event 比較から除外し、review 件数が少ないことを低負荷の根拠にしない。
+review target の負荷は GitHub 上で確認できた distinct `(repository_id, pr_number, head_sha)` 数を使う。`未検知 = 対象 head 数 - watch が検知した distinct head 数`、検知遅延は `first_detected_at_utc - target_event_time_utc`、到達遅延は `marker_comment_at_utc - first_detected_at_utc` とする。watch/monitor の重複検知は head 件数に二重計上しない。
 
-`review_count` は `(repo, PR, head SHA, reviewer)` ごとの review 1件を一度だけ数え、API request の operation 行へ重複記録しない。reviewer 名は保存せず、比較用の件数だけを UTC hour・repo・head ごとに集計する。
+`review_count` は cross-review のローカル完了 report を数える。取得元は `.agent-workflow/reviews/<repo>-pr<N>-<sha8>-<reviewer>.md` と cross-review state の `.done` marker。単位は `(github_host, repository_id, pr_number, head_sha, reviewer_provider)` ごとに1件とし、reviewer_provider は `claude` / `codex` / `deepseek` 等の agent provider label から取得する。API request 行には重複記録せず、比較用に UTC hour・repo・head ごとの完了件数を集計する。
 
-`gh api rate_limit` の開始・終了差分は同一 token の全利用者合計であり、process 別の証拠にはならない。quota 表示と観測窓後の review event 照合は API request 集計に別 operation の監査負荷として記録し、観測窓内の polling baseline に混ぜない。計測項目の名前・取得手段が揃った状態で G0 を開始し、個々の実測値は収集後に比較可能な bucket ごとに記入する。
+`gh api rate_limit` の開始・終了差分は同一 token の全利用者合計であり、process 別の証拠にはならない。quota 表示と観測窓後の review target 照合は API request 集計に別 operation の監査負荷として記録し、観測窓内の polling baseline に混ぜない。計測項目の名前・取得手段が揃った状態で G0 を開始し、個々の実測値は収集後に比較可能な bucket ごとに記入する。
 
 
 | 候補 | Phase 0 の扱い | 根拠・確認 gate |
