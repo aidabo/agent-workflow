@@ -1,6 +1,6 @@
 # GitHub App の費用対効果: Phase 0 判断表
 
-状態: 判断枠組み。**導入・見送り・段階導入の結論は未決**。2026-12-28 時点で t01 と他 machine の実設定、24時間以上の経路別 HTTP 件数、変更前後の検知遅延が未取得である。[API 発生源の棚卸し](api-request-inventory.md) の試算を実測として使わない。Phase 0 では App 作成、Installation、secret 発行、認証切替を行わない。
+状態: 判断枠組み。**導入・見送り・段階導入の結論は未決**。2026-12-28 時点で t01 と他 machine の実設定、24時間以上の経路別 HTTP 件数、変更前後の検知遅延が未取得である。[API 発生源の棚卸し](api-request-inventory.md) の試算を実測として使わない。AC-07 の [verification matrix](verification-matrix.md) への反映は tenant 設計の PR #245 統合後に行う。Phase 0 では App 作成、Installation、secret 発行、認証切替を行わない。
 
 ## 同じ条件で比較する
 
