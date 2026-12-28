@@ -14,7 +14,7 @@
 
 ## 共通の比較基準
 
-比較の単位は `principal_alias × rate_limit_resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、GitHub source で確認した review 対象 head の発生（PR 作成・push・draft 解除）数を内訳にする。同じ24時間以上の観測窓で、repo 数帯、open PR 数帯、source event 件数、unique `review_count` を揃えて比較する。検知数が少ないことを低負荷として扱わず、未検知数と検知遅延・到達遅延を品質指標にする。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) の request 集計・稼働 interval・review event 照合を正本とする。
+比較の単位は `principal_alias × rate_limit_resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、GitHub 上で確認した review target head 数を内訳にする。同じ24時間以上の観測窓で、repo 数帯、open PR 数帯、target head 件数、unique `review_count` を揃えて比較する。検知数が少ないことを低負荷として扱わず、未検知数と検知遅延・到達遅延を品質指標にする。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) の request 集計・稼働 interval・review target / report 照合を正本とする。
 
 
 | 入力 | 記録方法 | 未取得時の扱い |
@@ -23,7 +23,7 @@
 | 削減実験 | watch/monitor 間隔、cache、重複 GET の変更を一つずつ適用し、同じ負荷帯の送信数と review 検知遅延・到達遅延を比較 | 削減率を「試算」と表示し、実測効果に算入しない |
 | App の容量 | 対象 Installation、repo、必要な権限、rate-limit resource と予想 request 分布 | App なら足りると推定しない。公式仕様と対象組織の条件を導入計画時に再確認 |
 | 運用費 | 初期実装・監査・secret 保管・鍵更新・障害復旧・receiver/queue・跨 machine 共有 store の担当時間と月次費用 | 金額を空欄にし、安価と判定しない |
-| 品質と安全 | GitHub source event 数、対象 process の distinct 検知数、未検知数、検知遅延、到達遅延、手動停止維持、権限失効、tenant 分離、rollback 所要時間 | 削減数だけで採用しない。event source 照合が欠ける比較は品質判定に使わない |
+| 品質と安全 | review target head 数、watch の distinct 検知数、未検知数、検知/到達遅延、手動停止維持、権限失効、tenant 分離、rollback 所要時間 | 削減数だけで採用しない。target source 照合が欠ける比較は品質判定に使わない |
 
 **表記の区別:** `実測` は観測窓の記録、`試算` は設定値からの理論値（例: 1分ごとの一覧取得）、`見積り` は設計工数・運用負荷の概算、`未取得` は空欄とする。未取得を 0 や安価として扱わない。
 
@@ -33,7 +33,7 @@
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得なら算出しない）
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
 - 品質は review 検知遅延、到達遅延、未到達、失敗率、手動停止の維持で別に比較する。
-- review event は review 対象 head の発生（PR 作成・push・draft 解除）を `review_event_key = (repository_id, pr_number, head_sha)` で数え、検知遅延は `watch_first_detected_at_utc - event_time_utc`、到達遅延は `arrival_comment_at_utc - event_time_utc` とする（詳細は [API 発生源の棚卸し](api-request-inventory.md) の review event 照合）。
+- review event は review 対象 head の発生（PR 作成・push・draft 解除）を `review_event_key = (repository_id, pr_number, head_sha)` で数え、検知遅延は `watch_first_detected_at_utc - event_time_utc`、到達遅延は `arrival_comment_at_utc - watch_first_detected_at_utc` とする（詳細は [API 発生源の棚卸し](api-request-inventory.md) の review event 照合）。
 
 例: 同じ principal/resource/hour で process A と B がそれぞれ60分稼働し、各600 requestを送った場合、分子は1,200 request、稼働 interval の和集合は60分なので送信率は1,200 request/稼働 hour。repo・operation別の行へ同じ稼働時間が複製されても分母には重ねて足さない。一部だけ重なる例として、A が 0〜40分、B が 20〜60分なら、和集合は60分で単純合計は80分となる。
 
@@ -44,9 +44,8 @@
 | 案 | 効果（request budget・品質） | 初期実装コスト（概算） | 継続運用コスト（概算） | secret 管理 | 権限最小化 | quota 共有・拡張性 | 主な risk | 採用条件・撤退条件 |
 |---|---|---|---|---|---|---|---|---|
 | 比較用 baseline: PAT 維持（削減なし） | 現行 `sent_http` と検知遅延。t07 の一覧のみの試算は 10 repo・watch 60秒・monitor 30秒で 1,800 request/時（実測ではない） | 0 人日（既存運用） | 既存運用 + rate-limit 対応・手動停止の調査工数。月次額は未取得 | 共有 PAT の保管・権限・ローテーション責任を棚卸し。新しい鍵は増やさない | PAT user の既存 repo 権限全体。repo/operation 単位に絞れない | PAT 主体の枠を全 repo・利用者で共有。machine 間の共有 gate は未実装 | PAT 漏洩時の影響範囲が広い。枠超過・手動停止・復旧負荷が残る | baseline として測定。App を見送る判断では次行の削減有無も記録 |
-| 見送り候補: PAT 維持 + request 削減 + cooldown/cache | 削減候補を個別に実測。棚卸しの試算では watch 120秒 + monitor 60秒で 1,800 → 900 request/時（50.0%減、理論値）。品質は source event 未検知数と遅延で判定 | 設定実験 0.1〜0.5 人日/種、TTL 独立化 0.5〜1 人日、共有 gate の実装 1〜3 人日（概算） | 設定監視 0.1〜0.5 人日/月 + shared gate を実装した場合の保守（概算）。インフラ実費は未取得 | PAT のまま。追加 secret なし。既存 PAT の保管改善は別途 | PAT の権限は現行のまま。secret の露出面は減らない | machine 内 cooldown・cache は現行。machine 間 shared gate は後続設計・実装 gate の後に共有 | 間隔延長で検知遅延・review 未到達が起きる。削減だけでは権限・漏洩 risk は減らない | **最初に試す標準案**。予算・品質を満たせば「見送り」を採用。遅延・未検知・鮮度悪化が出た変更は元に戻す |
+| 見送り候補: PAT 維持 + request 削減 + cooldown/cache | 削減候補を個別に実測。棚卸しの試算では watch 120秒 + monitor 60秒で 1,800 → 900 request/時（50.0%減、理論値）。品質は target head の未検知数と検知/到達遅延で判定 | 設定実験 0.1〜0.5 人日/種、TTL 独立化 0.5〜1 人日、共有 gate の実装 1〜3 人日（概算） | 設定監視 0.1〜0.5 人日/月 + shared gate を実装した場合の保守（概算）。インフラ実費は未取得 | PAT のまま。追加 secret なし。既存 PAT の保管改善は別途 | PAT の権限は現行のまま。secret の露出面は減らない | machine 内 cooldown・cache は現行。machine 間 shared gate は後続設計・実装 gate の後に共有 | 間隔延長で検知遅延・review 未到達が起きる。削減だけでは権限・漏洩 risk は減らない | **最初に試す標準案**。予算・品質を満たせば「見送り」を採用。遅延・未検知・鮮度悪化が出た変更は元に戻す |
 | App token を段階導入（Webhook なし） | polling は残るため App 化自体の request 削減は限定的。削減は上記 PAT 施策が主。Installation の枠（最小 5,000/時、条件で増）を実測負荷で検証 | token broker・allowlist/tenant 解決・shared store/lease・secret 保管/更新・監査・rollback を含め 10〜25 人日（概算） | 0.5〜2 人日/月 + shared store・secret 保管の実費（概算、実費未取得）。鍵更新・障害対応・監査を含む | App private key と broker の secret を新たに保管・ローテーション。Installation token は約1時間で失効し、値を状態・ログに保存しない | App の permissions と `repositories`/`repository_ids` を最小化。broker が操作ごとに scope を絞る。PAT への自動 fallback はしない | 同一 Installation では token・repo・machine を増やしても quota は増えない。別 Installation の quota は GitHub の適用条件を確認し、独立枠と決めつけない | broker/shared store 障害で GitHub 操作が止まる。移行・rollback の複雑化。鍵漏洩時の影響 | PAT 削減で不足し、[decision record](decision-record.md) の Identity/Security/Rollback を満たす限定 repo から開始。認証障害・費用超過・rollback 失敗なら人が停止し PAT へ戻す（cache/cooldown は維持） |
-
 | App + Webhook を段階導入 | polling の一部を delivery で代替できる可能性。ただし delivery 数・必要時 API 取得・reconciliation poll は残る。削減量は `現行 polling − (Webhook 起点 API + reconciliation poll)` で実測 | 上記に receiver、署名検証、delivery 冪等化、queue、再送、監視を加え +5〜12 人日（概算） | 上記に +0.5〜1.5 人日/月 + receiver/queue の可用性監視・障害対応（概算）。実費未取得 | Webhook secret と Installation token を別管理。署名検証用 secret の保管・ローテーション。delivery の再送・監査 | receiver は署名検証と許可リストのみ。token broker の権限は上記と同じ最小権限 | delivery は API quota と別計上。API 取得は共有 gate を通し、reconciliation poll は低頻度で残す | delivery 欠落・失敗（GitHub は自動再送しない）・receiver 停止・replay・queue 遅延・運用負荷 | 実測で API 削減と検知遅延・欠落率が許容内、receiver 運用が許容内なら拡大。欠落・遅延・費用超過なら Webhook を止めて限定運用または polling へ戻す |
 | 参考: App を一括導入（段階導入しない） | 効果は未実測。移行時に全 repo の認証が切り替わり、削減効果と障害影響が同時に最大化する | 上記の初期実装を一度に実施（概算 15〜37 人日、未検証） | 上記の継続運用が全 repo に同時に発生 | すべての key/secret と rollback 経路を一斉切替 | 権限設計の誤りが全 repo に及ぶ | 全 repo が同一 Installation 枠を共有し、障害時の切り分けが難しい | 段階導入より risk が大きく、rollback の検証機会がない | **採用候補外**。限定 repo の段階導入で gate を通過した後にだけ拡大する |
 
@@ -67,25 +66,14 @@
 
 前提: 既存の monitor/task state と同じ運用チームが担当し、新しい専用インフラは選定前。担当人数・既存 store の再利用可否・監査要件が変われば再見積りする。
 
-### 案別の実測記入表（判断前に記入）
-
-判断表の効果・コストは実測が入るまで「未取得」「見積り」のままにし、実測できた行だけをここへ記入して判断表の該当セルを置き換える。値は [api-request-inventory.md](api-request-inventory.md) の schema で集計し、観測窓・担当・根拠データの置き場を併記する。
-
-| 案 | 集計キー（`principal_alias × rate_limit_resource × machine/process` と UTC hour） | 観測窓 / 延べ稼働時間（unique 分） | `sent_http / 延べ稼働時間` | 抑止要求 / 延べ稼働時間 | review 検知遅延 | 失敗率・欠落率 | `review_count`（unique） | 月次実費・人時 | 根拠（集計・fixture） |
-|---|---|---|---|---|---|---|---|---|---|
-| 見送り: 現行 PAT | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-| PAT 削減 + cooldown/cache（施策ごとに下の表へ） | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-| App token 段階導入（Webhook なし） | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-| App + Webhook 段階導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-| 参考: App 一括導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
-
 ### PAT 削減実験の記入表（施策を一つずつ適用）
 
-同じ観測窓・同じ負荷帯（UTC hour、repo、`open_pr_count_band`、`review_count`）で、変更を1つだけ適用した前後を記録する。
+同じ負荷帯（UTC hour、repo、`open_pr_count_band`、`review_count`）の前後を記録し、施策は一度に一つだけ適用する。各観測窓と union 稼働時間を記し、未検知数・到達遅延も比較する。
 
-| 施策（例: watch 120秒、monitor 60秒、TTL 独立、重複 GET 削減、共有 gate） | baseline `sent_http / 延べ稼働時間` | 変更後 `sent_http / 延べ稼働時間` | 削減率 | review 検知遅延（前→後） | 失敗率・review 未到達 | 採用/戻す |
-|---|---|---|---|---|---|---|
-| 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
+| 施策（例: watch 120秒、monitor 60秒、TTL 独立、重複 GET 削減） | 観測窓（前→後） | union 稼働時間（前→後） | 同負荷の対象 head / 完了 report 数 (`review_count`)（前→後） | 送信率 `sent_http / union 稼働 hour`（前→後） | 削減率 | 未検知数（前→後） / 検知・到達遅延 | 失敗率（前→後） | 採用/戻す |
+|---|---|---|---|---|---|---|---|---|
+| 記入例（架空値）: monitor 30→60秒 | 2026-01-01 〜 01-02 → 01-03 〜 01-04 | 1,440分 → 1,440分 | 12 head / 24 reports → 12 head / 24 reports | 14,400/日 → 7,200/日（600→300 request/稼働 hour） | 50% | 0→0 / 検知20→35秒・到達45→60秒 | 0.1%→0.1% | 採用 |
+| 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
 
 ## Installation / repository 単位の quota・cache・cooldown と拡張見積り
 
@@ -128,7 +116,7 @@
 
 | 段階 | 開始条件 | 確認する証拠 | 次へ進む条件 / 撤退条件 |
 |---|---|---|---|
-| G0 計測・削減実験（PAT） | 観測窓・担当・列の取得手段が決まり、検知遅延/未検知/request budget の閾値が記入済み | AC-01/02 の実測、削減前後の集約送信率、GitHub source event 数、未検知数、検知遅延、失敗率 | 全 machine・経路の実測が揃う。閾値超過・未検知・鮮度悪化が出た変更は元に戻す |
+| G0 計測・削減実験（PAT） | 観測窓・担当・列の取得手段が決まり、検知遅延/未検知/request budget の閾値が記入済み | AC-01/02 の実測、削減前後の集約送信率、review target head 数、未検知数、検知/到達遅延、失敗率 | 全 machine・経路の実測が揃う。閾値超過・未検知・鮮度悪化が出た変更は元に戻す |
 | G1 判断（見送り / App 評価へ） | G0 完了、判断基準を記入済み | 本表の各案、実測値、月次費用見積り、decision record の4 gate | PAT 削減で予算・品質を満たせば**見送り**。不足する場合は Request budget / Identity / Security を満たし、Rollback 手順・担当・訓練計画の設計レビューが済んだときだけ G2。未知が残れば判断保留 |
 | G2 限定 App token 導入 | 人が段階導入を選び、high-risk 計画を承認。限定 repo・1 tenant・必要なら1 runnerで開始し、rollback 手順・担当・cache/cooldown 維持を含む訓練計画を設計レビューする。本番認証切替の前に訓練を成功させる | token broker、権限表、tenant 解決、shared store/lease、監査、rollback 訓練結果 | 限定 repo で送信数・遅延・失敗率・監査が基準内で、rollback 訓練に合格したら G3。認証障害・権限逸脱・rollback 失敗・費用超過なら限定停止し PAT へ戻す |
 | G3 複数 runner / tenant へ拡張 | G2 の限定運用が基準を満たす | shared quota/cache/cooldown、tenant 分離、TEN-01〜09 相当の検証 | 枠余裕・検知遅延・運用負荷が基準内で次の repo/tenant を追加。枠超過や cross-tenant の漏れ・障害があれば G2 の限定運用へ戻す |
@@ -159,14 +147,14 @@
 
 **判断根拠の記録:** 判断した人は decision record に判断日、観測窓、対象 machine/repo/tenant、選んだ案、未取得をどう扱ったか、しきい値、残余 risk、撤退条件を記録する。設計 PR の承認や merge は実測の代わりにならない。
 
-**案別の実測記録（Phase 0 完了時に記入）:** 未取得の値は空欄のままにし、証拠へのリンクと計測 schema の列を使って追跡する。
+**案別の実測記録（Phase 0 完了時に記入）:** 未取得の値は空欄のままにし、証拠へのリンクと計測 schema の列を使って追跡する。この表を唯一の案別実測記録として使う。
 
-| 案 | 観測窓・対象 machine/repo/主体 | union 稼働分数 | GitHub source event 数 | distinct 検知数 | 未検知数 | `sent_http` | 送信率（request/稼働 hour） | 検知遅延 / 到達遅延 | 月次費用（人時・実費）/ evidence |
-|---|---|---:|---:|---:|---:|---:|---:|---|---|
-| PAT baseline | 未取得 |  |  |  |  |  |  |  |  |
-| PAT + request 削減 | 未取得 |  |  |  |  |  |  |  |  |
-| App 段階導入 | 未取得（Phase 0 では認証変更なし） |  |  |  |  |  |  |  |  |
-| App + Webhook | 未取得（Phase 0 では認証変更なし） |  |  |  |  |  |  |  |  |
+| 案 | 観測窓・対象 machine/repo/主体 | union 稼働分数 | 対象 head 数 | distinct 検知数 | 未検知数 | 完了 report 数 (`review_count`) | `sent_http` | 送信率（request/稼働 hour） | 検知 / 到達遅延 | 月次費用（人時・実費）/ evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| PAT baseline | 未取得 |  |  |  |  |  |  |  |     |  |
+| PAT + request 削減 | 未取得 |  |  |  |  |  |  |  |     |  |
+| App 段階導入 | 未取得（Phase 0 では認証変更なし） |  |  |  |  |  |  |  |     |  |
+| App + Webhook | 未取得（Phase 0 では認証変更なし） |  |  |  |  |  |  |  |     |  |
 
 ## 高リスク本実装計画への引き継ぎ条件
 
