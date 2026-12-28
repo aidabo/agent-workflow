@@ -14,7 +14,7 @@
 
 ## 共通の比較基準
 
-比較の単位は `principal_alias × rate_limit_resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、GitHub source で確認した review 対象 head の発生（PR 作成・push）数を内訳にする。同じ観測窓・repo 数帯・open PR 数帯・source event 件数で比較する。検知数が少ないことを低負荷として扱わず、未検知数と検知遅延・到達遅延を品質指標にする。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) の request 集計・稼働 interval・review event 照合を正本とする。
+比較の単位は `principal_alias × rate_limit_resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、GitHub source で確認した review 対象 head の発生（PR 作成・push・draft 解除）数を内訳にする。同じ観測窓・repo 数帯・open PR 数帯・source event 件数で比較する。検知数が少ないことを低負荷として扱わず、未検知数と検知遅延・到達遅延を品質指標にする。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) の request 集計・稼働 interval・review event 照合を正本とする。
 
 | 入力 | 記録方法 | 未取得時の扱い |
 |---|---|---|
@@ -28,11 +28,11 @@
 
 **比較の式（同じ観測窓）:**
 
-- 送信率 = `sum(sent_http) / (union_running_minutes(principal_alias, rate_limit_resource, UTC hour) / 60)`（request/稼働 hour）。分子は repo/operation 行を合計し、分母は API 行に重複する interval を重ねて足さず、同じ主体/resource の実稼働時間範囲の和集合を使う。interval 欠測または union が0分なら率を算出しない。
+- 送信率 = `sum(sent_http) / (union_running_minutes(principal_alias, rate_limit_resource, UTC hour) / 60)`（request/稼働 hour）。分子は repo/operation 行を合計し、分母は API 行に重複する interval を重ねて足さず、同じ主体/resource の実稼働時間範囲の和集合を使う。送信が0件の interval も resource を設定値または既知の主体別 resource から割り当てて分母に含め、resource を特定できない bucket は unknown として率を出さない。interval 欠測または union が0分なら率を算出しない。
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得なら算出しない）
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
 - 品質は review 検知遅延、review 到達遅延、review 未到達、失敗率、手動停止の維持で別に比較する。
-- review event は review 対象 head の発生（PR 作成・push）を `review_event_key = (repository_id, pr_number, head_sha)` で数え、検知遅延は watch の処理開始時刻 − event 発生時刻、到達遅延は marker 付き issue comment の投稿時刻 − event 発生時刻とする（詳細は [API 発生源の棚卸し](api-request-inventory.md) の review event 照合）。
+- review event は review 対象 head の発生（PR 作成・push・draft 解除）を `review_event_key = (repository_id, pr_number, head_sha)` で数え、検知遅延は `watch_first_detected_at_utc - event_time_utc`、到達遅延は `arrival_comment_at_utc - event_time_utc` とする（詳細は [API 発生源の棚卸し](api-request-inventory.md) の review event 照合）。
 
 例: 同じ principal/resource/hour で process A と B がそれぞれ60分稼働し、各600 requestを送った場合、分子は1,200 request、稼働 interval の和集合は60分なので送信率は1,200 request/稼働 hour。repo・operation別の行へ同じ稼働時間が複製されても分母には重ねて足さない。一部だけ重なる例として、A が 0〜40分、B が 20〜60分なら、和集合は60分で単純合計は80分となる。
 

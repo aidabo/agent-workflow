@@ -34,7 +34,7 @@ GitHub の公式仕様では Installation token は 1 時間で失効し、使�
 集計例（架空値）:
 - API request 集計: `t01 | watch | owner/repo | PR詳細GET | 2026-12-26T10:00Z | sent_success=80 | sent_timeout=1 | HTTP request=81`
 - 稼働 interval: `run_interval_id=ex-001 | t01 | watch | start_utc=2026-12-26T10:00Z | end_utc=2026-12-26T11:00Z | run_state=running`
-- 同じ `(machine, process, UTC hour)` に複数の repo/operation 行があっても、分母は interval の和集合（60分）で1回だけ数え、`81 ÷ (60 / 60) = 81 request/時`。停止区間は `run_state=stopped` / `stop_reason=manual_stop` の行として残し、分母から外す。同じ形式の baseline / after 表を [verification matrix](verification-matrix.md) の AC-01 / AC-02 evidence に結び付ける。
+- 同じ `(machine, process, UTC hour)` に複数の repo/operation 行があっても、分母は interval の和集合（60分）で1回だけ数え、`81 ÷ (60 / 60) = 81 request/時`。UTC hour の境界をまたぐ interval は UTC hour ごとに分割して記録・集計し、各 hour の和集合を取る（例: 10:50〜11:20 は 10時台10分 + 11時台20分）。停止区間は `run_state=stopped` / `stop_reason=manual_stop` の行として残し、分母から外す。送信0件の interval も resource を既知設定から割り当てて分母に入れ、特定できない bucket は unknown として率を出さない。同じ形式の baseline / after 表を [verification matrix](verification-matrix.md) の AC-01 / AC-02 evidence に結び付ける。
 
 ## 段階と停止条件
 
