@@ -2,6 +2,8 @@
 
 Phase 0は設計・計測だけを行う。GitHub Appの作成、Installation、private keyやsecretの発行、既存PATの切替、本番Webhook endpointの実装は後続のhigh-risk計画で人が承認してから行う。
 
+tenant の識別、machine を診断情報として扱う理由、複数 runner の review lease、tenant ごとの秘密・task・review と共有 quota/cache の境界は [tenant-aware cross-review design](tenant-review-boundaries.md) に記録する。現行の同一 repo 複数 machine review はローカル lock では安全にならないため、この設計の実装・検証までは単一 runner を維持する。
+
 ## Authentication and event boundary
 
 Webhook の署名・再送・tenant 解決と Installation token の境界、公式仕様の引用、polling 併用図、費用対効果評価への input は [Phase 0 Webhook 理論と sequence diagram](webhook-theory.md) に詳述する。
