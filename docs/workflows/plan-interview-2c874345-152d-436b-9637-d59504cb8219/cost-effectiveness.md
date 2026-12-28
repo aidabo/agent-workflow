@@ -13,7 +13,7 @@
 
 ## 共通の比較基準
 
-比較の単位は `認証主体 × rate-limit resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、review event を内訳として保持する。各 machine で同じ24時間以上の観測窓を取り、稼働分数、repo 数、open PR 数帯、`review_events_actual`（GitHub 側の実発生 event）を揃える。`review_events_detected` は検知結果なので負荷帯に使わず、`review_events_missed`（未到達）として品質比較に使う。`review_events_actual` / `review_events_detected` / `review_events_missed` はファクト行の合計ではなく、[API 発生源の棚卸し](api-request-inventory.md) の review event 別表（実発生 event_key と `(event_key, process)` 検知記録）から観測窓全体で算出する。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) を正本とする（実測ファクト表、`(machine, process, UTC hour)` の稼働分の別表、review event の実発生・検知の別表で構成する）。
+比較の単位は `認証主体 × rate-limit resource × UTC hour` とし、repo、machine、process、operation、open PR 数帯、review event を内訳として保持する。各 machine で同じ24時間以上の観測窓を取り、稼働分数、repo 数、open PR 数帯、`review_events_actual`（GitHub 側の実発生 event）を揃える。`review_events_detected` は照合済み検知結果なので負荷帯に使わず、`review_events_missed`（未到達）として品質比較に使う。これらはファクト行の合計ではなく、[API 発生源の棚卸し](api-request-inventory.md) の review event 別表から算出する。検知記録は `(event_key, machine, process)` ごとに保持し、実発生表との事後照合で `review_detection_lag_s` を算出する。unmatched 検知行は別集計し、actual に対応する検知として数えない。手動停止した t01/cw110 は稼働中の分母へ入れず、未観測を 0 件としない。`gh_calls` と `sent_http`、Webhook delivery と API request、一次枠と二次制限を混ぜない。計測 schema は [API 発生源の棚卸し](api-request-inventory.md) を正本とする（実測ファクト表、`(machine, process, UTC hour)` の稼働分の別表、review event の実発生・検知の別表で構成する）。
 
 | 入力 | 記録方法 | 未取得時の扱い |
 |---|---|---|
@@ -32,7 +32,7 @@
 - 送信率（request/時） = `sent_http 合計 ÷ 採用した分母（延べ稼働時間または実時間）`
 - 記入例（架空値）: 同じ1時間に 2 process が各60分稼働し、各600 `sent_http` を送った場合、合計は 1,200。主体の実時間は同時刻の重複を1回として1時間なので、主体×resource の負荷は **1,200 request/時**。各 process の稼働分を合計した延べ2時間で割って 600 request/時としたり、各 process の 600 を平均して 600 としない（process 別の送信率はそれぞれ 600 request/時）。さらに process A が 0〜40分、process B が 20〜60分だけ稼働した場合は、延べ `40 + 40 = 80分` に対し実時間は和集合の `0〜60分 = 60分`。結合した `observed_running_minutes` が空欄または0なら率を算出しない。
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得、または両辺の分母の定義・単位が違う場合は算出しない）
-- review event は [API 発生源の棚卸し](api-request-inventory.md) の別表で、実発生 `event_key = (repo, PR number, full head SHA, event_kind, event_occurred_at)` を事後照合で数え、検知は `(event_key, process)` の記録の和集合として扱う。観測窓全体の `review_events_actual` は distinct event_key 数、`review_events_detected` は1件以上の検知がある distinct event_key 数（process 別検知数を合計しない）、`review_events_missed` は未検知の distinct event_key 数（負にならない）。負荷帯は `review_events_actual` で揃え、`review_events_missed` は品質に記録する。検知数だけで負荷を揃えない。
+- review event は [API 発生源の棚卸し](api-request-inventory.md) の別表で、実発生 `event_key = (repo, PR number, full head SHA, event_kind, event_occurred_at)` と検知側の観測属性を事後照合する。検知側の一意キーは `(event_key, machine, process)` とし、machine/process 別の遅延を `review_detection_lag_s` で保持する。観測窓全体の `review_events_actual` は distinct event_key 数、`review_events_detected` は照合済み検知が1件以上ある distinct event_key 数（machine/process 別検知数を合計しない）、`review_events_missed` は照合済み検知がない distinct event_key 数（負にならない）。unmatched 検知行は別集計する。負荷帯は `review_events_actual` で揃え、`review_events_missed` は品質に記録する。検知数だけで負荷を揃えない。
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
 - 品質は review 検知遅延、review 未到達（`review_events_missed`）、失敗率、手動停止の維持で別に比較する。
 
@@ -130,9 +130,9 @@
 | App token 段階導入 | 未取得（Phase 0 では認証変更なし） | 未取得 |  |  |  |  |  |  |  |
 | App + Webhook 段階導入 | 未取得（Phase 0 では認証変更なし） | 未取得 |  |  |  |  |  |  |  |
 
-記入例（架空値）: 稼働分の別表 `machine/process/hour = 60分`、`sent_http=1,000`、分母を「延べ」とする → 送信率 1,000 request/時。review event は実発生2件、検知表に event_key A を watch と monitor の両方が検知・B は未検知 → `review_events_detected=1`（process 別合計の2ではない）、`review_events_missed=1`。結合した `observed_running_minutes` が空欄または 0 なら送信率を算出しない。
+記入例（架空値）: 稼働分の別表 `machine/process/hour = 60分`、`sent_http=1,000`、分母を「延べ」とする → 送信率 1,000 request/時。review event は実発生2件、watch と monitor の各検知行を事後照合し event_key A に対応・B は対応行なし → `review_events_detected=1`（machine/process 別合計ではない）、`review_events_missed=1`。結合した `observed_running_minutes` が空欄または 0 なら送信率を算出しない。
 
-`review_events_actual` / `review_events_detected` / `review_events_missed` は実測ファクト表の列合計ではなく、review event 別表（実発生 event_key と `(event_key, process)` 検知記録）から観測窓全体で算出する。
+`review_events_actual` / `review_events_detected` / `review_events_missed` は実測ファクト表の列合計ではなく、review event 別表（実発生 event_key と事後照合した `(event_key, machine, process)` 検知記録）から観測窓全体で算出する。
 
 ## 高リスク本実装計画への引き継ぎ条件
 

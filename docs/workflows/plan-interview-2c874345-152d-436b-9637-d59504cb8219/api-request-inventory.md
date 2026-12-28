@@ -75,11 +75,15 @@ t07 の `REPOS` は `aidabo/Ghost`、`aidabo/jibunsee-react`、`aidabo/ghost-com
 | 表 | 列 | 記録方法 |
 |---|---|---|
 | review event 実発生（actual） | `event_key = (repo, PR number, full head SHA, event_kind, event_occurred_at)`, `source_ref`, `reconciled_at` | GitHub API の PR timeline / pull request events / review requests と webhook delivery 監査を事後照合し、review 対象となる状態変化（PR の open / ready for review / head SHA 更新 / review 再依頼など）を event_key の一意な1件として記録する。同じ head で review 再依頼が複数回あれば `event_occurred_at` が異なる別 event とする。watch と monitor の二重観測・再送は event_key で1件にまとめ、負荷帯を揃えるときはこの実発生数を使う。 |
-| review event 検知（detection） | `event_key`, `machine`, `process`, `detected_at`, `detection_lag_s` | process が event を検知した時刻を、`(event_key, process)` の一意な記録として残す（同じ process の再観測は最初の `detected_at` を保持）。`detection_lag_s` は `detected_at − event_occurred_at` の秒数。複数 process が同じ event を検知してよい。 |
+| review event 検知（detection） | `repo`, `PR number`, `full head SHA`, `event_kind`, `machine`, `process`, `detected_at` | 検知側は実発生時刻を知らないため、`event_key` や lag をその場で作らず、観測できた識別属性と検知時刻を記録する。同一 `(repo, PR number, full head SHA, event_kind, machine, process)` の再観測は最初の `detected_at` を保持する。 |
+
+- 事後照合で検知行を実発生表に対応付ける。`repo`・PR number・full head SHA・`event_kind` が一致し、`event_occurred_at <= detected_at` となる候補を時刻順に照合し、同じ実発生 `event_key` に対する同じ machine/process の再観測は1件へまとめる。候補が一意に定まらない行は誤った event に割り当てず unmatched として別記録する。照合できた行だけに `event_key` と `review_detection_lag_s = detected_at − event_occurred_at`（秒）を付与する。
+- `review_detection_lag_s` は照合済み検知行の指標名として全資料で統一する。機械・process 別の遅延は `(event_key, machine, process)` ごとに保持し、同一 event の複数 machine/process の観測を潰さない。
+- unmatched の検知行は診断用に別集計し、`review_events_detected` に含めない。actual に対応する検知がない event だけを missed とする。
 
 - 観測窓全体の `review_events_actual` = 実発生表の distinct `event_key` 数。
-- 観測窓全体の `review_events_detected` = 検知表に1件以上ある distinct `event_key` 数（**process 別の検知数を合計しない**。watch と monitor の両方が同じ event を検知しても1件）。process 別の検知数は診断用にだけ表示する。
-- 観測窓全体の `review_events_missed` = 実発生表にあり検知表に1件もない distinct `event_key` 数（`actual − detected` と一致し、負にならない）。`review_events_actual` が未取得なら空欄とし、0と書かない。
+- 観測窓全体の `review_events_detected` = 照合済み検知表に1件以上ある distinct `event_key` 数（**machine/process 別の検知数を合計しない**。複数 machine または process が同じ event を検知しても1件）。machine/process 別の検知数と遅延は診断用に表示する。
+- 観測窓全体の `review_events_missed` = 実発生表にあり照合済み検知表に1件もない distinct `event_key` 数（`actual − detected` と一致し、負にならない）。`review_events_actual` が未取得なら空欄とし、0と書かない。
 - 負荷帯を揃えるときは `review_events_actual`（実発生 event）を使い、`review_events_detected` / `review_events_missed` は品質指標（検知率・未到達）に使う。検知数だけで負荷を揃えない。
 
 **(G0 の開始条件と欠損値の扱い):** G0 の開始条件は [cost-effectiveness.md](cost-effectiveness.md) の G0 行を正本とする（列の定義と取得手段が用意済み、かつ G0 前に必須の判断基準が記入済みであること）。値の取得完了は開始条件ではない。個別区間で `principal_alias`・`rate_limit_resource`・`open_pr_count_band` が空欄、または結合した稼働分キー・`review_events_actual` が未取得なら、その区間を主体/resource/PR 数帯別・review 負荷別の比較に使わない（実測自体は開始できる）。時間帯・repo・open PR 数帯・`review_events_actual` を揃え、各変更を一つずつ適用して前後の `sent_http / (結合した observed_running_minutes ÷ 60 または実時間)` と検知遅延を比較する。
