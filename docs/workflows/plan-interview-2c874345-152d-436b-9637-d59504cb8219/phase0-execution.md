@@ -1,6 +1,6 @@
 # GitHub App Phase 0: 実測と段階導入の実行案
 
-2026-12-26 時点。`gh-limit-source-inventory` を先に進めるための設計レビュー資料。同じディレクトリの `plan.md` / `workflow.json` は review 中に生成した snapshot であり、現在の workflow state と照合してから作業する。ここに示す呼び出し数は計算例であり、実測値ではない。t01 以外の machine、停止済み pane、共有 PAT の他用途は未確認である。
+2026-12-26 時点の設計レビュー資料。2026-12-28 の t07 実設定と各経路の追加棚卸しは [API 発生源と削減試算](api-request-inventory.md) に記録した。同じディレクトリの `plan.md` / `workflow.json` は review 中に生成した snapshot であり、現在の workflow state と照合してから作業する。ここに示す呼び出し数は計算例であり、実測値ではない。t01 の live 状態、他 machine、停止済み pane、共有 PAT の他用途は未確認である。
 
 ## 目的と判定
 

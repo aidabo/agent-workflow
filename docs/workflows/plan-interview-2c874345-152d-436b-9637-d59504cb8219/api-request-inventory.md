@@ -1,0 +1,65 @@
+# GitHub API 発生源と削減試算（Phase 0）
+
+調査日: 2026-12-28。ここでは **確認した設定・コード**、**稼働観測**、**同じ条件での試算**を区別する。下表は HTTP request の実測ではない。`gh` の一実行は pagination や retry により複数 request になり得るため、後述の計測が終わるまで quota 消費や GitHub App の要否を確定しない。
+
+## 観測範囲と machine
+
+| machine | 対象 repo | 起動・停止の証拠 | 確度と不足 |
+|---|---|---|---|
+| t07 | 実際の `cross-review/config.local.sh` に登録された下記10 repo | `crontab -l` で `watch.sh` 毎分、旧 watch はコメントアウト、`observe` は5分毎。`ps`/tmux で monitor `status.py` 2 process（orchestrator `%4`、board `%61`）と `review-live` `%62` を観測 | 現在の設定と一時点の process 観測。24時間の HTTP 件数、monitor 2 process の workflow sweep 重複実行量は未計測 |
+| t01 | cw110 担当と t07 設定のコメントに記載 | [実行案](phase0-execution.md)に cw110 の**手動停止**を記録 | `ssh t01` は名前解決できず、現在の cron、repo 設定、停止した pane、共有 PAT の他用途、実リクエストは未確認。自動 rate-limit 停止と分類しない |
+| その他の machine | 不明 | この checkout と t07 の設定には一覧がない | machine 台帳・接続先・cron を確認するまで「0件」としない |
+
+t07 の `REPOS` は `aidabo/Ghost`、`aidabo/jibunsee-react`、`aidabo/ghost-compose`、`aidabo/Koenig`、`aidabo/stackpage`、`aidabo/ghost-content`、`aidabo/agent-workflow`、`aidabo/business-libs`、`aidabo/family-history-chart`、`aidabo/social-push-relay`。**cw110 は登録されていない**。t01 との重複設定を原因と仮定しない。両 machine の実設定が揃ってから、正規化した `owner/repo` ごとに突き合わせる。
+
+## process・repo・operation 別の発生源
+
+以下の `R` は各 machine に実際に登録された repo 集合。`R=t07 の10 repo` と書いた行以外は、実行時引数や workflow の対象 repo に依存する。周期は設定値であり、送信件数ではない。
+
+| machine / process | repo / operation | 設定周期と呼出し条件 | 抑止・停止と evidence |
+|---|---|---|---|
+| t07 / cron `watch.sh` → `pr_list.py` | R=t07 の10 repo / open PR 一覧 GET | 毎分、repo ごとに1 CLI 呼出し、100件を超えると pagination | `watch.sh` の watch lock と `gh_api_guard.py` の machine 内 cooldown。実 crontab、`cross-review/watch.sh:19-46`、`cross-review/pr_metadata.py:54-95` |
+| t07 / `cross-review.sh` と label 同期 | 上記 R の open PR / PR 詳細・head・commit GET、label の照合・作成・更新、review comment GET/POST | watch が発見した PR ごと。review 済みでも詳細照会が生じる経路あり | machine 内 cooldown。`cross-review/sync_labels.py:76-122`、`post_comment.py:16-47`。PR 件数と label 設定で変動 |
+| t07 / monitor `status.py` → `cross-review/status.sh` | R=t07 の10 repo / all PR 一覧 GET（各40件表示） | 通常30秒、review 中10秒 | 成功時の TTL skip はなく、cache は失敗・cooldown時の表示用。machine 内 snapshot lock が同時 monitor の同じ一覧取得を抑える。`agent-notify/status.py:714-779,1326-1342`、`cross-review/status.py:657-705` |
+| t07 / monitor workflow sweep | 対象 task・docs PR の repo / PR 詳細、branch 別 PR 検索、review 状態 GET | monitor 周期に同期し、状態により条件付き | `agent-notify/status.py:1241-1290`、`src/agent_workflow/status.py:746,960,1935,3115,3287`。一覧取得の試算には含めない |
+| t07 / monitor quota 表示 | API の rate-limit endpoint / GET | 各 process の cache 更新300秒ごと | `agent-notify/status.py:827-849` の直接 `gh api`。guard 外。2 monitor が毎回描画すれば計算上最大24 CLI 呼出し/時（1 monitor なら12）。実数は未計測 |
+| t07 / `review-live` | ローカル log 読取 | 常時表示 | `cross-review/live.py` は GitHub polling を行わない。表示 process 自体の API request は0 |
+| t07 / cron `agent-workflow observe` | R の open PR 一覧・merge gate の PR/変更ファイル GET（実行できた場合） | crontab 上は5分ごと | **実行不能**: cron の `/home/aidabo/work/11-agent-workflow/bin/agent-workflow` が存在せず、`observe.cron.log` に `not found`。現在の実行として送信件数を加算しない。`bin/agent-merge-observe:51-78` は別経路として棚卸しに残す |
+| 全 machine / docs PR・PR 作成 | 対象 repo / branch 別 PR GET、label create、PR create | task・docs PR 作成時だけ | `bin/agent-workflow-docs-pr:119-125`、`bin/agent-pr-create:33-38`。後者の label/PR 操作は guard 外 |
+| t01・その他 / cron・watch・monitor・stopped pane | repo・operation とも未確定 | 未確定 | live config と起動履歴の取得待ち。停止済み期間は観測外として比較の分母から除外 |
+
+`cross-review/gh_api_guard.py:74-163` は machine 内 lock、rate-limit 後の指数 backoff（初回60秒、最大1800秒）、timeout 後の指数 backoff（初回30秒、最大300秒）を実装する。t07 `watch.log` の過去記録には cooldown 中の polling 抑止がある。ただし `Retry-After` / reset 時刻を解釈して再開する実装はこの経路で確認できず、別の `gh` 直接呼出しには lock/cooldown が及ばない。machine 間でも共有しない。
+
+2 monitor は同じ state dir の `monitor-review-poll.lock` と snapshot を使うため、正常時の **PR 一覧**取得は単純に2倍にはならない。一方 `advance_merged_tasks()` の lock は process 内のため、workflow sweep の API 呼出しが共有されるとは確認できない。rate-limit 表示の cache も process ごと。調査時の t07 guard state に cooldown ファイルはなく、過去の cooldown log を現在の停止と取り違えない。
+
+## 同一条件の削減比較（試算）
+
+比較対象を **t07 の10 repo、各一覧1ページ、60分連続稼働、cooldown なし、PR 数帯一定、monitor 1 logical snapshot** に固定する。watch の open PR 一覧と monitor の all PR 一覧だけを数える。PR 詳細・workflow sweep・quota 表示・他 machine・ページ追加は別列に計測する。遅延は上限の目安であり、PR 到達の実測ではない。
+
+| ケース | watch 一覧 / 時 | monitor 一覧 / 時 | 合計 / 時 | baseline 比削減 | 検知間隔の目安 |
+|---|---:|---:|---:|---:|---|
+| baseline: watch 60秒、monitor 30秒 | 600 | 1,200 | 1,800 | 0% | watch 最大約60秒、画面最大約30秒 |
+| watch 120秒 | 300 | 1,200 | 1,500 | 16.7% | watch 最大約120秒 |
+| monitor 60秒 | 600 | 600 | 1,200 | 33.3% | 画面最大約60秒 |
+| monitor 成功 cache TTL 60秒、refresh 30秒 | 600 | 600 | 1,200 | 33.3%（正常な定期取得の試算） | 画面は最大約60秒古い |
+| watch 120秒 + monitor 60秒 | 300 | 600 | 900 | 50.0% | watch 約120秒、画面約60秒 |
+| review 中 baseline: watch 60秒、monitor 10秒 | 600 | 3,600 | 4,200 | 0% | review 表示最大約10秒 |
+| review 中 monitor 成功 cache TTL 30秒 | 600 | 1,200 | 1,800 | 57.1%（review 中 baseline 比、正常な定期取得の試算） | 表示は最大約30秒古い |
+
+cache TTL の行は時計が揃った正常時の試算であり、失効時の追加 GET や複数 process で変わる。現行 cache は失敗時表示用なので、上表の TTL は**未実装案**。watch と monitor の一覧は open/all・page size が違うため、同じ response を無条件に共有しない。
+
+失敗時の比較は上表の正常時と混ぜない。**例として**同じ10 repo・60分・毎分の watch で、開始後に5分の rate-limit 待ちが必要となり、待機中の巡回50件を全て抑止できた場合、無抑止600試行→抑止後550送信で50件・8.3%減（抑止50件を別列に計上）。また同じ100件の失敗した操作に対し、各操作で初回+即時再試行2回の方針なら300送信、初回+reset後の再試行1回なら200送信で100件・33.3%減となる。これは **仮想条件** で、現在の guard の実測や retry 回数ではない。両方とも復旧成功率と review 遅延が同等とは限らない。失敗がない baseline では cooldown/retry 方針による削減は0。実際の rate-limit 窓では `抑止要求数` と `送信数` を別に数え、rate-limit reset / `Retry-After`、retry 間隔、review 遅延を記録してから削減率を算出する。失敗率上昇や review 未到達を伴う「削減」は採用しない。
+
+## 実測の収集と Phase 0 の判断
+
+各 machine の運用担当が、稼働していた24時間以上を対象に `machine, process, repo, operation, UTC hour, run_state, sent_http, sent_success, sent_error, sent_timeout, sent_rate_limited, suppressed_cooldown, cache_hit, retry, page_count, review_detection_lag_s` を集計する。`gh` 呼出し数と HTTP request 数を別にする。token、URL query、payload、ユーザー名は保存しない。取得できない列は空欄とし、0と書かない。開始・終了の `gh api rate_limit` 差分は同一 token の全利用者の合計であり、process 別の証拠にはならない。時間帯・repo・PR 件数帯を揃え、各変更を一つずつ適用して前後の `sent_http / 稼働時間` と検知遅延を比較する。
+
+| 候補 | Phase 0 の扱い | 根拠・確認 gate |
+|---|---|---|
+| 壊れた t07 の5分 `observe` cron | 無効設定として整理候補 | 現在は `not found`。運用目的と正しいパスを確認するまで「API 削減」として計上しない |
+| review 済み PR の詳細・label 再 GET | 削減実験候補 | watch に一覧取得済みデータがある。head/label の鮮度と review 再実行を壊さない回帰試験が必要 |
+| monitor 一覧の成功 cache TTL、通常/review 中の間隔 | 個別実験候補 | 現行 cache は成功時 TTL skip をしない。画面鮮度・review 到達遅延を併記する |
+| machine 共有 cooldown / reset・`Retry-After` 待ち | 設計候補 | 現行は machine 内のみ、直接 `gh` 経路もある。全呼出し元の計測と再開時刻の確認後に判断 |
+| t01 cw110 | **手動停止を維持して記録** | 自動 rate-limit 停止とは別。t01 の live config/操作者による停止事実の確認まで再開・削減効果を主張しない |
+
+未解決 gate: t01 と他 machine の接続先・実設定、停止 pane と PAT の他用途、24時間の HTTP 実測、複数 monitor の workflow sweep 重複、reset/`Retry-After` の実応答。この資料はその不足を明示した棚卸しであり、[verification matrix](verification-matrix.md) の AC-01/02 を完了扱いにはしない。
