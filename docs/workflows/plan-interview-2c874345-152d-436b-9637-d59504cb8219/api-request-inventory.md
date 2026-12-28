@@ -57,7 +57,22 @@ t07 の `REPOS` は `aidabo/Ghost`、`aidabo/jibunsee-react`、`aidabo/ghost-com
 
 ## 実測の収集と Phase 0 の判断
 
-各 machine の運用担当が、稼働していた24時間以上を対象に `machine, process, principal_alias, rate_limit_resource, repo, operation, UTC hour, run_state, observed_running_minutes, open_pr_count_band, review_count, gh_calls, sent_http, sent_success, sent_error, sent_timeout, sent_rate_limited, suppressed_cooldown, watch_pass_suppressed, lock_timeout, cache_hit, retry, page_count, fetch_duration_s, review_detection_lag_s` を集計する。**この列一覧を計測 schema の正本**とし、[実行案](phase0-execution.md)の outcome 名はこの列に対応する。`principal_alias` は PAT user または Installation を識別するために運用担当が割り当てる非秘匿の別名とし、GitHub のユーザー名・Installation ID・token 値は記録しない。`observed_running_minutes` は `(machine, process, UTC hour)` の一意な単位で1回だけ記録する（UTC hour bucket 内で `run_state=running` として観測できた分数 0〜60）。repo・operation 別の行へ同じ値を重複記録せず、それらの行では空欄とする。延べ稼働時間は `Σ unique(machine, process, UTC hour).observed_running_minutes ÷ 60`（時間）とする。machine/process をまたいで認証主体/resource ごとに集計するときは、延べ時間と実時間を混ぜない。実時間は、その認証主体/resource を使う machine/process の稼働区間を分単位で重複除去した時間（同時刻に複数 machine が動いていても1回）とし、区間の観測記録が無く算出できないときは UTC hour ごとの `sent_http` 合計（平均・ピーク）で比較して「実時間率は未算出」と記録する。`review_count` は `(repo, PR, head SHA, reviewer)` の一意な review 1 件を1回だけ数え、operation 別の行へ重複記録しない（未取得は空欄）。`gh` 呼出し数と HTTP request 数を別にする。token、URL query、payload、ユーザー名は保存しない。取得できない列は空欄とし、0と書かない。開始・終了の `gh api rate_limit` 差分は同一 token の全利用者の合計であり、process 別の証拠にはならない。quota 表示の照会は一覧取得モデルの外で CLI/HTTP 負荷として別計上し、一次枠消費とは同一視しない。時間帯・repo・open PR 数帯・`review_count` を揃え、各変更を一つずつ適用して前後の `sent_http / (Σ observed_running_minutes ÷ 60)` と検知遅延を比較する。主体（`principal_alias`）・`rate_limit_resource`・`open_pr_count_band`・`review_count`・`observed_running_minutes` の列が埋まるまで、それらで分割した費用対効果の実測を開始しない。
+**計測 schema の定義と各列の取得手段を用意してから観測を始める。** 計測後に値が欠けた bucket は unknown として記録し、その値を使う比較から除外する。欠測値を 0 や推定値で補わない。schema は次の3種類の記録で構成する。
+
+| 記録 | 主な列 | 粒度・取得方法 |
+|---|---|---|
+| API request 集計 | `machine, process, principal_alias, rate_limit_resource, repo, operation, UTC hour, open_pr_count_band, gh_calls, sent_http, sent_success, sent_error, sent_timeout, sent_rate_limited, suppressed_cooldown, watch_pass_suppressed, lock_timeout, cache_hit, retry, page_count, fetch_duration_s` | machine/process/repo/operation/UTC hour ごとの集計。`gh_calls` と HTTP request 数を分ける。`principal_alias` は PAT user または Installation を示す運用担当の非秘匿 alias、`rate_limit_resource` は response header の値。不明なら空欄とし、GitHub username、Installation ID、token 値は記録しない。|
+| 稼働 interval | `machine, process, principal_alias, rate_limit_resource, run_interval_id, start_utc, end_utc` | 連続した実稼働区間ごとに1行。部分区間も実際に観測した開始・終了時刻で記録する。`run_interval_id` で API 集計行への重複参照を除く。|
+| review event 照合 | `github_host, repo, pr_number, review_event_key, event_time_utc, detected_by_process, first_detected_at_utc` | 観測窓の後に GitHub の PR review records と照合し、1 event ごとに1行。`review_event_key` は `(github_host, repository_id, pr_number, review_id)` から作る opaque key とし、review本文やusername、raw review IDを保存しない。watch/monitor双方が検知した場合は `detected_by_process` に両方を記録し、event自体は一度だけ数える。|
+
+主体/resource/hour 別の `sent_http` は API request 集計行を合計する。分母の稼働時間は、同じ `principal_alias + rate_limit_resource + UTC hour` に属する稼働 interval の時間範囲の和集合（overlap を1回だけ数える）から算出し、repo/operation/request 行に繰り返される process 稼働分数を足し合わせない。分母が欠測または0なら送信率を出さない。
+
+review event の負荷は GitHub source で確認できた distinct `review_event_key` 数を使う。プロセス検知数とは分けて記録し、`未検知 = GitHub source の distinct event 数 - いずれかの対象 process が検知した distinct event 数` とする。検知遅延は `first_detected_at_utc - event_time_utc`。watch と monitor の重複検知は負荷件数に二重計上しない。GitHub source との照合ができない bucket は review event 比較から除外し、review 件数が少ないことを低負荷の根拠にしない。
+
+`review_count` は `(repo, PR, head SHA, reviewer)` ごとの review 1件を一度だけ数え、API request の operation 行へ重複記録しない。reviewer 名は保存せず、比較用の件数だけを UTC hour・repo・head ごとに集計する。
+
+`gh api rate_limit` の開始・終了差分は同一 token の全利用者合計であり、process 別の証拠にはならない。quota 表示と観測窓後の review event 照合は API request 集計に別 operation の監査負荷として記録し、観測窓内の polling baseline に混ぜない。計測項目の名前・取得手段が揃った状態で G0 を開始し、個々の実測値は収集後に比較可能な bucket ごとに記入する。
+
 
 | 候補 | Phase 0 の扱い | 根拠・確認 gate |
 |---|---|---|
