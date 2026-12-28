@@ -57,22 +57,36 @@ t07 の `REPOS` は `aidabo/Ghost`、`aidabo/jibunsee-react`、`aidabo/ghost-com
 
 ## 実測の収集と Phase 0 の判断
 
-**計測 schema の定義と各列の取得手段を用意してから観測を始める。** 計測後に値が欠けた bucket は unknown として記録し、その値を使う比較から除外する。欠測値を 0 や推定値で補わない。schema は次の3種類の記録で構成する。
+各 machine の運用担当が、稼働していた24時間以上を対象に、次の3つの表を記録する。**下表の列一覧を計測 schema の正本**とし、[実行案](phase0-execution.md)の outcome 名はこの列に対応する。
 
-| 記録 | 主な列 | 粒度・取得方法 |
+**(1) 実測ファクト表（repo・operation 行）:** `machine, process, principal_alias, rate_limit_resource, repo, operation, UTC hour, run_state, open_pr_count_band, gh_calls, sent_http, sent_success, sent_error, sent_timeout, sent_rate_limited, suppressed_cooldown, watch_pass_suppressed, lock_timeout, cache_hit, retry, page_count, fetch_duration_s`
+
+- `principal_alias`: PAT user または Installation を識別するために運用担当が割り当てる非秘匿の別名。GitHub のユーザー名・Installation ID・token 値は記録しない。
+- `run_state` は実測ファクト行に紐づく状態を表す。`gh` 呼出し数と HTTP request 数を別にする。token、URL query、payload、ユーザー名は保存しない。取得できない列は空欄とし、0と書かない。開始・終了の `gh api rate_limit` 差分は同一 token の全利用者の合計であり、process 別の証拠にはならない。quota 表示の照会は一覧取得モデルの外で CLI/HTTP 負荷として別計上し、一次枠消費とは同一視しない。`review_detection_lag_s` は後述の review event 表で `detected_at_utc − first_eligible_at_utc` から算出し、ファクト表の repo・operation 行へ重複記録しない。
+
+**(2) 稼働分の記録（`(machine, process, UTC hour)` の一意キー別表）:** `machine, process, UTC hour, observed_running_minutes`
+
+- `observed_running_minutes` は、その UTC hour bucket の当該 machine/process が実際に稼働していた分数（0〜60、小数可）。この表の一意キー `(machine, process, UTC hour)` に1回だけ記録し、実測ファクト表の repo・operation 行にはこの列を持たせない（行がないことは欠損ではない）。
+- 正確な実時間の和集合が必要な場合は、別の process interval 表に `machine, process, principal_alias, rate_limit_resource, interval_start_utc, interval_end_utc, run_state, stop_reason` を記録する。時刻は UTC の ISO-8601、区間は `[start, end)` とし、UTC hour 境界で分割する。`run_state` は `running` / `stopped`、停止区間の `stop_reason` は手動停止・cron 未登録・pane 未起動などを記録する。`principal_alias` は必須、送信がなく response header を得ていない場合の `rate_limit_resource` は空欄でよい。停止区間は稼働分の分子・分母に含めない。
+- machine/process 単位の延べ稼働時間 = `Σ unique(machine, process, UTC hour).observed_running_minutes ÷ 60`（時間）。主体×resource の実時間は、resource が判明した running interval を主体/resource ごと、UTC hour ごとに切り詰めて和集合を取り、重複を1回だけ数える。延べ稼働時間と実時間を混ぜない。正確な interval が未記録、または resource が未対応の区間を含む場合は、その主体/resource の実時間率を算出せず、延べ分母と UTC hour ごとの `sent_http` 合計（平均・ピーク）を比較する。推定で interval を補わない。
+- 実測ファクト表の各行は、この別表と `(machine, process, UTC hour)` で結合して評価する。除外判定はファクト行の空欄ではなく、**結合した稼働分キーが存在しない（未取得）場合**にだけ、その区間を主体/resource/PR 数帯別の比較から外す。稼働分が記録されている区間は、ファクト行に repo・operation が複数あっても同じ分母（1つの稼働分キー）を共有する。
+
+**(3) review event の記録（実発生と検知を event_key で分ける別表）:**
+
+| 表 | 列 | 記録方法 |
 |---|---|---|
-| API request 集計 | `machine, process, principal_alias, rate_limit_resource, repo, operation, UTC hour, open_pr_count_band, gh_calls, sent_http, sent_success, sent_error, sent_timeout, sent_rate_limited, suppressed_cooldown, watch_pass_suppressed, lock_timeout, cache_hit, retry, page_count, fetch_duration_s` | machine/process/repo/operation/UTC hour ごとの集計。`gh_calls` と HTTP request 数を分ける。`principal_alias` は PAT user または Installation を示す運用担当の非秘匿 alias、`rate_limit_resource` は response header の値。不明なら空欄とし、GitHub username、Installation ID、token 値は記録しない。|
-| 稼働 interval | `machine, process, principal_alias, rate_limit_resource, run_interval_id, start_utc, end_utc` | 連続した実稼働区間ごとに1行。部分区間も実際に観測した開始・終了時刻で記録する。`run_interval_id` で API 集計行への重複参照を除く。|
-| review event 照合 | `github_host, repo, pr_number, review_event_key, event_time_utc, detected_by_process, first_detected_at_utc` | 観測窓の後に GitHub の PR review records と照合し、1 event ごとに1行。`review_event_key` は `(github_host, repository_id, pr_number, review_id)` から作る opaque key とし、review本文やusername、raw review IDを保存しない。watch/monitor双方が検知した場合は `detected_by_process` に両方を記録し、event自体は一度だけ数える。|
+| review target 実発生（actual） | `event_key = (github_host, repo, PR number, full head SHA)`, `first_eligible_at_utc`, `source_ref`, `arrival_comment_at_utc`, `reconciled_at` | ready な PR の作成、draft PR の ready for review、または新しい head SHA への更新で review 対象になった時点を1 event とし、PR の履歴と head SHA を事後照合して記録する。同じ head への review 再依頼・再 open は現在の polling が区別できないため、新しい event にせず同じ target head にまとめる。`source_ref` は根拠にした PR create / ready_for_review / synchronize history record を示す。到達時刻は cross-review が投稿した marker 付き issue comment から取り、PR review record とは扱わない。 |
+| review target 検知（detection observation） | `observation_id`, `github_host`, `repo`, `PR number`, `full head SHA`, `machine`, `process`, `detected_at_utc` | 各検知観測を1行ずつ保存する。watch の検知時刻は `cross-review.sh` が対象 head の処理を開始した時刻、monitor は snapshot にその head が初めて現れた時刻。`observation_id` は各観測に付ける一意な非秘匿ID。event_kind は watch が取得しないので列に置かない。実発生 event との照合前に観測行を重複排除しない。 |
 
-主体/resource/hour 別の `sent_http` は API request 集計行を合計する。分母の稼働時間は、同じ `principal_alias + rate_limit_resource + UTC hour` に属する稼働 interval の時間範囲の和集合（overlap を1回だけ数える）から算出し、repo/operation/request 行に繰り返される process 稼働分数を足し合わせない。分母が欠測または0なら送信率を出さない。
+- 照合キーは `(github_host, repo, PR number, full head SHA)`。actual はこのキーごとに1行だけなので、same-head 再依頼や同じ PR history にある複数の source record で event 数を増やさない。検知観測はキーが一致し、`detected_at_utc >= first_eligible_at_utc` の行をその target head に対応付ける。複数観測はすべて同じ event への候補とし、照合後に `(event_key, machine, process)` ごとの最小 `detected_at_utc` を採用する。別の head SHA は別 event なので候補が曖昧にならない。
+- 同じキーの actual が確認できない観測、または発生時刻より前の観測は `unmatched` に分け、detected/missed に数えない。source を確認できない actual は未取得として扱い、推測で missed にしない。観測窓は `[start, end)` とし、窓内 event の検知確認期限は `first_eligible_at_utc +` G0 前に決めた最大検知遅延とする。期限前は pending、期限後に一致する観測がない event は missed とする。期限後に検知した event は detected として数え、late として別表示する。
+- 照合済み行の `review_detection_lag_s = detected_at_utc − first_eligible_at_utc`（秒）。`review_arrival_lag_s = arrival_comment_at_utc − first_eligible_at_utc`（秒）は marker comment の到達指標として別に集計する。検知遅延は `(event_key, machine, process)` ごとに保持し、各 machine/process の p50、p95、標本数を記録する。review event の到達数や到達遅延を検知数と混ぜない。
+- 観測窓全体の `review_events_actual` は distinct actual `event_key` 数、`review_events_detected` は1件以上の照合済み検知がある distinct `event_key` 数、`review_events_missed` は検知期限後も照合済み検知がない distinct `event_key` 数とする。`review_events_detected` は machine/process ごとの数を足さない。marker comment が無い event は、`first_eligible_at_utc +` G0 前に定めた到達確認期限後に `review_events_unarrived` として数える。負荷帯には `review_events_actual`、品質には missed・late・unarrived と遅延分布を使う。
 
-review event の負荷は GitHub source で確認できた distinct `review_event_key` 数を使う。プロセス検知数とは分けて記録し、`未検知 = GitHub source の distinct event 数 - いずれかの対象 process が検知した distinct event 数` とする。検知遅延は `first_detected_at_utc - event_time_utc`。watch と monitor の重複検知は負荷件数に二重計上しない。GitHub source との照合ができない bucket は review event 比較から除外し、review 件数が少ないことを低負荷の根拠にしない。
+- 照合例（架空値）: PR #5 の head `H1` が10:00Zに review 対象になり、同じ head への再依頼が11:00Zに起きても、actual は `H1` の1 event のまま。watch の10:01Z・11:01Zと monitor の10:02Zの観測行はすべて同じ event key に照合する。集約後は watch=10:01Z、monitor=10:02Z を残し、`review_events_actual=1`, `review_events_detected=1`, `review_events_missed=0`。marker comment が10:05Zなら `review_arrival_lag_s=300`。同じ PR の別 head `H2` は別 event key となる。
+- 負荷帯を揃えるときは `review_events_actual`（実発生 event）を使い、`review_events_detected` / `review_events_missed` は品質指標（検知率・未到達）に使う。検知数だけで負荷を揃えない。
 
-`review_count` は `(repo, PR, head SHA, reviewer)` ごとの review 1件を一度だけ数え、API request の operation 行へ重複記録しない。reviewer 名は保存せず、比較用の件数だけを UTC hour・repo・head ごとに集計する。
-
-`gh api rate_limit` の開始・終了差分は同一 token の全利用者合計であり、process 別の証拠にはならない。quota 表示と観測窓後の review event 照合は API request 集計に別 operation の監査負荷として記録し、観測窓内の polling baseline に混ぜない。計測項目の名前・取得手段が揃った状態で G0 を開始し、個々の実測値は収集後に比較可能な bucket ごとに記入する。
-
+**(G0 の開始条件と欠損値の扱い):** G0 の開始条件は [cost-effectiveness.md](cost-effectiveness.md) の G0 行を正本とする。値の取得完了は開始条件ではない。個別区間で `principal_alias`・`rate_limit_resource`・`open_pr_count_band` が空欄、または結合した稼働分キー・`review_events_actual` が未取得なら、その区間を主体/resource/PR 数帯別・review 負荷別の比較に使わない（実測自体は開始できる）。時間帯・repo・open PR 数帯・`review_events_actual` を揃え、各変更を一つずつ適用して前後の `sent_http / (結合した observed_running_minutes ÷ 60 または exact interval union)` と検知遅延を比較する。
 
 | 候補 | Phase 0 の扱い | 根拠・確認 gate |
 |---|---|---|
