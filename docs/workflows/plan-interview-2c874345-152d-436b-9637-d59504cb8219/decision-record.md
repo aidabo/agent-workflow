@@ -6,6 +6,7 @@
 
 ## Rationale
 
+- 費用対効果の同一基準の比較表、拡張見積り、撤退条件、high-risk 計画への引き継ぎ条件は [cost-effectiveness.md](cost-effectiveness.md) に記録する。
 - Appへ移行しても、複数machine・repo・pollingが不要なrequestを発生させればrate limit問題は残る。
 - Installation単位の権限・quota境界、token broker、secret運用、Webhook endpointの継続運用コストを先に比較する必要がある。
 - rate limit中もmonitor/@orch・task追跡・cache表示を継続し、GitHub操作だけをcooldownする既存契約を維持する。
@@ -18,6 +19,10 @@
 | Identity | installation/repository/tenantの正本とreview leaseが定義済み | machine labelに依存している、またはtenant境界が曖昧 |
 | Security | 最小権限、short-lived token、secret保管、失敗時停止/復旧が検証可能 | private key/secretの保管責任や復旧手順が未確定 |
 | Rollback | 明示的PATへの人手ロールバックとcache/cooldown維持が検証済み | 認証障害時にGitHub操作だけを止められない |
+
+## Decision log
+
+未記入（判断保留）。判断者・判断日・観測窓・対象 machine/repo/tenant・採用案・しきい値・残余 risk・撤退条件を記入する。
 
 ## Release boundary
 
