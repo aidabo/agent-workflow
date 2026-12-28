@@ -468,6 +468,21 @@ def _next_instruction(root: Path, records: list[dict], plans: list[dict], return
                 "command": f"@orch task {task_id}" if task_id else "@orch tasks",
                 "requires_human": True}
     if warning:
+        review_plan = next((plan for plan in plans
+                            if plan.get("status") == "draft"
+                            and isinstance(plan.get("ai_review"), dict)
+                            and plan["ai_review"].get("pr_state") == "MERGED"
+                            and plan["ai_review"].get("status") == "needs_human"), None)
+        if review_plan:
+            plan_id = command_id(review_plan.get("plan_id"))
+            if plan_id:
+                review = review_plan["ai_review"]
+                missing = review.get("missing_reviewers")
+                action = ("マージ済み docs PR の不足 review を確認し、再レビュー手配か計画保留を判断する"
+                          if isinstance(missing, list) and missing
+                          else "マージ済み docs PR の review 指摘/COMMENT を確認して判断する")
+                return {"actor": "human", "action": action,
+                        "command": f"@orch summary --plan-id {plan_id}", "requires_human": True}
         return {"actor": "human", "action": warning.strip(), "command": "@orch status", "requires_human": True}
 
     pending = [item for item in state_records("requirements", root)

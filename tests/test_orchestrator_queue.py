@@ -293,6 +293,22 @@ agents:
             self.assertIn("verification-matrix.md", result["workflow_warning"])
             self.assertTrue(result["next_instruction"]["requires_human"])
 
+    def test_merged_docs_review_warning_points_to_plan_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = state_root(workspace, None)
+            (root / "plans").mkdir(parents=True)
+            (root / "plans/plan-merged.json").write_text(json.dumps({
+                "plan_id": "plan-merged", "status": "draft",
+                "ai_review": {"status": "needs_human", "pr_state": "MERGED", "missing_reviewers": []},
+                "workflow_automation": {"blocked": {"source": "plan_review", "retryable": False,
+                                                        "reason": "docs PR merged before review decision"}},
+            }))
+            result = execute(root, {"verb": "status", "workspace": str(workspace), "params": {}})
+            self.assertEqual(result["next_instruction"]["command"], "@orch summary --plan-id plan-merged")
+            self.assertIn("review 指摘/COMMENT", result["next_instruction"]["action"])
+            self.assertTrue(result["next_instruction"]["requires_human"])
+
     def test_status_next_instruction_honors_review_stale_and_approval_gates(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
