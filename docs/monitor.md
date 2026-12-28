@@ -144,6 +144,8 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 ワイド一覧では、`Needs you`の行の直下だけに確認先・操作を表示する。docs PRの`workflow.json`にGitHub URLが記録されていればそのURLを示す。docs PRがまだ作られていない場合はローカルの作成予定pathを出さず、`agent-status summary -w <workspace> -p <plan-id> -m`で現状のplan内容を端末に表示する。別のstate rootを使う場合は`-s <state-root>`も付ける。停止したplanには理由の全文を示し、再試行可能なら`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`を続ける。承認待ちには`@orch plan approve <plan-id>`、stale/blockedのtaskには`@orch task <task-id>`を示す。長いコマンドは折り返し、完全IDを維持する。警告、計画task通知、pipeline eventはこの一覧に表示しない。停止理由と確認コマンドは対応する`Needs you`行で見られる。staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`Needs you`にして`@orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。表示用の短いIDが衝突しても、操作は完全IDで対象へ結び付ける。
 
+docs PRが全review完了前にMERGEDとなったplanは再試行不能な人の判断対象として示す。行の下には停止理由、未完了reviewer、GitHub docs PR、`@orch status`、承認保留の判断を並べ、`--retry`やplan approveを案内しない。先行Phase 0の成果を前提とするhigh-risk planは、実測と人のGo判断まで承認を保留する。`done`でも`lifecycle_status=blocked`かつ未達理由のあるtaskは`Needs you`に表示し、PR成果物と未達の証拠を分けて示す。未回答Interviewには質問全文を確認する`@orch status`を付ける。`UNTRACKED`は`@orch task <task-id>`で所有者/planを調べ、判明するまで割り当てない。
+
 ```text
 Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · @orch taskで割当を確認
 Active     ● APPROVED   I02-P01       GitHub App Phase 0  orch/github-app  —  bot · ready taskを評価
