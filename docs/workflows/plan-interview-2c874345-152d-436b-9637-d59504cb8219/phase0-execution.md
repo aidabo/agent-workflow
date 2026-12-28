@@ -1,6 +1,6 @@
 # GitHub App Phase 0: 実測と段階導入の実行案
 
-2026-12-26 時点。`gh-limit-source-inventory` を先に進めるための設計レビュー資料。同じディレクトリの `plan.md` / `workflow.json` は review 中に生成した snapshot であり、現在の workflow state と照合してから作業する。ここに示す呼び出し数は計算例であり、実測値ではない。t01 以外の machine、停止済み pane、共有 PAT の他用途は未確認である。
+2026-12-26 時点の設計レビュー資料。2026-12-28 の t07 実設定と各経路の追加棚卸しは [API 発生源と削減試算](api-request-inventory.md) に記録した。同じディレクトリの `plan.md` / `workflow.json` は review 中に生成した snapshot であり、現在の workflow state と照合してから作業する。ここに示す呼び出し数は計算例であり、実測値ではない。t01 の live 状態、他 machine、停止済み pane、共有 PAT の他用途は未確認である。
 
 ## 目的と判定
 
@@ -24,7 +24,7 @@ GitHub の公式仕様では Installation token は 1 時間で失効し、使�
 
 ## 計測契約
 
-1. 各 machine で 24 時間以上、`machine / process / repo / operation / UTC hour / outcome` ごとに件数を集計する。outcome は `sent_success`, `sent_error`, `sent_timeout`, `sent_rate_limited`, `suppressed_cooldown`, `watch_pass_suppressed`, `lock_timeout`, `cache_hit` とし、送信数と抑止数を混ぜない。guard の実行回数と GitHub の HTTP request 数も別列にする。`--paginate` の 1 回の CLI 実行が複数 request になり得る。token、PR 本文、URL query、payload、ユーザー名は記録しない。
+1. 各 machine で 24 時間以上、`machine / process / repo / operation / UTC hour / outcome` ごとに件数を集計する。列の正本は [API 発生源と削減試算](api-request-inventory.md) の「実測の収集と Phase 0 の判断」とする。outcome は `sent_success`, `sent_error`, `sent_timeout`, `sent_rate_limited`, `suppressed_cooldown`, `watch_pass_suppressed`, `lock_timeout`, `cache_hit` とし、送信数と抑止数を混ぜない。guard の実行回数と GitHub の HTTP request 数も別列にする。`--paginate` の 1 回の CLI 実行が複数 request になり得る。token、PR 本文、URL query、payload、ユーザー名は記録しない。
 2. 手動停止、cron 未登録、pane 未起動を別列に記録する。稼働していない期間は「0 requests」ではなく「観測外」とし、前後比較の分母から外す。
 3. 同じ repo、同じ稼働時間、同じ PR 数帯で baseline と削減策を比較する。`削減率 = (baseline 送信数 - after 送信数) / baseline 送信数`。baseline が 0 の窓は率を算出しない。障害率と review 到達遅延も同時に比較する。
 4. まず `watch` の PR 詳細再取得と label 照合の重複 GET、monitor の cache miss、重複 machine polling を分類する。最初の削減実験候補は、巡回で取得済みの PR 情報を label 同期へ渡して 2 回目の GET を省くこと。review 後に label 状態が変わる場合は再取得を残す。変更は一度に一種類とし、見かけの削減が手動停止や review 未実行によるものではないことを確認する。
