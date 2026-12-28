@@ -44,6 +44,8 @@ GitHub の公式仕様では Installation token は 1 時間で失効し、使�
 
 ## orch / monitor と合わせる改善
 
+GitHub 操作だけの停止・再開、手動停止との優先順位、cache と次回試行の表示契約は [monitor / @orch rate-control 契約](rate-control-contract.md) を正本とする。
+
 - worker 状態更新と checkpoint に現在の `assignment_id` を要求し、旧割り当ての書き込みを拒否する。新規割り当てだけ contract v2 とし、稼働中の旧 task は互換扱いにする。ID は排他制御用であり認証 secret ではない。
 - monitor で stale を実行中の件数から分け、task ID、担当、checkpoint 確認という次の操作を表示する。stale の自動再割当はしない。
 - 効果確認は「失効した worker の heartbeat/end/checkpoint が状態を変えない」回帰テストと、stale 1 件が実行中 0 件として表示される frame テストで行う。稼働中の割り当てが停止しないことも確認する。
