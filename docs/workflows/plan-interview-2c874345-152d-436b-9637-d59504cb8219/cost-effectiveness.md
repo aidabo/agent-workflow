@@ -7,7 +7,7 @@
 ## 判断の順序（現在地と次の一手）
 
 1. **基準を決めてから測る（AC-01/02）**: 閾値とデータ取得手段を記入し、全 machine・全経路の24時間以上の実測を始める。PAT のままの変更前後も同じ観測条件で比べる。必要な入力が欠けた比較は unknown として除外し、判断は保留する。
-2. **PAT のまま request を減らす**: monitor 間隔、共有 snapshot TTL、重複 GET の削減を一種類ずつ実験し、review target head 件数・未検知数・送信数・検知/到達遅延を比べる。machine 間の共有 cooldown は単純な設定実験に含めず、全呼出し元の棚卸し後に共有 store/atomic lease の設計と実装を別 gate で評価する。
+2. **PAT のまま request を減らす**: monitor 間隔、共有 snapshot TTL、重複 GET の削減を一種類ずつ実験し、GitHub 側の review 対象 head の発生件数・未検知率・送信数・検知遅延・到達遅延を比べる。machine 間の共有 cooldown は単純な設定実験に含めず、全呼出し元の棚卸し後に共有 store/atomic lease の設計と実装を別 gate で評価する。
 3. **App に移行せず予算・品質を満たせば「見送り」**: PAT の継続を選び、必要な request 削減・cooldown/cache 改善を行う。
 4. **不足する場合だけ App token を段階導入**: token broker、shared quota/cache/cooldown、tenant 境界、rollback を満たした限定 repo から始める。Webhook なしでも polling は残るため、App 化そのものを削減効果と数えない。
 5. **Webhook は必要時だけ併用**: event 起点で polling の一部を置き換えられるかを、delivery・必要時 API 取得・reconciliation poll・receiver 運用を含めて実測する。delivery は API quota と別で数える。
@@ -20,7 +20,7 @@
 | 入力 | 記録方法 | 未取得時の扱い |
 |---|---|---|
 | 現行 PAT の要求量 | 主体・resource・時刻別 `sent_http`、成功、失敗、cooldown 抑止、retry、ページ数、稼働時間 | Request budget の Go 判定を保留 |
-| 削減実験 | watch/monitor 間隔、cache、重複 GET の変更を一つずつ適用し、同じ負荷帯の送信数と review 検知遅延を比較 | 削減率を「試算」と表示し、実測効果に算入しない |
+| 削減実験 | watch/monitor 間隔、cache、重複 GET の変更を一つずつ適用し、同じ負荷帯の送信数と review 検知遅延・到達遅延を比較 | 削減率を「試算」と表示し、実測効果に算入しない |
 | App の容量 | 対象 Installation、repo、必要な権限、rate-limit resource と予想 request 分布 | App なら足りると推定しない。公式仕様と対象組織の条件を導入計画時に再確認 |
 | 運用費 | 初期実装・監査・secret 保管・鍵更新・障害復旧・receiver/queue・跨 machine 共有 store の担当時間と月次費用 | 金額を空欄にし、安価と判定しない |
 | 品質と安全 | review target head 数、watch の distinct 検知数、未検知数、検知/到達遅延、手動停止維持、権限失効、tenant 分離、rollback 所要時間 | 削減数だけで採用しない。target source 照合が欠ける比較は品質判定に使わない |
@@ -29,13 +29,13 @@
 
 **比較の式（同じ観測窓）:**
 
-- 送信率 = `sum(sent_http) / (union_running_minutes(principal_alias, rate_limit_resource, UTC hour) / 60)`（request/稼働 hour）。分子は repo/operation 行を合計し、分母は API 行に重複する interval を重ねて足さず、同じ主体/resource の実稼働時間範囲の和集合を使う。interval 欠測または union が0分なら率を算出しない。
+- 送信率 = `sum(sent_http) / (union_running_minutes(principal_alias, rate_limit_resource, UTC hour) / 60)`（request/稼働 hour）。分子は repo/operation 行を合計し、分母は API 行に重複する interval を重ねて足さず、同じ主体/resource の実稼働時間範囲の和集合を使う。送信が0件の interval も resource を設定値または既知の主体別 resource から割り当てて分母に含め、resource を特定できない bucket は unknown として率を出さない。interval 欠測または union が0分なら率を算出しない。
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得なら算出しない）
-
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
-- 品質は review 検知遅延、review 未到達、失敗率、手動停止の維持で別に比較する。
+- 品質は review 検知遅延、到達遅延、未到達、失敗率、手動停止の維持で別に比較する。
+- review event は review 対象 head の発生（PR 作成・push・draft 解除）を `review_event_key = (repository_id, pr_number, head_sha)` で数え、検知遅延は `watch_first_detected_at_utc - event_time_utc`、到達遅延は `arrival_comment_at_utc - watch_first_detected_at_utc` とする（詳細は [API 発生源の棚卸し](api-request-inventory.md) の review event 照合）。
 
-例: 同じ principal/resource/hour で process A と B がそれぞれ60分稼働し、各600 requestを送った場合、分子は1,200 request、稼働 interval の和集合は60分なので送信率は1,200 request/稼働 hour。repo・operation別の行へ同じ稼働時間が複製されても分母には重ねて足さない。
+例: 同じ principal/resource/hour で process A と B がそれぞれ60分稼働し、各600 requestを送った場合、分子は1,200 request、稼働 interval の和集合は60分なので送信率は1,200 request/稼働 hour。repo・operation別の行へ同じ稼働時間が複製されても分母には重ねて足さない。一部だけ重なる例として、A が 0〜40分、B が 20〜60分なら、和集合は60分で単純合計は80分となる。
 
 ## 選択肢の判断表（同一基準）
 

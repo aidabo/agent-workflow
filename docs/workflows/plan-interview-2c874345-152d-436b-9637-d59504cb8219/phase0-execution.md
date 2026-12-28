@@ -25,13 +25,16 @@ GitHub の公式仕様では Installation token は 1 時間で失効し、使�
 ## 計測契約
 
 1. 各 machine で 24 時間以上、`machine / process / repo / operation / UTC hour / outcome` ごとに件数を集計する。列の正本は [API 発生源と削減試算](api-request-inventory.md) の「実測の収集と Phase 0 の判断」とする。outcome は `sent_success`, `sent_error`, `sent_timeout`, `sent_rate_limited`, `suppressed_cooldown`, `watch_pass_suppressed`, `lock_timeout`, `cache_hit` とし、送信数と抑止数を混ぜない。guard の実行回数と GitHub の HTTP request 数も別列にする。`--paginate` の 1 回の CLI 実行が複数 request になり得る。token、PR 本文、URL query、payload、ユーザー名は記録しない。
-2. 手動停止、cron 未登録、pane 未起動を別列に記録する。稼働していない期間は「0 requests」ではなく「観測外」とし、前後比較の分母から外す。
+2. 手動停止、cron 未登録、pane 未起動は稼働 interval の `run_state` / `stop_reason` に記録し、停止区間も行として残す。稼働していない期間は「0 requests」ではなく「観測外」とし、前後比較の分母から外す。
 3. 同じ repo、同じ稼働時間、同じ PR 数帯で baseline と削減策を比較する。`削減率 = (baseline 送信数 - after 送信数) / baseline 送信数`。baseline が 0 の窓は率を算出しない。障害率と review 到達遅延も同時に比較する。
 4. まず `watch` の PR 詳細再取得と label 照合の重複 GET、monitor の cache miss、重複 machine polling を分類する。最初の削減実験候補は、巡回で取得済みの PR 情報を label 同期へ渡して 2 回目の GET を省くこと。review 後に label 状態が変わる場合は再取得を残す。変更は一度に一種類とし、見かけの削減が手動停止や review 未実行によるものではないことを確認する。
 
 毎分 cron の場合、repo ごとの open PR 一覧だけで 1 ページなら計算上 60 request/時、2 ページなら最大 120 request/時になる。open PR が 1 件で label 同期が有効なら、さらに詳細 GET が計算上 120 request/時かかる。これは **仮定に基づく計算例** であり、現行環境の実測値ではない。monitor、書き込み操作などは含まない。
 
-集計例（架空値）: `t01 | watch | owner/repo | PR詳細GET | 2026-12-26T10:00Z | sent_success=80 | sent_timeout=1 | HTTP request=81 | 観測=60分`。同じ形式の baseline / after 表を [verification matrix](verification-matrix.md) の AC-01 / AC-02 evidence に結び付ける。
+集計例（架空値）:
+- API request 集計: `t01 | watch | owner/repo | PR詳細GET | 2026-12-26T10:00Z | sent_success=80 | sent_timeout=1 | HTTP request=81`
+- 稼働 interval: `run_interval_id=ex-001 | t01 | watch | start_utc=2026-12-26T10:00Z | end_utc=2026-12-26T11:00Z | run_state=running`
+- 同じ `(machine, process, UTC hour)` に複数の repo/operation 行があっても、分母は interval の和集合（60分）で1回だけ数え、`81 ÷ (60 / 60) = 81 request/時`。UTC hour の境界をまたぐ interval は UTC hour ごとに分割して記録・集計し、各 hour の和集合を取る（例: 10:50〜11:20 は 10時台10分 + 11時台20分）。停止区間は `run_state=stopped` / `stop_reason=manual_stop` の行として残し、分母から外す。送信0件の interval も resource を既知設定から割り当てて分母に入れ、特定できない bucket は unknown として率を出さない。同じ形式の baseline / after 表を [verification matrix](verification-matrix.md) の AC-01 / AC-02 evidence に結び付ける。
 
 ## 段階と停止条件
 
