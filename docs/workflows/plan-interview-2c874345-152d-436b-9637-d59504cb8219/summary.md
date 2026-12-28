@@ -1,7 +1,7 @@
 # Workflow summary: まずPhase 0でリクエスト発生源、削減効果、停止・再開、tenant分離、repo増加時の拡張性と費用対効果を計測・設計し、その結果でGitHub Appを導入・見送り・段階導入する。
 
 - requirement: `interview-2c874345-152d-436b-9637-d59504cb8219` (clarified)
-- plan: `plan-interview-2c874345-152d-436b-9637-d59504cb8219` (draft)
+- plan: `plan-interview-2c874345-152d-436b-9637-d59504cb8219` (approved)
 
 ## 仕様
 
@@ -38,11 +38,25 @@
 - GitHub取得・review・label同期はcooldownし、reset/Retry-After後に再開する
 - GitHub Appは費用対効果を確認してから判断する
 
+### Phase 0 成果物の所在と担当
+
+先行5 task の成果はすべて現在の `main` に取り込まれている（source inventory #243、rate control #244、tenant/cross-review #245、Webhook theory #238、cost effectiveness #248）。詳細なACごとのevidenceとrelease gateは [verification matrix](verification-matrix.md) を正本とする。
+
+| 成果物 | 内容・証拠 | owner task |
+|---|---|---|
+| [api-request-inventory.md](api-request-inventory.md) | machine/process/repo/operation別の発生源、t01 cw110手動停止、比較schemaと計測条件（GH-INV-01/02） | `gh-limit-source-inventory` |
+| [rate-control-contract.md](rate-control-contract.md) | 停止理由、対象operation、reset/Retry-After、cache表示、手動停止を維持する再開契約（GH-RATE-01） | `monitor-rate-control` |
+| [tenant-review-boundaries.md](tenant-review-boundaries.md)、[architecture.md](architecture.md) | tenantとquota/cache/cooldownの境界、review identity/lease、Mermaid diagram（TEN-01〜09） | `tenant-aware-cross-review` |
+| [cost-effectiveness.md](cost-effectiveness.md)、[decision-record.md](decision-record.md) | PAT削減/App/Webhook比較、費用・拡張モデル、Go/no-go・rollback gate（GH-COST-01〜03） | `github-app-cost-effectiveness` |
+| [webhook-theory.md](webhook-theory.md) | 公式仕様、signature/delivery idempotency、pollingとの比較とsequence diagram | `github-app-webhook-theory` |
+| [phase0-execution.md](phase0-execution.md) | Phase 0計測順序、観測窓、P0/P1境界と実施担当 | `gh-limit-phase0-docs` |
+| [verification-matrix.md](verification-matrix.md) | AC-01〜09、担当task、evidence、release gate | `gh-limit-phase0-docs` |
+
 ### 現在のreview状態
 
-- docs PR: #219（同じworkflow docs PRを更新して再レビューする）
-- status: `changes_requested`（Claude/DeepSeek、秘密情報なし）
-- 対応済み（e9dfc11）、再レビュー待ち。生成器の再生成契約は別PR #220で補強する
+- workflow docs PR #219 は `2b5f7a965f8d5a9e3a5c193083d042ca5e148529` を Claude / DeepSeek が APPROVE した後に merge 済み。plan state も `approved` / `cross_review_status=approved` / `pr_state=MERGED`、reviewed head は同じ40桁 SHA、missing reviewer は空である。
+- #219 の review report と test report は workspace の `.agent-workflow/reviews/11-agent-workflow-pr219-2b5f7a96-{claude,deepseek}.md` に保存されている。`workflow.json` の `docs_pr` は #219 の履歴リンクである。
+- PR #219 merge 後に見つかったAC-08/AC-09の証跡・release gate の記述を本資料で補完し、follow-up docs PR のreview状態はtask/PRの現headに対して追跡する。
 
 ### 完了条件
 
