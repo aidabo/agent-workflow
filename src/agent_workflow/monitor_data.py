@@ -561,7 +561,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group = "Done"
         identity = compact_ids.get(requirement.get("requirement_id"), workflow_display_id(requirement.get("requirement_id"), 18))
         title = short_text(requirement.get("title") or requirement.get("desired_outcome") or requirement.get("problem"), 200)
-        next_step = ("人 · 質問に回答" if needs_answer else "人 · 要件summaryを確認"
+        next_step = ("人 · 担当agentに回答記録の照合を依頼" if needs_answer and interview_answer_needs_reconciliation(run) else
+                     "人 · 質問に回答" if needs_answer else "人 · 要件summaryを確認"
                      if group == "Needs you" else "bot · 計画を作成")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW", identity, title, "orch", "—", next_step,
                               ("requirement", str(requirement.get("requirement_id") or ""))))
@@ -574,7 +575,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         questions = run.get("questions") if isinstance(run.get("questions"), list) else []
         first_question = questions[0].get("text") if questions and isinstance(questions[0], dict) else ""
         title = short_text(run.get("summary") or first_question or "Interview", 200)
-        next_step = ("人 · 質問に回答" if run.get("state") == "awaiting_answer" else
+        next_step = ("人 · 担当agentに回答記録の照合を依頼" if interview_answer_needs_reconciliation(run) else
+                     "人 · 質問に回答" if run.get("state") == "awaiting_answer" else
                      "人 · 要件summaryを確認" if group == "Needs you" else "bot · 次の質問を提示")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW",
                               f"I{index:02d}", title, "orch", "—", next_step, ("run", str(run.get("run_id") or ""))))
@@ -742,6 +744,14 @@ def merged_before_review_complete(plan: dict) -> bool:
             and review.get("status") == "needs_human")
 
 
+def interview_answer_needs_reconciliation(run: dict) -> bool:
+    """A human's last message is evidence to reconcile, not a new answer request."""
+    messages = run.get("messages")
+    return (run.get("state") == "awaiting_answer" and isinstance(messages, list)
+            and bool(messages) and isinstance(messages[-1], dict)
+            and messages[-1].get("role") == "human")
+
+
 def workflow_attention_entry(label: str, kind: str, value: str, width: int) -> list[str]:
     """Wrap a GitHub URL or command without losing its final characters."""
     text = CONTROL_CHARS.sub("", f"  {label} {kind}: {value}")
@@ -762,6 +772,20 @@ def workflow_attention_entry(label: str, kind: str, value: str, width: int) -> l
     return lines
 
 
+def interview_attention_lines(label: str, run: dict, width: int) -> list[str]:
+    if interview_answer_needs_reconciliation(run):
+        return workflow_attention_entry(label, "回答履歴あり", "再回答せず担当agentに回答記録の照合を依頼", width)
+    questions = run.get("questions") if isinstance(run.get("questions"), list) else []
+    if run.get("state") == "awaiting_answer" and questions:
+        question = questions[-1]
+        text = question.get("text") if isinstance(question, dict) else ""
+        if isinstance(text, str) and text.strip():
+            entry = workflow_attention_entry(label, "質問", short_text(text, 90), width)
+            entry.extend(workflow_attention_entry(label, "回答", "orchestrator paneで質問全文を確認し自然文で回答", width))
+            return entry
+    return workflow_attention_entry(label, "確認", "@orch status", width)
+
+
 def workflow_attention_entries(requirements: list[dict], plans: list[dict], tasks: list[dict],
                                width: int, auto_assign_enabled: bool = True,
                                runs: list[dict] | None = None) -> dict[tuple[str, str], list[str]]:
@@ -780,16 +804,14 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
                                                 or requirement.get("status") == "needs_clarification"
                                                 or run.get("state") in {"awaiting_answer", "awaiting_confirmation"}):
             label = ids.get(requirement_id, workflow_display_id(requirement_id, 18))
-            kind = "質問全文" if run.get("state") == "awaiting_answer" else "確認"
-            entries[("requirement", requirement_id)] = workflow_attention_entry(label, kind, "@orch status", width)
+            entries[("requirement", requirement_id)] = interview_attention_lines(label, run, width)
     linked_runs = {requirement.get("interview", {}).get("run_id") for requirement in requirements
                    if isinstance(requirement.get("interview"), dict)}
     for index, run in enumerate(sorted((runs or []), key=lambda row: (str(row.get("created_at") or ""), str(row.get("run_id") or ""))), len(requirements) + 1):
         run_id = run.get("run_id")
         if not isinstance(run_id, str) or run_id in linked_runs or run.get("state") not in {"awaiting_answer", "awaiting_confirmation"}:
             continue
-        kind = "質問全文" if run.get("state") == "awaiting_answer" else "要件確認"
-        entries[("run", run_id)] = workflow_attention_entry(f"I{index:02d}", kind, "@orch status", width)
+        entries[("run", run_id)] = interview_attention_lines(f"I{index:02d}", run, width)
     for plan in plans:
         plan_id = plan.get("plan_id")
         if not isinstance(plan_id, str):
@@ -839,11 +861,11 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
         else:
             entry.extend(workflow_attention_entry(label, "GitHub docs", docs, width))
         if merged_without_review:
-            entry.extend(workflow_attention_entry(label, "確認", "@orch status", width))
+            entry.extend(workflow_attention_entry(label, "計画確認", f"@orch summary --plan-id {copyable_id(plan_id)}", width))
             if plan.get("risk_level") == "high" and any("先行 Phase 0" in str(value) for value in plan.get("constraints", [])):
-                entry.extend(workflow_attention_entry(label, "判断", "Phase 0の実測とGo判断までplan承認を保留", width))
+                entry.extend(workflow_attention_entry(label, "判断", "不足reviewの再実施を手配するか計画を保留。Phase 0の実測とGo判断までは承認しない", width))
             else:
-                entry.extend(workflow_attention_entry(label, "判断", "不足reviewを確認して人が方針を決める。plan承認は保留", width))
+                entry.extend(workflow_attention_entry(label, "判断", "不足reviewの再実施を手配するか計画を保留。承認は保留", width))
         if command:
             entry.extend(workflow_attention_entry(label, "操作", command, width))
         entries[("plan", plan_id)] = entry
@@ -1336,7 +1358,8 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
     plan, _detail = target
     if merged_before_review_complete(plan):
         risk = "・Phase 0結果待ち" if plan.get("risk_level") == "high" else ""
-        return f"  人の操作: docs PRの未完了review確認{risk}、plan承認保留 | 確認: @orch status"
+        return (f"  人の操作: docs PRの不足reviewを再実施するか計画保留を判断{risk}、承認保留"
+                f" | 計画確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}")
     automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
     blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
     if not blocked:

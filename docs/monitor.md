@@ -161,6 +161,17 @@ Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 
 
 `Needs you`は要件への回答・plan承認・実装stale・割当記録の修復など人の操作、`Active`は実行中の作業と未完了taskを持つ承認済みplan、`Queued`は依存・review・空きagent待ちを表す。
 
+`Needs you` の一覧では `j/k` で下へスクロールすると、各行の直後に確認先と操作が出る。短い ID は表示用なので、コマンドには詳細行の完全な ID を使う。
+
+| 表示 | 人が次にすること |
+| --- | --- |
+| `CONFIRM`・質問待ち | 詳細行の質問を読み、orchestrator pane で自然文で答える。`@orch status` は質問本文を表示するコマンドではない。最後の発言が人なのに回答記録が未反映なら、再回答せず担当 agent に記録の照合を依頼する |
+| `NEEDS YOU`・docs PR が review 完了前に merge | 詳細行の不足 reviewer、GitHub docs、`@orch summary --plan-id <plan-id>` を確認し、現行 HEAD の不足 review を再実施するか計画を保留するか決める。review が承認済みになる前に `@orch plan approve` や `--retry` を実行しない |
+| `UNTRACKED` | `@orch task <task-id>` で所有者と plan を確認する。正本が決まるまで割り当てない |
+| stale task | `@orch task <task-id>` と checkpoint、担当 pane を照合し、元の task の復旧か終了を判断する。別 task へ自動再割当しない |
+
+不足 review が現行 HEAD で承認された場合は `agent-status workflow-review-sync --plan-id <plan-id>` で plan の review 状態を同期し、停止が解除されたことを再確認する。docs PR が merge 済みの場合、通常の自動 cross-review は再実行されないため、review の再実施方法は人が決める。高リスク plan は review が揃っても Phase 0 の実測と Go 判断が終わるまで承認しない。
+
 | 状態 | 自動割当 | 次の実行者・案内 |
 | --- | --- | --- |
 | approved plan の ready 実装task | 有効 | bot が空きworkerを評価・割当 |
