@@ -69,7 +69,10 @@ t07 の `REPOS` は `aidabo/Ghost`、`aidabo/jibunsee-react`、`aidabo/ghost-com
 
 review event の負荷は GitHub source で確認できた distinct `review_event_key` 数を使う。プロセス検知数とは分けて記録し、`未検知 = GitHub source の distinct event 数 - いずれかの対象 process が検知した distinct event 数` とする。検知遅延は `watch_first_detected_at_utc - event_time_utc`（watch の処理開始時刻を primary とし、monitor の検知時刻は `detected_by_machine_process` に併記）、到達遅延は `arrival_comment_at_utc - event_time_utc`、未到達は `arrival_comment_at_utc` が空欄の distinct event 数とする。watch が検知していない event の検知遅延は空欄とし、monitor の遅延は `detected_by_machine_process` から別集計する。watch と monitor の重複検知は負荷件数に二重計上しない。GitHub source との照合ができない bucket は review event 比較から除外し、review 件数が少ないことを低負荷の根拠にしない。
 
+`review_count` は `(repo, PR, head SHA, reviewer)` ごとの review 1件を一度だけ数え、API request の operation 行へ重複記録しない。reviewer 名は保存せず、比較用の件数だけを UTC hour・repo・head ごとに集計する。
+
 `gh api rate_limit` の開始・終了差分は同一 token の全利用者合計であり、process 別の証拠にはならない。quota 表示と観測窓後の review event 照合は API request 集計に別 operation の監査負荷として記録し、観測窓内の polling baseline に混ぜない。計測項目の名前・取得手段が揃った状態で G0 を開始し、個々の実測値は収集後に比較可能な bucket ごとに記入する。
+
 
 | 候補 | Phase 0 の扱い | 根拠・確認 gate |
 |---|---|---|
