@@ -22,7 +22,7 @@
 
 ## Decision log
 
-未記入（判断保留）。判断者・判断日・観測窓・対象 machine/repo/tenant・採用案・しきい値・残余 risk・撤退条件を記入する。
+未記入（判断保留）。[cost-effectiveness.md](cost-effectiveness.md) の「判断基準」を Phase 0 の実測・削減実験を始める前に記入し、判断者・判断日・観測窓・対象 machine/repo/tenant・採用案・しきい値・残余 risk・撤退条件を記録する。
 
 ## Release boundary
 
