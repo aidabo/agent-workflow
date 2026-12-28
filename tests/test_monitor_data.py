@@ -1562,6 +1562,66 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("workflow-pipeline-advance --retry --plan-id plan-one", rendered)
         self.assertIn("@orch task task-one", rendered)
 
+    def test_merged_docs_before_review_gives_decision_not_retry_or_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            manifest = repo / "docs/workflows/plan-one/workflow.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(json.dumps({"docs_pr": {"url": "https://github.com/owner/repo/pull/241"}}))
+            plan = {"plan_id": "plan-one", "status": "draft", "repo": "owner/repo", "repo_dir": str(repo),
+                    "risk_level": "high", "constraints": ["先行 Phase 0 の計測結果とGo判断が必要"],
+                    "ai_review": {"status": "needs_human", "pr_state": "MERGED", "missing_reviewers": ["codex"]},
+                    "workflow_automation": {"blocked": {"source": "plan_review", "retryable": True,
+                                                        "reason": "docs PR merged before cross-review was fully approved"}}}
+            detail = "\n".join(workflow_attention_entries([], [plan], [], 180)[("plan", "plan-one")])
+            row = "\n".join(workflow_list_lines([], [plan], [], 180, 15)[0])
+            self.assertIn("不足review確認→判断（承認保留）", row)
+            self.assertIn("未完了review: codex", detail)
+            self.assertIn("https://github.com/owner/repo/pull/241", detail)
+            self.assertIn("計画確認: @orch summary --plan-id plan-one", detail)
+            self.assertIn("不足reviewの再実施を手配するか計画を保留", detail)
+            self.assertIn("Phase 0の実測とGo判断までは承認しない", detail)
+            self.assertNotIn("--retry", detail)
+            self.assertNotIn("@orch plan approve", detail)
+            self.assertIn("不足reviewを再実施するか計画保留を判断", workflow_human_action_line([plan]))
+
+    def test_done_task_with_unmet_evidence_is_not_hidden_in_done(self):
+        task = {"task_id": "inventory", "state": "done", "task_status": "done",
+                "lifecycle_status": "blocked", "blocked_reason": "HTTP実測が未達", "pr": 243,
+                "repo": "owner/repo", "summary": "API棚卸し"}
+        details = workflow_attention_entries([], [], [task], 180)
+        rendered = "\n".join(workflow_list_lines([], [], [task], 180, 15, human_details=details)[0])
+        self.assertIn("◆ NEEDS YOU", rendered)
+        self.assertIn("PR完了≠実測完了", rendered)
+        self.assertIn("未達理由: HTTP実測が未達", rendered)
+        self.assertIn("@orch task inventory", rendered)
+        self.assertIn("https://github.com/owner/repo/pull/243", rendered)
+
+    def test_unlinked_interview_and_untracked_task_show_read_only_checks(self):
+        run = {"run_id": "run-one", "state": "awaiting_answer", "questions": [{"text": "どちらの案ですか？"}]}
+        task = {"task_id": "orphan", "state": "idle", "task_status": "ready", "summary": "所有者不明"}
+        details = workflow_attention_entries([], [], [task], 180, runs=[run])
+        rendered = "\n".join(workflow_list_lines([], [], [task], 180, 15, runs=[run],
+                                                 human_details=details)[0])
+        self.assertIn("I01 質問: どちらの案ですか？", rendered)
+        self.assertIn("orchestrator paneで質問全文を確認し自然文で回答", rendered)
+        self.assertIn("所有者/planを確認（割当禁止）", rendered)
+        self.assertIn("@orch task orphan", rendered)
+        self.assertIn("所有者とplanが判明するまで割り当てない", rendered)
+        self.assertNotIn("@orch assign orphan", rendered)
+
+    def test_interview_with_last_human_message_requests_record_reconciliation(self):
+        run = {"run_id": "run-one", "state": "awaiting_answer",
+               "questions": [{"question_id": "q-1", "text": "どちらの案ですか？"}],
+               "answers": [], "messages": [{"role": "agent", "text": "どちらの案ですか？"},
+                                        {"role": "human", "text": "A案です"}]}
+        details = workflow_attention_entries([], [], [], 180, runs=[run])
+        rendered = "\n".join(workflow_list_lines([], [], [], 180, 10, runs=[run],
+                                                human_details=details)[0])
+        self.assertIn("担当agentに回答記録の照合を依頼", rendered)
+        self.assertIn("再回答せず担当agentに回答記録の照合を依頼", rendered)
+        self.assertNotIn("質問に回答", rendered)
+
     def test_colliding_display_ids_keep_each_plan_and_task_command_with_its_own_row(self):
         plans = [{"plan_id": f"plan-monitor-redesign-{suffix}", "status": "draft", "title": suffix,
                   "workflow_automation": {"blocked": {"reason": f"blocked {suffix}", "retryable": True}}}

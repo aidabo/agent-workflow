@@ -144,6 +144,8 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 ワイド一覧では、`Needs you`の行の直下だけに確認先・操作を表示する。docs PRの`workflow.json`にGitHub URLが記録されていればそのURLを示す。docs PRがまだ作られていない場合はローカルの作成予定pathを出さず、`agent-status summary -w <workspace> -p <plan-id> -m`で現状のplan内容を端末に表示する。別のstate rootを使う場合は`-s <state-root>`も付ける。停止したplanには理由の全文を示し、再試行可能なら`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`を続ける。承認待ちには`@orch plan approve <plan-id>`、stale/blockedのtaskには`@orch task <task-id>`を示す。長いコマンドは折り返し、完全IDを維持する。警告、計画task通知、pipeline eventはこの一覧に表示しない。停止理由と確認コマンドは対応する`Needs you`行で見られる。staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`Needs you`にして`@orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。表示用の短いIDが衝突しても、操作は完全IDで対象へ結び付ける。
 
+docs PRが全review完了前にMERGEDとなったplanは再試行不能な人の判断対象として示す。行の下には停止理由、未完了reviewer、GitHub docs PR、`@orch status`、承認保留の判断を並べ、`--retry`やplan approveを案内しない。先行Phase 0の成果を前提とするhigh-risk planは、実測と人のGo判断まで承認を保留する。`done`でも`lifecycle_status=blocked`かつ未達理由のあるtaskは`Needs you`に表示し、PR成果物と未達の証拠を分けて示す。未回答Interviewには質問全文を確認する`@orch status`を付ける。`UNTRACKED`は`@orch task <task-id>`で所有者/planを調べ、判明するまで割り当てない。
+
 ```text
 Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · @orch taskで割当を確認
 Active     ● APPROVED   I02-P01       GitHub App Phase 0  orch/github-app  —  bot · ready taskを評価
@@ -158,6 +160,17 @@ Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 
 `summary -m`を実行すると、`# Workflow summary: ...`から始まる仕様、現在のreview状態、task一覧をMarkdownで表示する。
 
 `Needs you`は要件への回答・plan承認・実装stale・割当記録の修復など人の操作、`Active`は実行中の作業と未完了taskを持つ承認済みplan、`Queued`は依存・review・空きagent待ちを表す。
+
+`Needs you` の一覧では `j/k` で下へスクロールすると、各行の直後に確認先と操作が出る。短い ID は表示用なので、コマンドには詳細行の完全な ID を使う。
+
+| 表示 | 人が次にすること |
+| --- | --- |
+| `CONFIRM`・質問待ち | 詳細行の質問を読み、orchestrator pane で自然文で答える。`@orch status` は質問本文を表示するコマンドではない。最後の発言が人なのに回答記録が未反映なら、再回答せず担当 agent に記録の照合を依頼する |
+| `NEEDS YOU`・docs PR が review 完了前に merge | 詳細行の不足 reviewer、GitHub docs、`@orch summary --plan-id <plan-id>` を確認し、現行 HEAD の不足 review を再実施するか計画を保留するか決める。review が承認済みになる前に `@orch plan approve` や `--retry` を実行しない |
+| `UNTRACKED` | `@orch task <task-id>` で所有者と plan を確認する。正本が決まるまで割り当てない |
+| stale task | `@orch task <task-id>` と checkpoint、担当 pane を照合し、元の task の復旧か終了を判断する。別 task へ自動再割当しない |
+
+不足 review が現行 HEAD で承認された場合は `agent-status workflow-review-sync --plan-id <plan-id>` で plan の review 状態を同期し、停止が解除されたことを再確認する。docs PR が merge 済みの場合、通常の自動 cross-review は再実行されないため、review の再実施方法は人が決める。高リスク plan は review が揃っても Phase 0 の実測と Go 判断が終わるまで承認しない。
 
 | 状態 | 自動割当 | 次の実行者・案内 |
 | --- | --- | --- |

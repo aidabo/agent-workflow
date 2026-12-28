@@ -177,7 +177,7 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertNotIn("pipeline: plan=blocked停止", rendered)
             self.assertIn("What should change?", rendered)
             self.assertIn("質問に回答", rendered)
-            self.assertIn("@orch status", rendered)
+            self.assertIn("orchestrator paneで質問全文を確認し自然文で回答", rendered)
 
     def test_wide_frame_end_offset_includes_plan_rows(self):
         with tempfile.TemporaryDirectory() as tmp:

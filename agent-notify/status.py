@@ -1033,10 +1033,11 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
                            and bool(os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").strip())
                            and not (state_root() / "auto-assign.disabled").exists())
     list_budget = max(4, rows - fixed)
-    details = workflow_attention_entries(requirements, plans, records, columns, auto_assign_enabled)
+    runs = interview_run_records(state_root())
+    details = workflow_attention_entries(requirements, plans, records, columns, auto_assign_enabled, runs)
     workflow_lines, max_offset = workflow_list_lines(
         requirements, plans, records, columns, list_budget, task_offset, task_view_all,
-        interview_run_records(state_root()), auto_assign_enabled, details,
+        runs, auto_assign_enabled, details,
     )
     LAST_TASK_OFFSET = min(max(0, task_offset), max_offset)
     LAST_TASK_MAX_OFFSET = max_offset
