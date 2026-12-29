@@ -18,11 +18,12 @@
 | Request budget | 現行計測でPAT共有が将来規模の予算を超え、削減だけでは不足 | 削減・cache・cooldownで予算内に収まる |
 | Identity | installation/repository/tenantの正本とreview leaseが定義済み | machine labelに依存している、またはtenant境界が曖昧 |
 | Security | 最小権限、short-lived token、secret保管、失敗時停止/復旧が検証可能 | private key/secretの保管責任や復旧手順が未確定 |
-| Rollback | 計画・G2 前: 明示的PATへの人手ロールバック手順と訓練計画が設計レビュー済み。G2 本番切替前 / G3 進行前: 訓練で検証済み（cache/cooldown維持を含む） | 手順・訓練計画が未確定、または認証障害時にGitHub操作だけを止められない |
+| Rollback | G1→G2 前に、明示的 PAT へ戻す手順・担当・cache/cooldown 維持方法と訓練計画が設計レビュー済み。G2 の本番認証切替前に訓練を成功させ、G3 へ進む前にも結果を確認する | 手順・担当・訓練計画が未確定、GitHub 操作だけを停止できない、または本番認証切替前の訓練に失敗 |
+
 
 ## Decision log
 
-未記入（判断保留）。判断者・判断日・観測窓・対象 machine/repo/tenant・採用案・しきい値・残余 risk・撤退条件を記入する。
+未記入（判断保留）。[cost-effectiveness.md](cost-effectiveness.md) の「判断基準」のうち G0 前必須の基準を実測前に、残りを G1 判断前に記入し、判断者・判断日・観測窓・対象 machine/repo/tenant・採用案・しきい値・残余 risk・撤退条件を記録する。
 
 ## Release boundary
 
