@@ -176,10 +176,10 @@ Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 
 
 ```mermaid
 flowchart TD
-  D[plan.status=draft] --> P[docs PR OPEN<br/>ai_review=pending]
-  P -->|all current-head APPROVE| A[ai_review=approved]
-  P -->|全report完了・非unanimousでblockingなし| C[ai_review=reviewed<br/>人がfinding確認]
-  P -->|指摘あり| F[plan-work follow-up<br/>同じdocs PRの新HEAD]
+  D[plan.status=draft] --> P[docs PR OPEN<br/>ai_review=pending<br/>workflow:review-pending]
+  P -->|all current-head APPROVE| A[ai_review=approved<br/>workflow:approved]
+  P -->|全report完了・COMMENTあり| C[ai_review=needs_human<br/>cross_review_status=reviewed<br/>workflow:reviewed<br/>人がfinding確認]
+  P -->|指摘あり| F[plan-work follow-up<br/>workflow:changes-requested<br/>同じdocs PRの新HEAD]
   F --> P
   P -->|未完了のままPR MERGED| H[ai_review=needs_human<br/>一覧はNEEDS YOU]
   H --> S["@orch summary --plan-id plan-id"]
@@ -190,11 +190,24 @@ flowchart TD
   COPY --> RO
   RO --> SYNC[review metadata同期]
   SYNC -->|all APPROVE・HEAD一致| A
-  SYNC -->|不足/COMMENT/指摘| H
-  A --> G{承認gate}
-  G -->|auto条件を満たす| AP[controller plan approve]
-  G -->|auto=false / high・unknown risk| HP[人が必要なmerge・plan approve]
+  SYNC -->|不足/指摘| H
+  SYNC -->|全report完了・COMMENTあり| C
+  C -->|人が承認可能と判断| PR[agent-status plan-review --review-status approved --clear-findings]
+  PR -->|docs PRがOPEN| M[人がdocs PRをmerge]
+  M --> PA[agent-status plan-approve --plan-id &lt;id&gt;]
+  PR -->|docs PRがMERGED| PA
+  A --> G{auto_plan_to_assign=true?}
+  G -->|no| HM[人がdocs PRをmerge後にplan-approve]
+  G -->|yes| RISK{risk low/medium?}
+  RISK -->|yes| AP[controller plan approve]
+  RISK -->|no: high/unknown| HH[NEEDS_HUMAN<br/>blocked.retryable=false<br/>label=workflow:approvedはreviewのみ]
+  HH --> HR[人がrisk/必要なGo判断を確認・plan-review approved]
+  HR -->|docs PRがOPEN| HM
+  HR -->|docs PRがMERGED| PA
+  HM --> PA
 ```
+
+PRの`workflow:*` labelはcross-review結果を示す。`workflow:reviewed`はCOMMENTが残るため未承認、`workflow:approved`はreviewer全員が現行HEADを承認した状態である。labelは表示用でGitHubのmerge protectionではなく、`workflow:approved`でもhigh/unknown-risk planの人によるrisk判断・plan approvalを省略できない。review結果に応じてPR labelも更新される。状態ごとのfieldとcommandは[workflow artifact lifecycle](workflow-artifacts-lifecycle.md)の表を正本とする。
 
 `Ixx-Pnn`は表示用IDなので、`@orch summary`などには詳細行にある完全plan IDを使う。現在`@orch Ixx-Pnn review again`という直接commandはない。`@orch summary`は状態確認のみで、review起動やretryではない。`@orch review ack <event-id>`もplan-work review returnのack専用であり、docs PR reviewを再実施しない。manual merged-HEAD reviewを依頼する場合は、詳細行の「入力文・不足review」を使い、reportが同期されるまではplan approveを行わない。
 

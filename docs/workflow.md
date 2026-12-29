@@ -7,29 +7,37 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 
 ```mermaid
 flowchart TD
-  R[人の要望] --> I[@orch interview]
+  R[人の要望] --> I["@orch interview"]
   I -->|summaryをclose| S[awaiting_confirmation]
   S -->|人がsummaryを確認・confirm| P[requirement confirmed<br/>controllerがplan.status=draftを自動作成]
   P -->|plan-work完了| DPR[workflow単位のdocs PR<br/>state=OPEN]
-  DPR --> CR[現行HEADのcross-review<br/>ai_review.status=pending]
+  DPR --> CR[現行HEADのcross-review<br/>ai_review.status=pending<br/>label=workflow:review-pending]
   CR -->|HEAD変更| WAIT[新HEADのreport待ち<br/>古いHEADの判定は再利用しない]
   WAIT --> CR
   CR -->|全員APPROVE| GATE{自動承認gateを満たす?}
-  CR -->|全reviewerのCOMMENT| COMMENT[ai_review.status=reviewed<br/>人が指摘を確認]
-  COMMENT -->|承認可能・明示処理| GATE
+  CR -->|全report完了・COMMENTあり| COMMENT[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人が指摘を確認]
+  COMMENT -->|承認可能| HUMAN_REVIEW[agent-status plan-review<br/>--review-status approved --clear-findings]
+  HUMAN_REVIEW -->|PRがOPEN| RHM[人がdocs PRをmerge]
+  HUMAN_REVIEW -->|PRがMERGED| PA
   COMMENT -->|修正が必要| FIX[plan-work follow-up<br/>同じdocs PRを更新]
   CR -->|CHANGES_REQUESTED| FIX
   FIX -->|新HEAD| CR
-  GATE -->|auto=false / high・unknown risk| DH[人がdocs PRをmerge]
+  GATE -->|auto=false| DH[人がdocs PRをmerge]
   DH --> PA[人がplan approve]
-  GATE -->|auto=true・low/medium risk| AP[controller plan approve]
+  GATE -->|auto=true| RISK{risk low/medium?}
+  RISK -->|yes| AP[controller plan approve]
+  RISK -->|no: high/unknown| RH[NEEDS_HUMAN<br/>retryable=false<br/>risk/Phase 0 Goを人が確認<br/>label=workflow:approvedはreviewのみ]
+  RH --> HUMAN_REVIEW
+  RHM --> PA
   PA --> TL[approved planのtaskがready]
   AP --> TL
-  CR -->|未完了reviewのままPRをmerge| H[ai_review.status=needs_human<br/>plan.statusはdraftのまま<br/>monitor表示: NEEDS YOU]
+  CR -->|未完了reviewのままPRをmerge| H[ai_review.status=needs_human<br/>cross_review_status=pending<br/>plan.status=draft / NEEDS YOU]
   H -->|summary確認・merged HEADをread-only review| RR[不足review reportを受け取る]
   RR --> SYNC[review metadataを同期]
   SYNC -->|全員APPROVE・現行HEAD一致| GATE
-  SYNC -->|不足/COMMENT/指摘あり| H
+  SYNC -->|不足/指摘あり| H
+  SYNC -->|全report完了・COMMENTあり| COMMENT
+  COMMENT -->|人が承認可能と判断| REVIEW
   H -->|保留| HOLD[plan=draft<br/>task未割当・自動retryなし]
   CR -->|review上限・判定不能| H
   TL --> C[coding]
@@ -47,6 +55,8 @@ flowchart TD
   TL --> V
   V --> REM[Remotion runner]
 ```
+
+`workflow:reviewed`はCOMMENTが残る状態で、`ai_review.status`は`needs_human`となる。承認可能と判断した場合は`agent-status plan-review --plan-id <plan-id> --review-status approved --clear-findings`を実行する。その後PRがOPENなら人がmergeし、MERGEDならそのまま`agent-status plan-approve --plan-id <plan-id>`へ進む。PRのlabelはcross-review結果の表示であり、planのrisk gateやmerge protectionを代替しない。
 
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
 同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればfollow-up修正後のHEADを再レビューする。全員の現行HEAD reviewが揃うまでmerge・承認へ進まない。

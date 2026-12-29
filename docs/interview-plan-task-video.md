@@ -44,24 +44,31 @@ flowchart TD
   C --> P[controllerがconfirmed requirementからdraft planを自動作成]
   P --> PW[plan-workでtask草案・成果物を準備]
   PW --> DPR[workflow docs PRを作成・更新]
-  DPR --> R[現行HEADのcross-review<br/>ai_review=pending]
+  DPR --> R[現行HEADのcross-review<br/>ai_review=pending<br/>PR label=workflow:review-pending]
   R -->|HEAD変更| R
   R -->|全員APPROVE| G{risk・auto_plan_to_assign gate}
-  R -->|全report完了・非unanimousでblockingなし| CM[ai_review=reviewed<br/>人がreportを確認]
-  R -->|CHANGES_REQUESTED| F[plan-work follow-upで修正]
+  R -->|全report完了・COMMENTあり| CM[ai_review=needs_human<br/>cross_review_status=reviewed<br/>PR label=workflow:reviewed]
+  R -->|CHANGES_REQUESTED| F[plan-work follow-upで修正<br/>PR label=workflow:changes-requested]
   F -->|同じdocs PRの新HEAD| R
   R -->|review未完了のままPR merge| H[ai_review=needs_human<br/>monitor: NEEDS YOU]
   H --> SUM["@orch summary --plan-id plan-id<br/>canonical状態とpromptを確認"]
   SUM --> SEND[merged HEADをread-only review<br/>monitor iまたはprompt貼付]
   SEND --> SYNC[review reportを同期]
   SYNC -->|全員APPROVE・head一致| G
-  SYNC -->|不足/COMMENT/指摘あり| H
-  CM -->|承認可能| G
+  SYNC -->|不足/指摘あり| H
+  SYNC -->|全report完了・COMMENTあり| CM
+  CM -->|承認可能| HR[agent-status plan-review<br/>--review-status approved --clear-findings]
+  HR -->|PRがOPEN| DH
+  HR -->|PRがMERGED| PAA[agent-status plan-approve]
   CM -->|修正が必要| F
-  G -->|auto=true・low/medium| PA[controllerがplan approve]
-  G -->|auto=false / high / unknown| DH[人がdocs PRをmerge後、plan approve]
+  G -->|auto=false| DH[人がdocs PRをmerge後、plan approve]
+  G -->|auto=true| RG{risk low/medium?}
+  RG -->|yes| PA[controllerがplan approve]
+  RG -->|no: high/unknown| RH[NEEDS_HUMAN<br/>人がrisk/必要なGo判断を確認]
+  RH --> HR
   PA --> T[approved planのtaskがready]
   DH --> T
+  PAA --> T
   T -->|設定とidle paneが確認済み| AS[controllerが割当・通知]
   T -->|手動割当が必要| MA[人がtask-idとagentを指定して@orch assign]
   AS --> W[worker実行]

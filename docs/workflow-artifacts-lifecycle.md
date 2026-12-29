@@ -102,30 +102,55 @@ reviewが終わるまで人へ`@orch plan approve`を提示しない。
 flowchart TD
   D[plan.status=draft] --> W[plan-workでsummary/plan/task docsを準備]
   W --> O[docs PR state=OPEN]
-  O --> P[ai_review.status=pending<br/>現行HEADのreport待ち]
+  O --> P[ai_review.status=pending<br/>label=workflow:review-pending<br/>現行HEADのreport待ち]
   P -->|headが変わる| P
-  P -->|全reviewer APPROVE| A[ai_review.status=approved]
-  P -->|全report完了・非unanimousでblockingなし| C[ai_review.status=reviewed<br/>人の判断待ち]
-  P -->|CHANGES_REQUESTED| F[plan-work follow-up task]
+  P -->|全reviewer APPROVE| A[ai_review.status=approved<br/>label=workflow:approved]
+  P -->|全report完了・COMMENTあり| C[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人の判断待ち]
+  P -->|CHANGES_REQUESTED| F[plan-work follow-up task<br/>label=workflow:changes-requested]
   F -->|同じPRの新HEAD| P
-  P -->|review完了前にdocs PRがMERGED| H[ai_review.status=needs_human<br/>plan.status=draft]
+  P -->|review完了前にdocs PRがMERGED| H[ai_review.status=needs_human<br/>cross_review_status=pending<br/>plan.status=draft]
   P -->|review上限・判定不能| H
   H --> S["@orch summary --plan-id plan-id<br/>head・missing reviewers・promptを確認"]
   S --> R[merged HEADをread-only review<br/>monitor iまたはprompt貼付]
   R --> Y[review metadataをworkflow-review-syncで同期]
   Y -->|全員APPROVE・reviewed_head一致| A
-  Y -->|report不足/COMMENT/指摘あり| H
-  A --> G{auto_plan_to_assign=true<br/>かつlow/medium risk?}
-  G -->|yes| AP[controllerがplan approve]
+  Y -->|report不足/指摘あり| H
+  Y -->|全report完了・COMMENTあり| C
+  A --> G{auto_plan_to_assign=true?}
   G -->|no| M[人がdocs PRをmerge]
-  M --> HP[人がplan approve]
+  M --> HP[agent-status plan-approve --plan-id PLAN_ID]
+  G -->|yes| RISK{risk low/medium?}
+  RISK -->|yes| AP[controllerがplan approve]
+  RISK -->|no: high/unknown| RH[ai_review.status=approved<br/>plan.status=draft<br/>blocked.retryable=false]
+  RH --> HR[人がrisk/必要なGo判断を確認<br/>agent-status plan-review --review-status approved --clear-findings]
+  HR -->|PRがOPEN| HM[人がdocs PRをmerge]
+  HR -->|PRがMERGED| HPA[agent-status plan-approve --plan-id PLAN_ID]
+  HM --> HPA
   AP --> READY[approved planのtaskがready]
   HP --> READY
+  HPA --> READY
   C --> HC[人がCOMMENT/findingを確認]
   HC -->|修正| F
-  HC -->|承認可能| HA[reviewを明示承認しdocs PRをmerge後にplan approve]
-  HA --> READY
+  HC -->|承認可能| HA[agent-status plan-review --review-status approved --clear-findings]
+  HA -->|PRがOPEN| HAM[docs PRをmerge]
+  HA -->|PRがMERGED| HAP[agent-status plan-approve --plan-id PLAN_ID]
+  HAM --> HAP
+  HAP --> READY
 ```
+
+cross-reviewの結果labelはPRに同期される。`workflow:review-pending`は現行HEADのreport待ち、`workflow:changes-requested`は指摘対応中、`workflow:reviewed`（橙）は全report完了だがCOMMENTがあり人の判断待ち、`workflow:approved`は現行HEADを全reviewerが承認、`workflow:needs-you`はreview上限などで人の判断待ちを示す。labelはreview状態の案内であり、GitHubのmerge protectionではない。特に`workflow:approved`だけでplanのrisk gateが済んだことにはならない。`auto_plan_to_assign: true`でhigh/unknown riskならplanは`draft` / `needs_human`のまま停止し、人のrisk確認と明示的なplan-reviewが必要である。PR上のlabelが`workflow:review-pending`または`workflow:changes-requested`ならreview完了前のmergeを避ける。PR labelとplan状態は別の情報源なので、merge前にmonitorと表の`plan.status` / `ai_review.status`を確認する。
+
+代表的なfieldの組み合わせは次の通り。`workflow_automation.blocked.retryable`はblockがある状態でのみ示す。
+
+| 状況 | docs PR | `plan.status` | `ai_review.status` | `cross_review_status` | `blocked.retryable` | label / 次の操作 |
+|---|---|---|---|---|---|---|
+| 現行HEADのreview待ち | OPEN | `draft` | `pending` | `pending` | blockなし | `workflow:review-pending`。reportを待つ |
+| 指摘対応待ち | OPEN | `draft` | `changes_requested` | `changes_requested` | blockなし | `workflow:changes-requested`。plan-workで直し同じPRの新HEADを再review |
+| COMMENTを含む全report完了 | OPEN | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。COMMENTを確認し`agent-status plan-review --plan-id PLAN_ID --review-status approved --clear-findings`、PR merge、`agent-status plan-approve --plan-id PLAN_ID` |
+| review不足のままmerge | MERGED | `draft` | `needs_human` | 通常`pending` | `false` | PR labelは直前のcross-review状態を示す。`@orch summary --plan-id PLAN_ID`で不足reviewを確認、merged HEADをread-only reviewし`agent-status workflow-review-sync --plan-id PLAN_ID`。同期完了までapproveしない |
+| MERGED後にCOMMENTを含む全report完了 | MERGED | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。人がCOMMENTを確認し`agent-status plan-review --plan-id PLAN_ID --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id PLAN_ID` |
+| all APPROVE・auto無効 | OPEN→MERGED | `draft`→`approved` | `approved` | `approved` | blockなし | `workflow:approved`。人がmerge後に`agent-status plan-approve --plan-id PLAN_ID` |
+| all APPROVE・auto有効・high/unknown risk | OPENまたはMERGED | `draft` | `approved` | `approved` | `false` | labelは`workflow:approved`でもrisk gateは未通過。必要なPhase 0計測とGo判断を含め人がriskを確認し、`agent-status plan-review --plan-id PLAN_ID --review-status approved --clear-findings`。OPENならdocs PR merge後にplan-approve |
 
 現在`@orch Ixx-Pnn review again`の直接commandはない。`Ixx-Pnn`はmonitorの表示IDであり、操作には完全なplan IDを使う。`@orch summary --plan-id <full-plan-id>`は読み取り専用で、reviewを起動したり`needs_human`を解除したりしない。現行の手動復旧は、monitor詳細の不足review promptを使う。missing reviewerが1人で対応paneが一意にidleなら`i`メニューから選択して送信できる。それ以外はpromptをreviewer paneへ手動で貼る。reviewerはmerged HEADを読み取り専用で確認し、結果はworkflow review syncへ取り込む。送信・report到着だけではstateは変わらず、現行headのreview metadata同期で再判定する。
 

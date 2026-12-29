@@ -19,10 +19,18 @@ from status import summarize_report
 LABELS = {
     "review-pending": ("workflow:review-pending", "D4C5F9"),
     "changes-requested": ("workflow:changes-requested", "D93F0B"),
-    "reviewed": ("workflow:reviewed", "0E8A16"),
+    "reviewed": ("workflow:reviewed", "D29922"),
     "approved": ("workflow:approved", "1D76DB"),
     "needs-you": ("workflow:needs-you", "FBCA04"),
     "followup-active": ("workflow:followup-active", "5319E7"),
+}
+LABEL_DESCRIPTIONS = {
+    "review-pending": "Current PR head is awaiting cross-review reports; not approved.",
+    "changes-requested": "Current PR head has changes requested; not approved.",
+    "reviewed": "All reports arrived with comments; human decision required, not approved.",
+    "approved": "All expected reviewers approved the current head; plan gates may still apply.",
+    "needs-you": "Cross-review needs human attention; not approved.",
+    "followup-active": "Separate follow-up work is active for a reviewed head.",
 }
 METADATA_LABEL_COLORS = {
     "provider:claude": "1D76DB",
@@ -106,7 +114,9 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
     for missing_label in sorted(labels_to_add):
         label_color = color if missing_label == label else METADATA_LABEL_COLORS.get(missing_label, "8E44AD")
         command = ["gh", "label", "create", missing_label, "-R", repo, "--color", label_color]
-        if missing_label != label:
+        if missing_label == label:
+            command.extend(["--description", LABEL_DESCRIPTIONS.get(state, "")])
+        else:
             command.extend(["--description", "PR target branch" if missing_label.startswith("base:") else "LLM provider that created the PR"])
         run_gh(command + ["--force"], capture_output=True, text=True,
                timeout=15, lock_wait=lock_wait, check=True)
