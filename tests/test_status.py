@@ -193,6 +193,17 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(updated["ai_review"]["reviewed_head"], head)
             self.assertEqual(updated["workflow_automation"]["blocked"]["source"], "plan_review")
             self.assertFalse(updated["workflow_automation"]["blocked"]["retryable"])
+            stable_content = plan_path.read_text()
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(review), stderr="")), \
+                    patch("agent_workflow.status.now", side_effect=[
+                        "2026-12-29T08:00:01+00:00", "2026-12-29T08:00:02+00:00", "2026-12-29T08:00:03+00:00",
+                    ]), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "workflow-review-sync", "--workspace", str(workspace), "--state-root", str(root),
+                    "--plan-id", "plan-1",
+                ]), 0)
+            self.assertEqual(plan_path.read_text(), stable_content)
 
     def test_task_transition_events_are_private_and_readable(self):
         with tempfile.TemporaryDirectory() as tmp:

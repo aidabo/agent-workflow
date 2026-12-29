@@ -3186,10 +3186,14 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
             "updated_at": now(),
         }
         if status == "needs_human":
+            blocked_reason = reason or "cross-review requires human attention"
+            same_review_block = (plan_review_block and blocked.get("head_sha") == head
+                                 and blocked.get("reason") == blocked_reason)
             automation["blocked"] = {
-                "reason": reason or "cross-review requires human attention",
+                "reason": blocked_reason,
                 "source": "plan_review", "head_sha": head,
-                "no_docs_pr": False, "retryable": False, "blocked_at": now(),
+                "no_docs_pr": False, "retryable": False,
+                "blocked_at": blocked.get("blocked_at") if same_review_block and blocked.get("blocked_at") else now(),
             }
         elif plan_review_block and cross_review_status != "approved":
             missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []

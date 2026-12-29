@@ -227,9 +227,9 @@ class MonitorDataTests(unittest.TestCase):
                                                   "retryable": False}}}
         with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 24))):
             lines = format_orchestrator_lines(records=[], plan_records=[plan], include_flow=False)
-        action = next(line for line in lines if line.startswith("  確認: @orch summary"))
+        action = next(line for line in lines if line.startswith("  人の操作: 確認: @orch summary"))
         self.assertIn(plan_id, action)
-        self.assertLess(action.index(plan_id), action.index("| 次:"))
+        self.assertLess(action.index(plan_id), action.index("| 次="))
         self.assertLessEqual(display_width(action), 120)
 
     def test_workflow_table_widths_expand_into_wide_terminal(self):
@@ -1600,7 +1600,7 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn("HEAD " + "a" * 40, detail)
             self.assertNotIn("--retry", detail)
             self.assertNotIn("@orch plan approve", detail)
-            self.assertIn("@orch summary --plan-id plan-one", workflow_human_action_line([plan]))
+            self.assertIn("人の操作: 確認: @orch summary --plan-id plan-one", workflow_human_action_line([plan]))
             warning = workflow_warning_line([plan])
             self.assertIn("不足review確認→判断", warning)
             self.assertNotIn("plan-workを再開", warning)
@@ -1613,6 +1613,7 @@ class MonitorDataTests(unittest.TestCase):
         detail = "\n".join(workflow_attention_entries([], [plan], [], 180)[("plan", "plan-one")])
         self.assertIn("入力文・review確認", detail)
         self.assertIn("入力文・修正依頼", detail)
+        self.assertIn("merge済み内容を含む最新mainから専用branch", detail)
         self.assertIn("@orch summary --plan-id plan-one", workflow_human_action_line([plan]))
         self.assertIn("COMMENT確認 / follow-up修正", workflow_human_action_line([plan]))
 

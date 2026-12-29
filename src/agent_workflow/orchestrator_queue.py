@@ -470,6 +470,9 @@ def _next_instruction(root: Path, records: list[dict], plans: list[dict], return
     if warning:
         warning_target = _workflow_warning_target(plans)
         review_plan = warning_target[0] if warning_target else None
+        review = review_plan.get("ai_review") if review_plan and isinstance(review_plan.get("ai_review"), dict) else {}
+        if review.get("pr_state") != "MERGED" or review.get("status") != "needs_human":
+            review_plan = None
         if review_plan:
             plan_id = command_id(review_plan.get("plan_id"))
             if plan_id:

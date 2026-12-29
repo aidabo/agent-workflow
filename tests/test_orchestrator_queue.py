@@ -322,6 +322,17 @@ agents:
             self.assertEqual(result["command"], "@orch summary --plan-id plan-new")
             self.assertIn("不足 review", result["action"])
 
+    def test_non_merged_review_warning_keeps_generic_instruction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = state_root(Path(tmp), None)
+            plan = {"plan_id": "plan-dirty", "status": "draft", "updated_at": "2026-02-01",
+                    "ai_review": {"status": "needs_human", "pr_state": "OPEN",
+                                  "critic_findings": ["docs PR creation failed: dirty_files=docs/a.md"]}}
+            result = _next_instruction(root, [], [plan], [], "docs PR creation failed: dirty_files=docs/a.md")
+            self.assertEqual(result["command"], "@orch status")
+            self.assertIn("dirty_files=docs/a.md", result["action"])
+            self.assertNotIn("マージ済み", result["action"])
+
     def test_status_next_instruction_honors_review_stale_and_approval_gates(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
