@@ -438,7 +438,7 @@ def _review_return_is_resolved(root: Path, event: dict[str, Any]) -> bool:
 
 
 def _next_instruction(root: Path, records: list[dict], plans: list[dict], returns: list[dict], warning: str | None) -> dict[str, Any]:
-    from .monitor_data import _workflow_warning_target, plan_action_command, plan_user_action, state_records
+    from .monitor_data import _workflow_warning_target, merged_review_needs_human, plan_action_command, plan_user_action, state_records
 
     def command_id(value: object) -> str | None:
         try:
@@ -470,8 +470,7 @@ def _next_instruction(root: Path, records: list[dict], plans: list[dict], return
     if warning:
         warning_target = _workflow_warning_target(plans)
         review_plan = warning_target[0] if warning_target else None
-        review = review_plan.get("ai_review") if review_plan and isinstance(review_plan.get("ai_review"), dict) else {}
-        if review.get("pr_state") != "MERGED" or review.get("status") != "needs_human":
+        if not review_plan or not merged_review_needs_human(review_plan):
             review_plan = None
         if review_plan:
             plan_id = command_id(review_plan.get("plan_id"))

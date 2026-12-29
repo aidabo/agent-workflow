@@ -325,13 +325,20 @@ agents:
     def test_non_merged_review_warning_keeps_generic_instruction(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = state_root(Path(tmp), None)
-            plan = {"plan_id": "plan-dirty", "status": "draft", "updated_at": "2026-02-01",
-                    "ai_review": {"status": "needs_human", "pr_state": "OPEN",
-                                  "critic_findings": ["docs PR creation failed: dirty_files=docs/a.md"]}}
-            result = _next_instruction(root, [], [plan], [], "docs PR creation failed: dirty_files=docs/a.md")
-            self.assertEqual(result["command"], "@orch status")
-            self.assertIn("dirty_files=docs/a.md", result["action"])
-            self.assertNotIn("マージ済み", result["action"])
+            plans = [
+                {"plan_id": "plan-dirty", "status": "draft", "updated_at": "2026-02-01",
+                 "ai_review": {"status": "needs_human", "pr_state": "OPEN",
+                               "critic_findings": ["docs PR creation failed: dirty_files=docs/a.md"]}},
+                {"plan_id": "plan-open-changes", "status": "draft", "updated_at": "2026-02-02",
+                 "ai_review": {"status": "changes_requested", "pr_state": "OPEN",
+                               "critic_findings": ["review changes requested"]}},
+            ]
+            for plan, warning in zip(plans, ("docs PR creation failed: dirty_files=docs/a.md", "review changes requested")):
+                with self.subTest(plan=plan["plan_id"]):
+                    result = _next_instruction(root, [], [plan], [], warning)
+                    self.assertEqual(result["command"], "@orch status")
+                    self.assertIn(warning, result["action"])
+                    self.assertNotIn("マージ済み", result["action"])
 
     def test_status_next_instruction_honors_review_stale_and_approval_gates(self):
         with tempfile.TemporaryDirectory() as tmp:

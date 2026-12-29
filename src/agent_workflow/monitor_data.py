@@ -608,7 +608,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge = "Needs you", "◆ NEEDS YOU"
             label = plan_action_label(action) if action else "review指摘を確認"
             next_step = ("人 · 不足review確認→判断（承認保留）: 再実施 / 保留を選択" if merged_before_review_complete(plan) else
-                         "人 · review指摘/COMMENT確認（承認保留）: 承認 / 修正判断" if review.get("pr_state") == "MERGED" and review.get("status") == "needs_human" else
+                         "人 · review指摘/COMMENT確認（承認保留）: 承認 / 修正判断" if merged_review_needs_human(plan) else
                          "人 · dirty worktree確認→retry" if blocked.get("no_docs_pr") and "dirty" in str(blocked.get("reason") or "").lower() else
                          "人 · docs PR未生成→停止理由確認" if blocked.get("no_docs_pr") else
                          "人 · 停止理由を確認" if blocked else
@@ -741,13 +741,19 @@ def workflow_docs_location(plan: dict) -> str:
     return "docs PR未作成"
 
 
+def merged_review_needs_human(plan: dict) -> bool:
+    """Return whether a merged docs PR has reached a human review decision."""
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    return review.get("pr_state") == "MERGED" and review.get("status") == "needs_human"
+
+
 def merged_before_review_complete(plan: dict) -> bool:
     """A merged docs PR with missing review is a human decision, never a retry."""
     automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
     blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
     review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
-    return (blocked.get("source") == "plan_review" and review.get("pr_state") == "MERGED"
-            and review.get("status") == "needs_human" and bool(review.get("missing_reviewers")))
+    return (blocked.get("source") == "plan_review" and merged_review_needs_human(plan)
+            and bool(review.get("missing_reviewers")))
 
 
 def plan_review_input_prompts(label: str, plan: dict, docs: str) -> list[tuple[str, str]]:
@@ -764,7 +770,7 @@ def plan_review_input_prompts(label: str, plan: dict, docs: str) -> list[tuple[s
             ("入力文・保留",
              f"{label}: 計画 {plan_id} を保留してください。draft / needs_human とtask未割当を維持し、不足reviewの解消を人が指示するまでPR変更・retry・approve・assignを行わないでください。"),
         ]
-    if review.get("pr_state") == "MERGED" and review.get("status") == "needs_human":
+    if merged_review_needs_human(plan):
         return [
             ("入力文・review確認",
              f"{label}: {docs} のreview reportとCOMMENTを確認し、blocking指摘と受け入れ可能なCOMMENTを分けてplan {plan_id} の判断材料を報告してください。approve・retry・assignは行わないでください。"),
@@ -1362,10 +1368,9 @@ def workflow_warning_line(plan_records: list[dict], width: int | None = None) ->
     if not target:
         return None
     plan, detail = target
-    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
     if merged_before_review_complete(plan):
         next_action = "不足review確認→判断"
-    elif review.get("pr_state") == "MERGED" and review.get("status") == "needs_human":
+    elif merged_review_needs_human(plan):
         next_action = "review指摘/COMMENT確認→判断"
     else:
         next_action = ("docs PR再試行" if detail.startswith("docs PR creation failed") or "dirty_files=" in detail
@@ -1401,8 +1406,7 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
     if merged_before_review_complete(plan):
         return (f"  人の操作: 確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}"
                 " | 次=不足review補完 / 保留（approve・retryしない）")
-    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
-    if review.get("pr_state") == "MERGED" and review.get("status") == "needs_human":
+    if merged_review_needs_human(plan):
         return (f"  人の操作: 確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}"
                 " | 次=COMMENT確認 / follow-up修正")
     automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
