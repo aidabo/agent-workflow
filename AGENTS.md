@@ -1,5 +1,11 @@
 # Agent Workflow Agent Rules
 
+## Interview and plan routing
+
+- When a user asks to clarify a requirement, start or continue an interview, draft a plan or task, approve a plan, or assign work through this repository, follow [`agent-workflow-interview-plan`](.codex/skills/agent-workflow-interview-plan/SKILL.md) and the repository's `@orch` workflow.
+- Do not route these requests to OMX interview, deep-interview, plan, or question workflows. The repository's requirement, plan, task, approval, and assignment state is canonical.
+- A request to draft a plan does not approve it. Only run plan approval or task assignment when the user explicitly asks for that operation.
+
 ## Cross-review runs beside the primary task
 
 - `cross-review/PROTOCOL.md` is the source of truth for review, inbox, branch, and push rules. Read it before handling cross-review work.
