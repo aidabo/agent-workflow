@@ -22,11 +22,11 @@ flowchart TD
   COMMENT -->|修正が必要| FIX[plan-work follow-up<br/>同じdocs PRを更新]
   CR -->|CHANGES_REQUESTED| FIX
   FIX -->|新HEAD| CR
-  GATE -->|auto=false| DH[人がdocs PRをmerge]
+  GATE -->|auto=false| DH[人がdocs PRをmerge<br>PR label=workflow:approved<br>cross-reviewのみ完了; plan gateは別]
   DH --> PA[人がplan approve]
   GATE -->|auto=true| RISK{risk low/medium?}
   RISK -->|yes| AP[controller plan approve]
-  RISK -->|no: high/unknown| RH[NEEDS_HUMAN<br/>retryable=false<br/>risk/Phase 0 Goを人が確認<br/>label=workflow:approvedはreviewのみ]
+  RISK -->|no: high/unknown| RH[NEEDS_HUMAN<br/>retryable=false<br/>PR label=workflow:approvedはcross-reviewのみ<br/>risk/Phase 0 Goを人が確認]
   RH --> HUMAN_REVIEW
   RHM --> PA
   PA --> TL[approved planのtaskがready]
@@ -60,7 +60,7 @@ flowchart TD
 
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
 同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればfollow-up修正後のHEADを再レビューする。全員の現行HEAD reviewが揃うまでmerge・承認へ進まない。
-既定では人がdocs PRをmergeし、cross-review後にplanをapproveする。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADの全員APPROVE・findingsなしのplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
+既定では人がdocs PRをmergeし、cross-review後にplanをapproveする。`workflow:approved` labelは現HEADのcross-review完了だけを示し、docs PRをmergeできる状態の案内であって、plan approveやrisk gate通過を示さない。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADの全員APPROVE・findingsなしのplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
 この図は別々のstatus欄を一つのenumとして扱わない。requirement confirmation、`plan.status`、`plan.ai_review.status`、docs PR state、task statusはそれぞれ独立する。`NEEDS YOU`はmonitorの表示ラベルであり、plan statusそのものではない。状態の詳細な組み合わせと復旧手順は[workflow artifact lifecycle](workflow-artifacts-lifecycle.md)を参照する。
 
 レビュー完了前にdocs PRがmergeされた場合、mergeを承認とみなさず`plan.ai_review.status=needs_human`で停止する。`@orch summary --plan-id <plan-id>`は状態を確認する読み取りcommandである。現在、`@orch Ixx-Pnn review again`のような直接再レビューcommandは実装していない。monitorが示す不足review promptを使い、`i`で安全条件を満たすreviewer paneへ送るか、指示を一意なidle reviewer paneへ貼り付ける。現行merged HEADのread-only report後にreview metadataを同期する。`--retry`ではこのblockを解除できず、review同期で全員APPROVE・現行HEAD一致を確認できるまでplan approveへ進まない。保留時はplanをdraft、実装taskを未割当のまま維持する。
