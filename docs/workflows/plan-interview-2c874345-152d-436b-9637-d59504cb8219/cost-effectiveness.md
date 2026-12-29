@@ -34,7 +34,7 @@
 - 送信率（request/時） = `sent_http 合計 ÷ 採用した分母（延べ稼働時間または実時間）`
 - 記入例（架空値）: 同じUTC hourに process A が `10:00Z–10:40Z`、B が `10:20Z–11:00Z` 稼働した場合、延べは `40 + 40 = 80分`、実時間の和集合は `10:00Z–11:00Z = 60分`。境界をまたぐ区間は hour bucket ごとに切り分けて和集合を取る。2 process が各600 `sent_http` を送った場合、合計1,200を実時間1時間で割った主体×resource の送信率は **1,200 request/時**。延べ2時間で割ったり各 process の数を平均したりしない。正確な区間表がない場合は実時間率を算出しない。
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得、または両辺の分母の定義・単位が違う場合は算出しない）
-- review target head の計測定義は [API 発生源の棚卸し](api-request-inventory.md) を正本とする。負荷帯は `review_events_actual`、品質は `review_events_missed` / late / unarrived と process 別 `review_detection_lag_s` の p50/p95 で比較する。
+- review target head の計測定義は [API 発生源の棚卸し](api-request-inventory.md) を正本とする。負荷帯は `review_events_actual`、品質は `review_events_missed` / late / unarrived、machine/process 別 `review_detection_lag_s` の p50/p95、および `review_first_arrival_lag_s` / `review_all_arrived_lag_s` で比較する。
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
 - 品質は review target 検知遅延の p50/p95、検知 missed/late、marker comment unarrived、失敗率、手動停止の維持で別に比較する。
 
@@ -79,7 +79,7 @@
 | App + Webhook 段階導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
 | 参考: App 一括導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
 
-schema 対応: 旧案の `review_count` は負荷帯として使う distinct review target 件数で、現 schema の `review_events_actual` に対応する。process の検知観測は actual 件数へ加算せず、`review_events_detected` / `review_events_missed` と検知遅延に分ける。marker comment の到達は `review_events_unarrived` / `review_arrival_lag_s` に分け、検知 missed と混ぜない。
+schema 対応: 旧案の `review_count` は負荷帯として使う distinct review target 件数で、現 schema の `review_events_actual` に対応する。process の検知観測は actual 件数へ加算せず、`review_events_detected` / `review_events_missed` と検知遅延に分ける。marker comment の到達は `review_events_unarrived` / `review_first_arrival_lag_s` / `review_all_arrived_lag_s` に分け、検知 missed と混ぜない。
 
 ### PAT 削減実験の記入表（施策を一つずつ適用）
 
@@ -176,7 +176,7 @@ schema 対応: 旧案の `review_count` は負荷帯として使う distinct rev
 
 記入例（架空値）: 稼働分の別表 `machine/process/hour = 60分`、`sent_http=1,000`、分母を「延べ」とする → 送信率 1,000 request/時。review target は actual 2件（head H1/H2）。H1 は watch が複数回、monitor が1回検知しても event 単位の detected は1件、H2 に照合観測がなければ `review_events_detected=1`, `review_events_missed=1`。H1 の marker comment 到達は `review_events_unarrived` と検知 missed に混ぜず別記録する。結合した `observed_running_minutes` が空欄または0なら送信率を算出しない。
 
-`review_events_actual` / `review_events_detected` / `review_events_missed` は実測ファクト表の列合計ではなく、[API 発生源の棚卸し](api-request-inventory.md) の actual head event と事後照合した detection observation から観測窓全体で算出する。到達 comment は `review_events_unarrived` と `review_arrival_lag_s` に別記する。
+`review_events_actual` / `review_events_detected` / `review_events_missed` は実測ファクト表の列合計ではなく、[API 発生源の棚卸し](api-request-inventory.md) の actual head event と事後照合した detection observation から観測窓全体で算出する。到達 comment は `review_events_unarrived` と `review_first_arrival_lag_s` / `review_all_arrived_lag_s` に別記する。
 
 ## 高リスク本実装計画への引き継ぎ条件
 
