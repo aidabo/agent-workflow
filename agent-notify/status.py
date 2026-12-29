@@ -403,7 +403,7 @@ def workflow_review_prompt_options(requirements: list[dict], plans: list[dict], 
             continue
         agent = missing[0]
         plan_id = plan.get("plan_id")
-        if agent not in {"claude", "codex", "deepseek"} or not isinstance(plan_id, str):
+        if not isinstance(agent, str) or agent not in {"claude", "codex", "deepseek"} or not isinstance(plan_id, str):
             continue
         label = ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
         prompt = next((body for title, body in plan_review_input_prompts(
@@ -526,13 +526,23 @@ def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list
     key = os.read(fd, 32).decode(errors="ignore").strip()
     if "\x1b" in key or "q" in key or "Q" in key:
         return "review prompt送信を取消"
-    if len(key) != 1 or not key.isdigit() or not 1 <= int(key) <= len(candidates):
+    if key not in "123456789" or int(key) > len(candidates):
         return "review prompt送信を取消"
     selected = candidates[int(key) - 1]
     # Re-scan panes immediately before dispatch so an idle pane that became busy
     # or ambiguous while the menu was open never receives the prompt.
     with PANE_SEND_LOCK:
-        current_tasks = task_records(state_root())
+        current_root = state_root()
+        current_options = workflow_review_prompt_options(
+            state_records("requirements", current_root), state_records("plans", current_root),
+            task_records(current_root),
+        )
+        current_option = next((item for item in current_options
+                               if item["plan_id"] == selected["plan_id"]
+                               and item["agent"] == selected["agent"]), None)
+        if current_option is None or current_option["prompt"] != selected["prompt"]:
+            return f"{selected['label']} のreview状態がメニュー表示後に変わったため未送信。monitorを更新してください"
+        current_tasks = task_records(current_root)
         if selected["agent"] in agent_current_tasks(records=current_tasks):
             return f"{selected['label']} → {selected['agent']} はtask進行中のため未送信"
         current_pane = review_prompt_pane_target(

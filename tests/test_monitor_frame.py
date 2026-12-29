@@ -749,6 +749,15 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("plan plan-one", options[0]["prompt"])
         self.assertIn("あなたは不足reviewer（codex）です", options[0]["prompt"])
 
+    def test_review_prompt_options_ignore_malformed_missing_reviewer_values(self):
+        base = {"status": "draft", "repo_dir": "/workspace/repo",
+                "ai_review": {"status": "needs_human", "pr_state": "MERGED"},
+                "workflow_automation": {"blocked": {"source": "plan_review"}}}
+        plans = [{**base, "plan_id": f"plan-{index}", "ai_review": {
+            **base["ai_review"], "missing_reviewers": [value],
+        }} for index, value in enumerate(({}, [], None))]
+        self.assertEqual(STATUS.workflow_review_prompt_options([], plans, []), [])
+
     def test_review_prompt_candidates_require_unique_idle_pane_in_target_repo(self):
         option = {"plan_id": "plan-one", "agent": "codex", "repo_dir": "/workspace/repo", "prompt": "review"}
         with patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")):
@@ -831,6 +840,42 @@ class MonitorFrameTests(unittest.TestCase):
             )
         os.close(read_fd)
         self.assertIn("task進行中", result)
+        send.assert_not_called()
+
+    def test_review_prompt_menu_rejects_unicode_digit_selection(self):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, "²".encode())
+        os.close(write_fd)
+        option = {"label": "I02-P01", "plan_id": "plan-one", "agent": "codex",
+                  "repo_dir": "/workspace/repo", "prompt": "exact review request"}
+        with patch.object(STATUS, "workflow_review_prompt_options", return_value=[option]), \
+             patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+             patch.object(STATUS, "send_prompt_to_pane") as send, \
+             patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
+            result = STATUS.choose_and_send_review_prompt(
+                read_fd, [], [], [], "/workspace", {"codex": [("%7", "idle", "/workspace/repo")]},
+            )
+        os.close(read_fd)
+        self.assertIn("取消", result)
+        send.assert_not_called()
+
+    def test_review_prompt_menu_rejects_prompt_that_changed_while_open(self):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b"1")
+        os.close(write_fd)
+        option = {"label": "I02-P01", "plan_id": "plan-one", "agent": "codex",
+                  "repo_dir": "/workspace/repo", "prompt": "old review request"}
+        with patch.object(STATUS, "workflow_review_prompt_options", side_effect=[[option], []]), \
+             patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+             patch.object(STATUS, "agent_current_tasks", return_value={}), \
+             patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "send_prompt_to_pane") as send, \
+             patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
+            result = STATUS.choose_and_send_review_prompt(
+                read_fd, [], [], [], "/workspace", {"codex": [("%7", "idle", "/workspace/repo")]},
+            )
+        os.close(read_fd)
+        self.assertIn("変わった", result)
         send.assert_not_called()
 
     def test_send_prompt_to_pane_pastes_exact_text_before_submit(self):
@@ -1045,9 +1090,10 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("現在: task草案作成", prompt)
 
     def test_deepseek_pane_title_wins_over_claude_launcher_child(self):
-        self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane1 — role [provider=deepseek]"), "deepseek")
-        self.assertEqual(STATUS.agent_of(10, {10: ["/usr/local/bin/codex"]}, "pane1 — deepseek-output-check [provider=codex]"), "codex")
-        self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane4 — claude [provider=claude]"), "claude")
+        with patch.object(STATUS, "_process_children_with_pids", return_value=[]):
+            self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane1 — role [provider=deepseek]"), "deepseek")
+            self.assertEqual(STATUS.agent_of(10, {10: ["/usr/local/bin/codex"]}, "pane1 — deepseek-output-check [provider=codex]"), "codex")
+            self.assertEqual(STATUS.agent_of(10, {10: ["claude"]}, "pane4 — claude [provider=claude]"), "claude")
 
     def test_deepseek_process_environment_wins_over_claude_executable(self):
         with tempfile.TemporaryDirectory() as tmp:

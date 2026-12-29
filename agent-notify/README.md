@@ -46,7 +46,7 @@ A separate tmux session, `agent-workflow-monitor`, shows the cross-review status
 - the first monitor row shows cached GitHub Core API usage; `AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL` controls the refresh interval (default 300 seconds)
 - multiple monitor panes on the same machine share one cross-review poll: the owner uses `monitor-review-poll.lock` and writes `monitor-review-status.txt` under `CROSS_REVIEW_STATE_DIR`; other panes reuse that snapshot instead of competing for `gh-api.lock`
 - task section: `a` toggles whether unassigned/pending tasks are included (completed tasks remain visible); `j`/`k` or Up/Down scrolls, and `g`/`G` jumps to the beginning/end
-- `i` opens a numbered menu for visible merged-docs review prompts. A number pastes and submits the exact prompt only when the reviewer has no current task and has one idle pane in the matching repository; task ownership and pane state are rechecked under the same send lock used by assignment delivery. Busy, missing, ambiguous, or task-owning providers are never sent to. `Esc` or `q` cancels the menu.
+- `i` opens a numbered menu for plans with exactly one supported missing reviewer. A number pastes and submits the exact prompt only when the reviewer has no current task and has one idle pane in the matching repository; review state, task ownership, and pane state are rechecked under the same send lock used by assignment delivery. Busy, missing, ambiguous, stale, or task-owning providers are never sent to. `Esc` or `q` cancels the menu.
 
 ## Turning Discord off / on
 
