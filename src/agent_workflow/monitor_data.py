@@ -760,7 +760,7 @@ def plan_review_input_prompts(label: str, plan: dict, docs: str) -> list[tuple[s
         reviewers = ", ".join(str(value) for value in missing) or "不足reviewer"
         return [
             ("入力文・不足review",
-             f"{label}: {docs} はreview完了前にmerge済みです。不足reviewer {reviewers} に、HEAD {head} のread-only reviewを依頼し、review metadataだけplan {plan_id} に同期してください。PR・branch・docsを変更せず、merge・retry・approve・assignは行わないでください。"),
+             f"{label}: あなたは不足reviewer（{reviewers}）です。merge済みHEAD {head} をread-onlyでreviewし、review metadataだけplan {plan_id} に同期してください。PR・branch・docsを変更せず、merge・retry・approve・assignは行わないでください。"),
             ("入力文・保留",
              f"{label}: 計画 {plan_id} を保留してください。draft / needs_human とtask未割当を維持し、不足reviewの解消を人が指示するまでPR変更・retry・approve・assignを行わないでください。"),
         ]

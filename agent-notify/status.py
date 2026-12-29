@@ -13,7 +13,7 @@ notifications go to Discord (configure-stop-notify.sh), not here.
 
   status.py [--interval SEC] [--review-interval SEC] [--busy-review-interval SEC] [--once]
 
-Keys: r = refresh now, q = quit.
+Keys: r = refresh now, i = choose and send a missing-review prompt to its reviewer pane, q = quit.
 """
 from __future__ import annotations
 
@@ -40,7 +40,41 @@ from pathlib import Path
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agent_workflow.context import check_path, context_projects, expand_path, resolve_context_data
-from agent_workflow.monitor_data import WORKFLOW_SEPARATOR, agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, interview_run_records, is_assignment_pending, is_pipeline_unassigned, pipeline_event_lines, plan_action_command, plan_guidance, plan_user_action, short_text, state_records, state_root, task_display_count, task_display_records, task_records, task_summary, truncate_display, workflow_artifact_lines, workflow_artifact_tasks, workflow_attention_entries, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_selected_plan, workflow_warning_line
+from agent_workflow.monitor_data import (
+    WORKFLOW_SEPARATOR,
+    agent_current_tasks,
+    display_width,
+    format_orchestrator_lines,
+    format_task_lines,
+    interview_run_records,
+    is_assignment_pending,
+    is_pipeline_unassigned,
+    merged_before_review_complete,
+    pipeline_event_lines,
+    plan_action_command,
+    plan_guidance,
+    plan_review_input_prompts,
+    plan_user_action,
+    short_text,
+    state_records,
+    state_root,
+    task_display_count,
+    task_display_records,
+    task_records,
+    task_summary,
+    truncate_display,
+    workflow_artifact_lines,
+    workflow_artifact_tasks,
+    workflow_attention_entries,
+    workflow_compact_ids,
+    workflow_docs_location,
+    workflow_display_id,
+    workflow_human_action_line,
+    workflow_list_lines,
+    workflow_pipeline_lines,
+    workflow_selected_plan,
+    workflow_warning_line,
+)
 
 HERE = Path(__file__).resolve().parent
 CROSS_REVIEW_STATUS = HERE.parent / "cross-review" / "status.sh"
@@ -75,6 +109,33 @@ def review_poll_lock():
             return
         try:
             yield True
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def pane_send_lock(timeout: float | None = None):
+    """Serialize assignment and human-selected prompt sends across monitors."""
+    state_dir = review_state_dir()
+    lock_path = state_dir / "monitor-pane-send.lock"
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with lock_path.open("a", encoding="utf-8") as lock:
+        os.chmod(lock_path, 0o600)
+        if timeout is None:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        else:
+            deadline = time.monotonic() + max(0.0, timeout)
+            while True:
+                try:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("pane send lock timed out")
+                    time.sleep(min(0.05, remaining))
+        try:
+            yield
         finally:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
@@ -356,6 +417,175 @@ def idle_delivery_target(rows: list[tuple[str, str, str]], workspace: str, repo_
     return matches[0] if len(matches) == 1 else None
 
 
+def workflow_review_prompt_options(requirements: list[dict], plans: list[dict], tasks: list[dict]) -> list[dict]:
+    """Return exact missing-review prompts that have one unambiguous reviewer."""
+    ids = workflow_compact_ids(requirements, plans, tasks)
+    options = []
+    for plan in plans:
+        if not merged_before_review_complete(plan):
+            continue
+        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+        missing = review.get("missing_reviewers")
+        if not isinstance(missing, list) or len(missing) != 1:
+            continue
+        agent = missing[0]
+        plan_id = plan.get("plan_id")
+        if not isinstance(agent, str) or agent not in {"claude", "codex", "deepseek"} or not isinstance(plan_id, str):
+            continue
+        label = ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
+        prompt = next((body for title, body in plan_review_input_prompts(
+            label, plan, workflow_docs_location(plan)
+        ) if title == "入力文・不足review"), None)
+        if not prompt:
+            continue
+        options.append({
+            "label": label,
+            "plan_id": plan_id,
+            "agent": agent,
+            "repo_dir": plan.get("repo_dir"),
+            "prompt": prompt,
+        })
+    return options
+
+
+def review_prompt_delivery_candidates(options: list[dict], panes: dict[str, list[tuple[str, str, str]]],
+                                      workspace: str, active_agents: set[str] | None = None) -> list[dict]:
+    """Attach a unique idle worker pane to each sendable review prompt."""
+    candidates = []
+    for option in options:
+        if active_agents and option["agent"] in active_agents:
+            continue
+        pane_id = review_prompt_pane_target(panes.get(option["agent"], []), workspace, option.get("repo_dir"))
+        if pane_id:
+            candidates.append({**option, "pane_id": pane_id})
+    return candidates
+
+
+def review_prompt_pane_target(rows: list[tuple[str, str, str]], workspace: str, repo_dir: object) -> str | None:
+    """Require a unique idle pane in the target repository or one of its worktrees."""
+    if not isinstance(repo_dir, str) or not repo_dir.strip():
+        return None
+    workspace_path = Path(workspace).expanduser().resolve()
+    candidate = Path(repo_dir).expanduser()
+    repo_path = (candidate if candidate.is_absolute() else workspace_path / candidate).resolve()
+    target_git_dir = git_common_dir(repo_path)
+    if target_git_dir is None:
+        return None
+    matches = []
+    for pane_id, state, current_path in rows:
+        if state != "idle" or not current_path:
+            continue
+        pane_git_dir = git_common_dir(Path(current_path).expanduser().resolve())
+        if pane_git_dir == target_git_dir:
+            matches.append(pane_id)
+    return matches[0] if len(matches) == 1 else None
+
+
+def git_common_dir(path: Path) -> Path | None:
+    """Resolve the common Git directory used to identify linked worktrees."""
+    if not path.is_dir():
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--git-common-dir"],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    common = Path(result.stdout.strip()).expanduser()
+    return (common if common.is_absolute() else path / common).resolve()
+
+
+def send_prompt_to_pane(pane_id: str, prompt: str, *, runner=subprocess.run, delay: float = 0.3) -> tuple[bool, str]:
+    """Paste a confirmed prompt into one tmux pane and submit it."""
+    buffer_name = f"agent-workflow-review-{os.getpid()}-{time.time_ns()}"
+    try:
+        loaded = runner(["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
+                        capture_output=True, text=True, timeout=5, check=False)
+        if loaded.returncode != 0:
+            return False, loaded.stderr.strip() or "tmux buffer load failed"
+        pasted = runner(["tmux", "paste-buffer", "-p", "-b", buffer_name, "-t", pane_id, "-d"],
+                        capture_output=True, text=True, timeout=5, check=False)
+        if pasted.returncode != 0:
+            runner(["tmux", "delete-buffer", "-b", buffer_name], capture_output=True,
+                   text=True, timeout=5, check=False)
+            return False, pasted.stderr.strip() or "tmux paste failed"
+        time.sleep(max(0.0, min(delay, 2.0)))
+        sent = runner(["tmux", "send-keys", "-t", pane_id, "C-m"],
+                      capture_output=True, text=True, timeout=5, check=False)
+        if sent.returncode != 0:
+            runner(["tmux", "send-keys", "-t", pane_id, "C-c"],
+                   capture_output=True, text=True, timeout=5, check=False)
+            return False, sent.stderr.strip() or "submit key failed; pasted prompt cleared"
+        return True, "sent"
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+
+
+def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list[dict], tasks: list[dict],
+                                  workspace: str, panes: dict[str, list[tuple[str, str, str]]]) -> str:
+    """Show a numbered destination menu; a number key confirms and sends one prompt."""
+    options = workflow_review_prompt_options(requirements, plans, tasks)
+    terminal = shutil.get_terminal_size((120, 24))
+    active_agents = set(agent_current_tasks(records=tasks))
+    candidates = review_prompt_delivery_candidates(
+        options, panes, workspace, active_agents,
+    )[:min(9, max(1, (terminal.lines - 4) // 2))]
+    lines = ["不足reviewの入力文を送信", "repoが一致する一意な待機paneへ送ります。番号で送信、番号以外のキーで取消。"]
+    for index, item in enumerate(candidates, 1):
+        lines.append(f" {index}. {item['label']} → {item['agent']} pane {item['pane_id']}")
+        lines.append("   " + truncate_display(item["prompt"], max(24, terminal.columns - 3)))
+    if not candidates:
+        lines.append("送信可能な候補がありません（不足reviewerが1名か、repo一致の一意な待機paneか確認）。")
+        lines.append("任意のキーでmonitorに戻ります。")
+    sys.stdout.write("\033[H\033[J" + "\n".join(lines) + "\n")
+    sys.stdout.flush()
+    if not candidates:
+        ready, _, _ = select.select([fd], [], [], 15)
+        if ready:
+            os.read(fd, 1024)
+        return "送信可能なreviewer paneなし"
+    ready, _, _ = select.select([fd], [], [], 30)
+    if not ready:
+        return "review prompt送信をtimeoutで取消"
+    key = os.read(fd, 32).decode(errors="ignore").strip()
+    if "\x1b" in key or "q" in key or "Q" in key:
+        return "review prompt送信を取消"
+    if len(key) != 1 or key not in "123456789" or int(key) > len(candidates):
+        return "review prompt送信を取消"
+    selected = candidates[int(key) - 1]
+    # Re-scan panes immediately before dispatch so an idle pane that became busy
+    # or ambiguous while the menu was open never receives the prompt.
+    try:
+        with pane_send_lock(timeout=2.0):
+            current_root = state_root()
+            current_options = workflow_review_prompt_options(
+                state_records("requirements", current_root), state_records("plans", current_root),
+                task_records(current_root),
+            )
+            current_option = next((item for item in current_options
+                                   if item["plan_id"] == selected["plan_id"]
+                                   and item["agent"] == selected["agent"]), None)
+            if (current_option is None or current_option["prompt"] != selected["prompt"]
+                    or current_option.get("repo_dir") != selected.get("repo_dir")):
+                return f"{selected['label']} のreview状態がメニュー表示後に変わったため未送信。monitorを更新してください"
+            current_tasks = task_records(current_root)
+            if selected["agent"] in agent_current_tasks(records=current_tasks):
+                return f"{selected['label']} → {selected['agent']} はtask進行中のため未送信"
+            current_pane = review_prompt_pane_target(
+                agent_pane_states().get(selected["agent"], []), workspace, current_option.get("repo_dir"),
+            )
+            if current_pane != selected["pane_id"]:
+                return f"{selected['label']} → {selected['agent']} paneが一意に待機していないため未送信"
+            ok, detail = send_prompt_to_pane(selected["pane_id"], selected["prompt"])
+    except TimeoutError:
+        return "他のmonitorがpane送信中のため未送信"
+    return (f"{selected['label']} → {selected['agent']} pane {selected['pane_id']} に送信"
+            if ok else f"{selected['label']} の送信失敗: {short_text(detail, 120)}")
+
+
 def idle_auto_assign_agents(agents: list[str], panes: dict[str, list[tuple[str, str, str]]], workspace: str) -> list[str]:
     """Only assign to an unambiguous idle worker pane in this workspace."""
     return [agent for agent in agents if idle_delivery_target(panes.get(agent, []), workspace, workspace)]
@@ -559,83 +789,93 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         delay = 0.3
     if not math.isfinite(delay) or delay < 0:
         delay = 0.3
+    delay = min(delay, 2.0)
     for agent in agents:
         rows = panes.get(agent, [])
         if not rows or not any(row[1] == "idle" for row in rows):
             continue
-        poll = subprocess.run(
-            workflow_status_command(workspace, state_root, "worker-poll", "--agent", agent),
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if poll.returncode != 0:
-            continue
         try:
-            payload = json.loads(poll.stdout)
-        except (ValueError, TypeError, json.JSONDecodeError):
+            with pane_send_lock(timeout=2.0):
+                # Poll under the shared lock so two monitor processes cannot read
+                # and deliver the same queued assignment concurrently.
+                fresh_rows = agent_pane_states().get(agent, [])
+                if not any(row[1] == "idle" for row in fresh_rows):
+                    continue
+                poll = subprocess.run(
+                    workflow_status_command(workspace, state_root, "worker-poll", "--agent", agent),
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if poll.returncode != 0:
+                    continue
+                try:
+                    payload = json.loads(poll.stdout)
+                except (ValueError, TypeError, json.JSONDecodeError):
+                    continue
+                events = payload.get("events", []) if isinstance(payload, dict) else []
+                if not isinstance(events, list) or not events:
+                    continue
+                eligible_events = [
+                    value for value in events
+                    if isinstance(value, dict) and value.get("assignment_id") not in DELIVERED_ASSIGNMENT_IDS
+                ]
+                if not eligible_events:
+                    continue
+                event = sorted(
+                    eligible_events,
+                    key=lambda value: str(value.get("created_at") or ""),
+                )[0]
+                assignment_id = event.get("assignment_id")
+                if not isinstance(assignment_id, str) or not assignment_id:
+                    continue
+                pane_id = idle_delivery_target(fresh_rows, workspace, event.get("repo_dir"))
+                if not pane_id:
+                    continue
+                buffer_name = f"agent-workflow-{assignment_id}"
+                prompt = assignment_prompt(event, workspace, state_root)
+                loaded = subprocess.run(
+                    ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if loaded.returncode != 0:
+                    continue
+                pasted = subprocess.run(
+                    ["tmux", "paste-buffer", "-p", "-b", buffer_name, "-t", pane_id, "-d"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if pasted.returncode != 0:
+                    continue
+                time.sleep(delay)
+                sent = subprocess.run(
+                    ["tmux", "send-keys", "-t", pane_id, "C-m"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if sent.returncode != 0:
+                    subprocess.run(
+                        ["tmux", "send-keys", "-t", pane_id, "C-c"],
+                        capture_output=True, text=True, timeout=5, check=False,
+                    )
+                    continue
+                DELIVERED_ASSIGNMENT_IDS.add(assignment_id)
+                marked = subprocess.run(
+                    workflow_status_command(
+                        workspace, state_root, "worker-delivered", "--agent", agent,
+                        "--assignment-id", assignment_id, "--pane-id", pane_id,
+                    ),
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if marked.returncode != 0:
+                    continue
+                acked = subprocess.run(
+                    workflow_status_command(
+                        workspace, state_root, "worker-poll", "--agent", agent,
+                        "--assignment-id", assignment_id, "--ack",
+                    ),
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if acked.returncode == 0:
+                    DELIVERED_ASSIGNMENT_IDS.discard(assignment_id)
+        except TimeoutError:
             continue
-        events = payload.get("events", []) if isinstance(payload, dict) else []
-        if not isinstance(events, list) or not events:
-            continue
-        eligible_events = [
-            value for value in events
-            if isinstance(value, dict) and value.get("assignment_id") not in DELIVERED_ASSIGNMENT_IDS
-        ]
-        if not eligible_events:
-            continue
-        event = sorted(
-            eligible_events,
-            key=lambda value: str(value.get("created_at") or ""),
-        )[0]
-        assignment_id = event.get("assignment_id")
-        if not isinstance(assignment_id, str) or not assignment_id:
-            continue
-        pane_id = idle_delivery_target(rows, workspace, event.get("repo_dir"))
-        if not pane_id:
-            continue
-        buffer_name = f"agent-workflow-{assignment_id}"
-        prompt = assignment_prompt(event, workspace, state_root)
-        loaded = subprocess.run(
-            ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if loaded.returncode != 0:
-            continue
-        pasted = subprocess.run(
-            ["tmux", "paste-buffer", "-p", "-b", buffer_name, "-t", pane_id, "-d"],
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if pasted.returncode != 0:
-            continue
-        time.sleep(delay)
-        sent = subprocess.run(
-            ["tmux", "send-keys", "-t", pane_id, "C-m"],
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if sent.returncode != 0:
-            subprocess.run(
-                ["tmux", "send-keys", "-t", pane_id, "C-c"],
-                capture_output=True, text=True, timeout=5, check=False,
-            )
-            continue
-        DELIVERED_ASSIGNMENT_IDS.add(assignment_id)
-        marked = subprocess.run(
-            workflow_status_command(
-                workspace, state_root, "worker-delivered", "--agent", agent,
-                "--assignment-id", assignment_id, "--pane-id", pane_id,
-            ),
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if marked.returncode != 0:
-            continue
-        acked = subprocess.run(
-            workflow_status_command(
-                workspace, state_root, "worker-poll", "--agent", agent,
-                "--assignment-id", assignment_id, "--ack",
-            ),
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if acked.returncode == 0:
-            DELIVERED_ASSIGNMENT_IDS.discard(assignment_id)
 
 
 def agent_lines(records: list[dict] | None = None, review_lines: list[str] | None = None) -> list[str]:
@@ -866,6 +1106,8 @@ def positive_interval(value: float | None, env_name: str, default: float) -> flo
     return interval if math.isfinite(interval) and interval > 0 else default
 PLAN_WORK_NOTICE = ""
 WORKFLOW_PIPELINE_NOTICE = ""
+PROMPT_SEND_NOTICE = ""
+PROMPT_SEND_NOTICE_AT = 0.0
 
 
 def decode_monitor_key(keys: str) -> str | None:
@@ -886,6 +1128,8 @@ def decode_monitor_key(keys: str) -> str | None:
         return "pending"
     if "a" in keys or "A" in keys:
         return "toggle"
+    if "i" in keys or "I" in keys:
+        return "send_review_prompt"
     if "g" in keys:
         return "home"
     if "G" in keys:
@@ -1045,7 +1289,7 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     """Give concurrent workflows one row each while retaining the PR board."""
     global LAST_TASK_OFFSET, LAST_TASK_MAX_OFFSET
     review_count = preferred_review_rows(len(review_lines), rows, recent_done_review_count(review_lines))
-    fixed = 2 + len(agents) + int(bool(review_lines)) + review_count + 2
+    fixed = 2 + len(agents) + int(bool(review_lines)) + review_count + 2 + int(bool(PROMPT_SEND_NOTICE))
     auto_assign_enabled = (os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
                            and bool(os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").strip())
                            and not (state_root() / "auto-assign.disabled").exists())
@@ -1061,7 +1305,7 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     provider_lines = [truncate_ansi(f"{BOLD}{CYAN}provider{RESET} {line.lstrip()}", columns) for line in agents]
     view_label = "全task" if task_view_all else "割当・進行中"
     header_line = truncate_ansi(
-        f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}", columns,
+        f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  r:更新  q:終了  tmux:prefix+L{RESET}", columns,
     )
     styled = [color_workflow_list_line(line) for line in workflow_lines]
     AGENT_ROWS[0] = len(agents)
@@ -1071,12 +1315,16 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
         color_gh_limit_line(truncate_display(gh_limit_line(), columns)), header_line,
         *provider_lines,
         *([f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []),
-        *review_lines[:review_count], "", section_rule(columns), *styled,
+        *review_lines[:review_count], "", section_rule(columns),
+        *([truncate_display(f"  入力文送信: {PROMPT_SEND_NOTICE}", columns)] if PROMPT_SEND_NOTICE else []), *styled,
     )[:rows])
 
 
 def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
-    global LAST_TASK_OFFSET, LAST_TASK_MAX_OFFSET
+    global LAST_TASK_OFFSET, LAST_TASK_MAX_OFFSET, PROMPT_SEND_NOTICE, PROMPT_SEND_NOTICE_AT
+    if PROMPT_SEND_NOTICE and time.time() - PROMPT_SEND_NOTICE_AT > 20:
+        PROMPT_SEND_NOTICE = ""
+        PROMPT_SEND_NOTICE_AT = 0.0
     records = task_records()
     review_lines = reviews.render()
     agents = agent_lines(records, review_lines)
@@ -1206,7 +1454,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         for line in agents
     ]
     view_label = "全task" if task_view_all else "割当・進行中"
-    header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  r:更新  q:終了  tmux:prefix+L{RESET}"
+    header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  r:更新  q:終了  tmux:prefix+L{RESET}"
     if columns:
         header_line = truncate_ansi(header_line, columns)
     running_count = sum(1 for record in records if record.get("state") not in {"done", "stale"}
@@ -1225,6 +1473,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         "",
         *([section_rule(terminal_columns)] if show_section_rules else []),
         f"{BOLD}{MAGENTA}{plan_heading}{RESET}",
+        *([truncate_display(f"  入力文送信: {PROMPT_SEND_NOTICE}", terminal_columns)] if PROMPT_SEND_NOTICE else []),
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
@@ -1241,6 +1490,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
 
 
 def main() -> int:
+    global PROMPT_SEND_NOTICE, PROMPT_SEND_NOTICE_AT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--interval", type=float, default=3.0, help="agent refresh seconds (default 3)")
     ap.add_argument("--review-interval", type=float, default=None, help="cross-review refresh seconds (default: AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL or 30)")
@@ -1377,6 +1627,14 @@ def main() -> int:
                     if action == "pending":
                         key_buffer = keys
                         continue
+                    if action == "send_review_prompt":
+                        base = state_root()
+                        PROMPT_SEND_NOTICE = choose_and_send_review_prompt(
+                            fd, state_records("plans", base), state_records("requirements", base),
+                            task_records(base), workflow_workspace, agent_pane_states(),
+                        )
+                        PROMPT_SEND_NOTICE_AT = time.time()
+                        break
                     if action == "toggle":
                         task_view_all = not task_view_all
                         task_offset = 0
