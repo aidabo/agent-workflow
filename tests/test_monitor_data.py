@@ -1570,7 +1570,8 @@ class MonitorDataTests(unittest.TestCase):
             manifest.write_text(json.dumps({"docs_pr": {"url": "https://github.com/owner/repo/pull/241"}}))
             plan = {"plan_id": "plan-one", "status": "draft", "repo": "owner/repo", "repo_dir": str(repo),
                     "risk_level": "high", "constraints": ["先行 Phase 0 の計測結果とGo判断が必要"],
-                    "ai_review": {"status": "needs_human", "pr_state": "MERGED", "missing_reviewers": ["codex"]},
+                    "ai_review": {"status": "needs_human", "pr_state": "MERGED", "head_sha": "a" * 40,
+                                  "missing_reviewers": ["codex"]},
                     "workflow_automation": {"blocked": {"source": "plan_review", "retryable": True,
                                                         "reason": "docs PR merged before cross-review was fully approved"}}}
             detail = "\n".join(workflow_attention_entries([], [plan], [], 180)[("plan", "plan-one")])
@@ -1581,6 +1582,9 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn("計画確認: @orch summary --plan-id plan-one", detail)
             self.assertIn("不足reviewの再実施を手配するか計画を保留", detail)
             self.assertIn("Phase 0の実測とGo判断までは承認しない", detail)
+            self.assertIn("入力文・不足review", detail)
+            self.assertIn("入力文・保留", detail)
+            self.assertIn("HEAD " + "a" * 40, detail)
             self.assertNotIn("--retry", detail)
             self.assertNotIn("@orch plan approve", detail)
             self.assertIn("不足reviewを再実施するか計画保留を判断", workflow_human_action_line([plan]))
@@ -1593,6 +1597,9 @@ class MonitorDataTests(unittest.TestCase):
             "status": "needs_human", "pr_state": "MERGED", "missing_reviewers": []},
             "workflow_automation": {"blocked": {"source": "plan_review", "retryable": False}}}
         self.assertFalse(merged_before_review_complete(plan))
+        detail = "\n".join(workflow_attention_entries([], [plan], [], 180)[("plan", "plan-one")])
+        self.assertIn("入力文・review確認", detail)
+        self.assertIn("入力文・修正依頼", detail)
         self.assertIn("完了済みreviewの指摘/COMMENT", workflow_human_action_line([plan]))
 
     def test_done_task_with_unmet_evidence_is_not_hidden_in_done(self):

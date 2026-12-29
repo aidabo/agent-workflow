@@ -340,7 +340,7 @@ def plan_user_action(plan: dict, tasks: list[dict]) -> str | None:
                 return f"人:COMMENT指摘を確認してplanをapprove（plan={plan_id}）"
             return f"人がreview停止理由を確認（plan={plan_id}）"
         if review_status == "changes_requested":
-            return f"人:指摘を確認・修正し再レビュー（plan={plan_id}）"
+            return f"指摘を確認・修正し再レビュー（plan={plan_id}）"
         if review_status == "pending":
             return f"plan review待ち（plan={plan_id}）"
         if plan.get("workflow_contract") == "v1" and review_status != "approved":
@@ -771,11 +771,6 @@ def plan_review_input_prompts(label: str, plan: dict, docs: str) -> list[tuple[s
             ("入力文・修正依頼",
              f"{label}: plan {plan_id} のreview指摘を解消するfollow-up docs作業を整理し、修正後HEADの再レビューまで進めてください。既存PR・branchを変更せず、merge・plan approveは行わないでください。"),
         ]
-    if review.get("status") == "changes_requested":
-        return [
-            ("入力文・再レビュー",
-             f"{label}: plan {plan_id} のdocs PRにある未解決review指摘を修正し、更新後HEADでcross-reviewをやり直してください。全reviewerの結果が揃うまでmerge・plan approve・実装task割当は行わないでください。"),
-        ]
     return []
 
 
@@ -871,9 +866,7 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             continue
         automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
-        review_status = (plan.get("ai_review") or {}).get("status") if isinstance(plan.get("ai_review"), dict) else None
-        if (not blocked and review_status != "changes_requested"
-                and not (action and action.startswith(("人", "@orch plan approve", "taskを作成")))):
+        if not blocked and not (action and action.startswith(("人", "@orch plan approve", "taskを作成"))):
             continue
         docs = workflow_docs_location(plan)
         command = plan_action_command(action)
