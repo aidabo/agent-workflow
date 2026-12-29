@@ -633,7 +633,9 @@ class MonitorFrameTests(unittest.TestCase):
         line = next(line for line in rendered.splitlines() if "@orch summary --plan-id plan-merged" in line)
         self.assertIn("人の操作: 確認:", line)
         self.assertIn("次=不足review補完 / 保留", line)
-        self.assertIn(STATUS.YELLOW + STATUS.BOLD, colored)
+        colored_line = next(row for row in colored.splitlines()
+                            if "@orch summary --plan-id plan-merged" in STATUS.ANSI.sub("", row))
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD, colored_line)
 
     def test_plan_work_notice_keeps_review_rows_visible(self):
         with patch.object(STATUS, "PLAN_WORK_NOTICE", "待機: plan (malformed_plan)"), \
