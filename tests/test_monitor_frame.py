@@ -264,6 +264,12 @@ class MonitorFrameTests(unittest.TestCase):
             worker.join(1)
             self.assertFalse(worker.is_alive())
 
+    def test_pane_send_lock_timeout_returns_without_waiting_forever(self):
+        with STATUS.pane_send_lock():
+            with self.assertRaises(TimeoutError):
+                with STATUS.pane_send_lock(timeout=0.01):
+                    self.fail("timed-out lock must not be acquired")
+
     def test_review_snapshot_is_shared_until_expired(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CROSS_REVIEW_STATE_DIR": tmp}, clear=False):
             STATUS.write_review_snapshot(["cross-review APPROVED", "Open", "none"])

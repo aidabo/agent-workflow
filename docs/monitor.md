@@ -176,7 +176,7 @@ Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 
 
 通常幅の案内行は `人の操作: 確認: @orch summary --plan-id … | 次=…` の形で表示する。ワイド一覧には「入力文・不足review」「入力文・保留」などの選択肢と貼り付け文を表示する。前者は不足したproviderのreviewをmerged HEADでread-only実施し、結果をplanへ同期する依頼、後者は現在のdraft/needs_human状態を維持し、task割当・retry・approveを止める依頼とする。入力文の表示は送信・状態変更を伴わない。
 
-interactive monitorでは `i` で不足reviewerが1名のplanの送信メニューを開き、番号キーでplanと宛先reviewer paneを選ぶ。選択した文面だけを同じrepoにある一意な待機paneへ貼り付けて送信する。review metadata・task所有・pane状態を送信直前に再確認し、いずれかが変わっていれば送らない。active taskはagent indexの`current_task_id`が指すtaskが`done`または`stale`でない場合を指す。複数monitor間の送信は`monitor-pane-send.lock`で直列化する。busy・不在・複数一致のpaneも対象外。送信だけではNEEDS YOU表示は消えず、review結果のplan metadata同期後に更新される。`Esc` または `q` でメニューを閉じる。通常の `@orch` 操作や保留指示はこのキーでは送信しない。
+interactive monitorでは `i` で不足reviewerが1名のplanの送信メニューを開き、番号キーでplanと宛先reviewer paneを選ぶ。選択した文面だけを同じrepoにある一意な待機paneへ貼り付けて送信する。review metadata・task所有・pane状態を送信直前に再確認し、いずれかが変わっていれば送らない。active taskはagent indexの`current_task_id`が指すtaskが`done`または`stale`でない場合を指す。複数monitor間の送信は`monitor-pane-send.lock`で直列化し、2秒以内に取得できなければ未送信として戻る。busy・不在・複数一致のpaneも対象外。送信だけではNEEDS YOU表示は消えず、review結果のplan metadata同期後に更新される。`Esc` または `q` でメニューを閉じる。通常の `@orch` 操作や保留指示はこのキーでは送信しない。
 
 | 状態 | 自動割当 | 次の実行者・案内 |
 | --- | --- | --- |
@@ -265,7 +265,7 @@ life または next_action が欠落した非cross-reviewの設計taskは tracki
 
 ## monitorがしないこと
 
-- monitorは一般的なpane操作を行わない。自動配送は、設定済みagentの一意なidle paneへの検証済みassignment eventだけとする。人が`i`メニューで不足review文面と宛先を明示選択した場合に限り、同一repo内の一意なidle reviewer paneへ手動送信できる。current taskを持つproviderは候補から除外し、送信直前にも再確認する。手動送信とassignment配送はmonitor間共有の`monitor-pane-send.lock`で直列化する。再起動時のresume prompt投入はlauncherが担当する。
+- monitorは一般的なpane操作を行わない。自動配送は、設定済みagentの一意なidle paneへの検証済みassignment eventだけとする。人が`i`メニューで不足review文面と宛先を明示選択した場合に限り、同一repo内の一意なidle reviewer paneへ手動送信できる。current taskを持つproviderは候補から除外し、送信直前にも再確認する。手動送信とassignment配送はmonitor間共有の`monitor-pane-send.lock`で直列化し、lock取得は2秒で打ち切る。再起動時のresume prompt投入はlauncherが担当する。
 - PRを自動mergeしない
 - taskを人の承認なしにcodingへ進めない
 - screenshotを外部APIへ自動uploadしない

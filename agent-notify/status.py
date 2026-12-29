@@ -114,14 +114,26 @@ def review_poll_lock():
 
 
 @contextlib.contextmanager
-def pane_send_lock():
+def pane_send_lock(timeout: float | None = None):
     """Serialize assignment and human-selected prompt sends across monitors."""
     state_dir = review_state_dir()
     lock_path = state_dir / "monitor-pane-send.lock"
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     with lock_path.open("a", encoding="utf-8") as lock:
         os.chmod(lock_path, 0o600)
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        if timeout is None:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        else:
+            deadline = time.monotonic() + max(0.0, timeout)
+            while True:
+                try:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("pane send lock timed out")
+                    time.sleep(min(0.05, remaining))
         try:
             yield
         finally:
@@ -546,27 +558,30 @@ def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list
     selected = candidates[int(key) - 1]
     # Re-scan panes immediately before dispatch so an idle pane that became busy
     # or ambiguous while the menu was open never receives the prompt.
-    with pane_send_lock():
-        current_root = state_root()
-        current_options = workflow_review_prompt_options(
-            state_records("requirements", current_root), state_records("plans", current_root),
-            task_records(current_root),
-        )
-        current_option = next((item for item in current_options
-                               if item["plan_id"] == selected["plan_id"]
-                               and item["agent"] == selected["agent"]), None)
-        if (current_option is None or current_option["prompt"] != selected["prompt"]
-                or current_option.get("repo_dir") != selected.get("repo_dir")):
-            return f"{selected['label']} のreview状態がメニュー表示後に変わったため未送信。monitorを更新してください"
-        current_tasks = task_records(current_root)
-        if selected["agent"] in agent_current_tasks(records=current_tasks):
-            return f"{selected['label']} → {selected['agent']} はtask進行中のため未送信"
-        current_pane = review_prompt_pane_target(
-            agent_pane_states().get(selected["agent"], []), workspace, current_option.get("repo_dir"),
-        )
-        if current_pane != selected["pane_id"]:
-            return f"{selected['label']} → {selected['agent']} paneが一意に待機していないため未送信"
-        ok, detail = send_prompt_to_pane(selected["pane_id"], selected["prompt"])
+    try:
+        with pane_send_lock(timeout=2.0):
+            current_root = state_root()
+            current_options = workflow_review_prompt_options(
+                state_records("requirements", current_root), state_records("plans", current_root),
+                task_records(current_root),
+            )
+            current_option = next((item for item in current_options
+                                   if item["plan_id"] == selected["plan_id"]
+                                   and item["agent"] == selected["agent"]), None)
+            if (current_option is None or current_option["prompt"] != selected["prompt"]
+                    or current_option.get("repo_dir") != selected.get("repo_dir")):
+                return f"{selected['label']} のreview状態がメニュー表示後に変わったため未送信。monitorを更新してください"
+            current_tasks = task_records(current_root)
+            if selected["agent"] in agent_current_tasks(records=current_tasks):
+                return f"{selected['label']} → {selected['agent']} はtask進行中のため未送信"
+            current_pane = review_prompt_pane_target(
+                agent_pane_states().get(selected["agent"], []), workspace, current_option.get("repo_dir"),
+            )
+            if current_pane != selected["pane_id"]:
+                return f"{selected['label']} → {selected['agent']} paneが一意に待機していないため未送信"
+            ok, detail = send_prompt_to_pane(selected["pane_id"], selected["prompt"])
+    except TimeoutError:
+        return "他のmonitorがpane送信中のため未送信"
     return (f"{selected['label']} → {selected['agent']} pane {selected['pane_id']} に送信"
             if ok else f"{selected['label']} の送信失敗: {short_text(detail, 120)}")
 
@@ -779,81 +794,88 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         rows = panes.get(agent, [])
         if not rows or not any(row[1] == "idle" for row in rows):
             continue
-        poll = subprocess.run(
-            workflow_status_command(workspace, state_root, "worker-poll", "--agent", agent),
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if poll.returncode != 0:
-            continue
         try:
-            payload = json.loads(poll.stdout)
-        except (ValueError, TypeError, json.JSONDecodeError):
-            continue
-        events = payload.get("events", []) if isinstance(payload, dict) else []
-        if not isinstance(events, list) or not events:
-            continue
-        eligible_events = [
-            value for value in events
-            if isinstance(value, dict) and value.get("assignment_id") not in DELIVERED_ASSIGNMENT_IDS
-        ]
-        if not eligible_events:
-            continue
-        event = sorted(
-            eligible_events,
-            key=lambda value: str(value.get("created_at") or ""),
-        )[0]
-        assignment_id = event.get("assignment_id")
-        if not isinstance(assignment_id, str) or not assignment_id:
-            continue
-        with pane_send_lock():
-            fresh_rows = agent_pane_states().get(agent, [])
-            pane_id = idle_delivery_target(fresh_rows, workspace, event.get("repo_dir"))
-            if not pane_id:
-                continue
-            buffer_name = f"agent-workflow-{assignment_id}"
-            prompt = assignment_prompt(event, workspace, state_root)
-            loaded = subprocess.run(
-                ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
-                capture_output=True, text=True, timeout=5, check=False,
-            )
-            if loaded.returncode != 0:
-                continue
-            pasted = subprocess.run(
-                ["tmux", "paste-buffer", "-p", "-b", buffer_name, "-t", pane_id, "-d"],
-                capture_output=True, text=True, timeout=5, check=False,
-            )
-            if pasted.returncode != 0:
-                continue
-            time.sleep(delay)
-            sent = subprocess.run(
-                ["tmux", "send-keys", "-t", pane_id, "C-m"],
-                capture_output=True, text=True, timeout=5, check=False,
-            )
-            if sent.returncode != 0:
-                subprocess.run(
-                    ["tmux", "send-keys", "-t", pane_id, "C-c"],
+            with pane_send_lock(timeout=2.0):
+                # Poll under the shared lock so two monitor processes cannot read
+                # and deliver the same queued assignment concurrently.
+                fresh_rows = agent_pane_states().get(agent, [])
+                if not any(row[1] == "idle" for row in fresh_rows):
+                    continue
+                poll = subprocess.run(
+                    workflow_status_command(workspace, state_root, "worker-poll", "--agent", agent),
                     capture_output=True, text=True, timeout=5, check=False,
                 )
-                continue
-        DELIVERED_ASSIGNMENT_IDS.add(assignment_id)
-        marked = subprocess.run(
-            workflow_status_command(
-                workspace, state_root, "worker-delivered", "--agent", agent,
-                "--assignment-id", assignment_id, "--pane-id", pane_id,
-            ),
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if marked.returncode != 0:
+                if poll.returncode != 0:
+                    continue
+                try:
+                    payload = json.loads(poll.stdout)
+                except (ValueError, TypeError, json.JSONDecodeError):
+                    continue
+                events = payload.get("events", []) if isinstance(payload, dict) else []
+                if not isinstance(events, list) or not events:
+                    continue
+                eligible_events = [
+                    value for value in events
+                    if isinstance(value, dict) and value.get("assignment_id") not in DELIVERED_ASSIGNMENT_IDS
+                ]
+                if not eligible_events:
+                    continue
+                event = sorted(
+                    eligible_events,
+                    key=lambda value: str(value.get("created_at") or ""),
+                )[0]
+                assignment_id = event.get("assignment_id")
+                if not isinstance(assignment_id, str) or not assignment_id:
+                    continue
+                pane_id = idle_delivery_target(fresh_rows, workspace, event.get("repo_dir"))
+                if not pane_id:
+                    continue
+                buffer_name = f"agent-workflow-{assignment_id}"
+                prompt = assignment_prompt(event, workspace, state_root)
+                loaded = subprocess.run(
+                    ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if loaded.returncode != 0:
+                    continue
+                pasted = subprocess.run(
+                    ["tmux", "paste-buffer", "-p", "-b", buffer_name, "-t", pane_id, "-d"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if pasted.returncode != 0:
+                    continue
+                time.sleep(delay)
+                sent = subprocess.run(
+                    ["tmux", "send-keys", "-t", pane_id, "C-m"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if sent.returncode != 0:
+                    subprocess.run(
+                        ["tmux", "send-keys", "-t", pane_id, "C-c"],
+                        capture_output=True, text=True, timeout=5, check=False,
+                    )
+                    continue
+                DELIVERED_ASSIGNMENT_IDS.add(assignment_id)
+                marked = subprocess.run(
+                    workflow_status_command(
+                        workspace, state_root, "worker-delivered", "--agent", agent,
+                        "--assignment-id", assignment_id, "--pane-id", pane_id,
+                    ),
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if marked.returncode != 0:
+                    continue
+                acked = subprocess.run(
+                    workflow_status_command(
+                        workspace, state_root, "worker-poll", "--agent", agent,
+                        "--assignment-id", assignment_id, "--ack",
+                    ),
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if acked.returncode == 0:
+                    DELIVERED_ASSIGNMENT_IDS.discard(assignment_id)
+        except TimeoutError:
             continue
-        acked = subprocess.run(
-            workflow_status_command(
-                workspace, state_root, "worker-poll", "--agent", agent,
-                "--assignment-id", assignment_id, "--ack",
-            ),
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if acked.returncode == 0:
-            DELIVERED_ASSIGNMENT_IDS.discard(assignment_id)
 
 
 def agent_lines(records: list[dict] | None = None, review_lines: list[str] | None = None) -> list[str]:
