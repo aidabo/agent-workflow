@@ -6,6 +6,8 @@
 - 調査基準: `agent-workflow` main `f426ee7` と、調査対象 workspace `<workspace>` の実state
 - 本書の位置づけ: **discovery（調査・設計）の成果物**。実装コードは変更していない。PRごとの実装単位と受入条件は第5章に置く。
 
+> **設計履歴:** 本書は監査時点の実装状態と、後続実装向けの「あるべき姿」を併記する。図中の提案を現行runtimeの状態と解釈しないこと。最新の状態遷移と人の復旧手順は[workflowの状態機械](workflow.md)を参照する。
+
 ## 1. 調査の方法と結論
 
 docs（`docs/workflow.md`・`docs/workflow-artifacts-lifecycle.md`・`docs/monitor.md`・`docs/orchestrator-command-ingress.md`・`docs/orchestrator-phase1-runbook.md`・`docs/orchestrator-interview-workflow-plan.md`・`docs/orchestrator-ai-phase-plan.md`・`docs/requirement-task-assignment-pipeline-plan.md` ほか）と、実コード（`src/agent_workflow/status.py`・`src/agent_workflow/orchestrator_queue.py`・`src/agent_workflow/monitor_data.py`・`agent-notify/status.py`・`bin/agent-orchestrator-*`・`bin/agent-workflow-docs-pr`）を突き合わせた。あわせて、この plan の実state（requirement／plan／task／workflow.json）と、monitor の描画関数の出力を実測した。

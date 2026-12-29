@@ -190,7 +190,26 @@ class ReviewLabelTests(unittest.TestCase):
     def test_each_review_state_has_a_distinct_color(self):
         colors = [color for _label, color in LABELS.values()]
         self.assertEqual(len(colors), len(set(colors)))
+        self.assertEqual(LABELS["reviewed"], ("workflow:reviewed", "D29922"))
         self.assertNotIn("followup-active", REVIEW_STATES)
+
+    def test_reviewed_label_is_described_as_needing_human_decision(self):
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[:3] == ["gh", "api", "repos/owner/repo/pulls/17"]:
+                return SimpleNamespace(stdout='{"base":{"ref":"main"},"labels":[]}', returncode=0)
+            return SimpleNamespace(stdout="", returncode=0)
+
+        with patch("sync_labels.subprocess.run", side_effect=run):
+            sync_labels("owner/repo", 17, "reviewed", "codex")
+
+        reviewed = next(command for command in calls if command[:3] == ["gh", "label", "create"]
+                        and command[3] == "workflow:reviewed")
+        description = reviewed[reviewed.index("--description") + 1]
+        self.assertIn("human decision required", description)
+        self.assertIn("not approved", description)
 
     def test_label_delete_404_is_treated_as_already_removed(self):
         calls = []
