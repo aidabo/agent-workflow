@@ -160,6 +160,40 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(updated["ai_review"]["reviewed_head"], current_head if resolved else old_head)
                 self.assertEqual(updated["workflow_automation"].get("blocked"), None if resolved else blocked)
 
+    def test_workflow_review_sync_updates_missing_reviewers_for_same_head_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root, plan_path, head = self._auto_plan_fixture(workspace)
+            plan = json.loads(plan_path.read_text())
+            plan["ai_review"].update({"status": "needs_human", "pr_state": "MERGED",
+                                      "missing_reviewers": ["codex"]})
+            plan["workflow_automation"] = {"blocked": {
+                "source": "plan_review", "head_sha": head, "reason": "docs PR merged before review completion",
+                "no_docs_pr": False, "retryable": False,
+            }}
+            plan_path.write_text(json.dumps(plan))
+            review = {
+                "github_repo": "owner/repo", "number": 17, "head_sha": head,
+                "status": "reviewed", "pr_state": "MERGED", "expected_reviewers": ["claude", "codex"],
+                "missing_reviewers": [], "reviews": {
+                    "claude": {"verdict": "APPROVE", "report": "reports/claude.md"},
+                    "codex": {"verdict": "COMMENT", "sev": {"低": 1}, "report": "reports/codex.md"},
+                },
+            }
+            output = io.StringIO()
+            with patch("agent_workflow.status.subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(review), stderr="")), contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "workflow-review-sync", "--workspace", str(workspace), "--state-root", str(root),
+                    "--plan-id", "plan-1",
+                ]), 0)
+            updated = json.loads(plan_path.read_text())
+            self.assertEqual(updated["ai_review"]["cross_review_status"], "reviewed")
+            self.assertEqual(updated["ai_review"]["missing_reviewers"], [])
+            self.assertEqual(updated["ai_review"]["reviewed_head"], head)
+            self.assertEqual(updated["workflow_automation"]["blocked"]["source"], "plan_review")
+            self.assertFalse(updated["workflow_automation"]["blocked"]["retryable"])
+
     def test_task_transition_events_are_private_and_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

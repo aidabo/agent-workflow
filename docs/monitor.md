@@ -144,7 +144,7 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 ワイド一覧では、`Needs you`の行の直下だけに確認先・操作を表示する。docs PRの`workflow.json`にGitHub URLが記録されていればそのURLを示す。docs PRがまだ作られていない場合はローカルの作成予定pathを出さず、`agent-status summary -w <workspace> -p <plan-id> -m`で現状のplan内容を端末に表示する。別のstate rootを使う場合は`-s <state-root>`も付ける。停止したplanには理由の全文を示し、再試行可能なら`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`を続ける。承認待ちには`@orch plan approve <plan-id>`、stale/blockedのtaskには`@orch task <task-id>`を示す。長いコマンドは折り返し、完全IDを維持する。警告、計画task通知、pipeline eventはこの一覧に表示しない。停止理由と確認コマンドは対応する`Needs you`行で見られる。staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`Needs you`にして`@orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。表示用の短いIDが衝突しても、操作は完全IDで対象へ結び付ける。
 
-docs PR が MERGED で review が `needs_human` の plan は、未完了 reviewer がいる場合は不足 review、全員の review がある場合は指摘/COMMENT の確認として案内する。対応する詳細行には、レビュー不足を補う指示文と計画を保留する指示文を pane へ貼れる形で表示する。これは案内文であり、monitorはpaneへ自動送信しない。保留は現在の plan を draft / needs_human のまま維持してtaskを未割当にする指示で、専用の保留状態や再開コマンドは持たない。承認前に `--retry` や plan approve を案内しない。先行 Phase 0 の成果を前提とする high-risk plan は実測と人の Go 判断まで承認を保留する。`done` かつ `lifecycle_status=blocked` の task は `Needs you` に表示し、それ以外の blocked task は停止理由を案内する。未回答 Interview は未回答 question ID の質問を表示する。`UNTRACKED` は `@orch task <task-id>` で所有者/plan を確認し、判明するまで割り当てない。
+docs PR が MERGED で review が `needs_human` の plan は、未完了 reviewer がいる場合は不足 review、全員の review がある場合は指摘/COMMENT の確認として案内する。対応する詳細行には、レビュー不足を補う指示文と計画を保留する指示文を pane へ貼れる形で表示する。これは案内文であり、monitorはpaneへ自動送信しない。保留は現在の plan を draft / needs_human のまま維持してtaskを未割当にする指示で、専用の保留状態や再開コマンドは持たない。承認前に `--retry` や plan approve を案内しない。先行 Phase 0 の成果を前提とする high-risk plan は実測と人の Go 判断まで承認を保留する。`done` かつ `lifecycle_status=blocked` で停止理由が残る task は `Needs you` に表示し、それ以外の blocked task は停止理由を案内する。未回答 Interview は未回答 question ID の質問を表示する。`UNTRACKED` は `@orch task <task-id>` で所有者/plan を確認し、判明するまで割り当てない。
 
 ```text
 Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · @orch taskで割当を確認
@@ -172,7 +172,7 @@ Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 
 | `UNTRACKED` | `@orch task <task-id>` で所有者と plan を確認する。正本が決まるまで割り当てない |
 | stale task | `@orch task <task-id>` と checkpoint、担当 pane を照合し、元の task の復旧か終了を判断する。別 task へ自動再割当しない |
 
-不足 review が現行 HEAD で承認された場合は `agent-status workflow-review-sync --plan-id <plan-id>` で plan の review 状態を同期し、停止が解除されたことを再確認する。docs PR が merge 済みの場合、通常の自動 cross-review は再実行されないため、reviewの再実施方法は人が決める。高リスク plan は review が揃っても Phase 0 の実測と Go 判断が終わるまで承認しない。
+不足 review が現行 HEAD で承認された場合は `agent-status workflow-review-sync --plan-id <plan-id>` で plan の review 状態を同期し、停止が解除されたことを再確認する。同じHEADのreview結果がCOMMENTや未完了reviewを示す場合も、同期でreviewer一覧と指摘を更新し、全員APPROVEになるまでは停止を維持する。docs PR が merge 済みの場合、通常の自動 cross-review は再実行されないため、reviewの再実施方法は人が決める。高リスク plan は review が揃っても Phase 0 の実測と Go 判断が終わるまで承認しない。
 
 paneへ貼る指示文は「入力文・不足review」「入力文・保留」のように選択肢ごとに表示する。前者は不足したproviderのreviewをmerged HEADでread-only実施し、結果をplanへ同期する依頼、後者は現在のdraft/needs_human状態を維持し、task割当・retry・approveを止める依頼とする。入力文の表示は送信・状態変更を伴わない。
 

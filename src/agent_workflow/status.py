@@ -3152,18 +3152,16 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         previous = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
         automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
-        resolved_review_block = (
-            cross_review_status == "approved"
-            and blocked is not None
-            and not blocked.get("no_docs_pr")
-            and is_plan_review_block(blocked)
-        )
-        if blocked and not resolved_review_block and (blocked.get("no_docs_pr") or blocked.get("head_sha") is None or blocked.get("head_sha") == head):
+        plan_review_block = (blocked is not None and not blocked.get("no_docs_pr")
+                             and is_plan_review_block(blocked))
+        resolved_review_block = cross_review_status == "approved" and plan_review_block
+        if blocked and not plan_review_block and (
+                blocked.get("no_docs_pr") or blocked.get("head_sha") is None or blocked.get("head_sha") == head):
             print(json.dumps({
                 "plan_id": plan_id, "review": previous, "blocked": blocked, "unchanged": True,
             }, ensure_ascii=False, indent=2))
             return 0
-        if blocked:
+        if blocked and (not plan_review_block or resolved_review_block or blocked.get("head_sha") != head):
             automation.pop("blocked", None)
         history = previous.get("history", [])
         if not isinstance(history, list):
@@ -3192,6 +3190,15 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
                 "reason": reason or "cross-review requires human attention",
                 "source": "plan_review", "head_sha": head,
                 "no_docs_pr": False, "retryable": False, "blocked_at": now(),
+            }
+        elif plan_review_block and cross_review_status != "approved":
+            missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
+            pending_reason = (f"cross-review incomplete; missing reviewers: {', '.join(str(value) for value in missing)}"
+                              if missing else f"cross-review status requires human follow-up: {cross_review_status}")
+            automation["blocked"] = {
+                **(blocked or {}), "reason": reason or pending_reason, "source": "plan_review",
+                "head_sha": head, "no_docs_pr": False, "retryable": False,
+                "blocked_at": (blocked or {}).get("blocked_at") or now(),
             }
         review_keys = (
             "status", "cross_review_status", "human_review_reason", "critic_findings", "verifier_findings",

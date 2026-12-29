@@ -438,7 +438,7 @@ def _review_return_is_resolved(root: Path, event: dict[str, Any]) -> bool:
 
 
 def _next_instruction(root: Path, records: list[dict], plans: list[dict], returns: list[dict], warning: str | None) -> dict[str, Any]:
-    from .monitor_data import plan_action_command, plan_user_action, state_records
+    from .monitor_data import _workflow_warning_target, plan_action_command, plan_user_action, state_records
 
     def command_id(value: object) -> str | None:
         try:
@@ -468,11 +468,8 @@ def _next_instruction(root: Path, records: list[dict], plans: list[dict], return
                 "command": f"@orch task {task_id}" if task_id else "@orch tasks",
                 "requires_human": True}
     if warning:
-        review_plan = next((plan for plan in plans
-                            if plan.get("status") == "draft"
-                            and isinstance(plan.get("ai_review"), dict)
-                            and plan["ai_review"].get("pr_state") == "MERGED"
-                            and plan["ai_review"].get("status") == "needs_human"), None)
+        warning_target = _workflow_warning_target(plans)
+        review_plan = warning_target[0] if warning_target else None
         if review_plan:
             plan_id = command_id(review_plan.get("plan_id"))
             if plan_id:

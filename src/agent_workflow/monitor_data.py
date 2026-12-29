@@ -769,7 +769,7 @@ def plan_review_input_prompts(label: str, plan: dict, docs: str) -> list[tuple[s
             ("入力文・review確認",
              f"{label}: {docs} のreview reportとCOMMENTを確認し、blocking指摘と受け入れ可能なCOMMENTを分けてplan {plan_id} の判断材料を報告してください。approve・retry・assignは行わないでください。"),
             ("入力文・修正依頼",
-             f"{label}: plan {plan_id} のreview指摘を解消するfollow-up docs作業を整理し、修正後HEADの再レビューまで進めてください。既存PR・branchを変更せず、merge・plan approveは行わないでください。"),
+             f"{label}: merge済みdocs PR {docs} のreview指摘を解消するfollow-up docs taskを作成し、レビュー済みHEADから専用branchと新しいPRを作ってください。修正後HEADを再レビューし、既存PR・branchの変更・merge・plan approveは行わないでください。"),
         ]
     return []
 
@@ -1399,14 +1399,12 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
         return None
     plan, _detail = target
     if merged_before_review_complete(plan):
-        risk = "・Phase 0結果待ち" if plan.get("risk_level") == "high" else ""
-        return (f"  人の操作: 不足reviewを再実施するか計画保留を判断{risk}、入力文・不足review / 入力文・保留を選択、承認保留"
-                f" | 計画確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}")
+        return (f"  確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}"
+                " | 次: 不足review補完 / 保留（approve・retryしない）")
     review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
     if review.get("pr_state") == "MERGED" and review.get("status") == "needs_human":
-        risk = "・Phase 0結果待ち" if plan.get("risk_level") == "high" else ""
-        return (f"  人の操作: 完了済みreviewの指摘/COMMENTを確認して判断{risk}、入力文・review確認 / 入力文・修正依頼を選択、承認保留"
-                f" | 計画確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}")
+        return (f"  確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}"
+                " | 次: COMMENT確認 / follow-up修正")
     automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
     blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
     if not blocked:

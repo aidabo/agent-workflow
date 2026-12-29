@@ -302,6 +302,20 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action(line))
         self.assertIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action("  P01 入力文・不足review: merged HEADを再レビュー"))
         self.assertNotIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action("  現在: review確認待ち | 次=agent作業"))
+
+    def test_human_command_tail_highlights_supported_commands_without_changing_text(self):
+        for line in (
+            "  plan確認: @orch summary --plan-id plan-one",
+            "  操作: agent-status workflow-review-sync --plan-id plan-one",
+            f"  既存色 {STATUS.CYAN}説明{STATUS.RESET} @orch task task-one",
+        ):
+            colored = STATUS.color_human_command_tail(line)
+            self.assertIn(STATUS.MAGENTA + STATUS.BOLD, colored)
+            self.assertEqual(STATUS.ANSI.sub("", colored), STATUS.ANSI.sub("", line))
+        plain = "  説明だけで実行commandはありません"
+        self.assertEqual(STATUS.color_human_command_tail(plain), plain)
+        command_row = STATUS.color_human_next_action("  コマンド: @orch summary --plan-id plan-one")
+        self.assertIn(STATUS.MAGENTA + STATUS.BOLD, command_row)
     def test_review_row_allocation_has_medium_pane_boundary(self):
         self.assertEqual(STATUS.preferred_review_rows(10, 30), 7)
         self.assertEqual(STATUS.preferred_review_rows(10, 39), 9)
