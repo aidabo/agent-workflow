@@ -56,7 +56,10 @@
 
 - workflow docs PR #219 は `2b5f7a965f8d5a9e3a5c193083d042ca5e148529` を Claude / DeepSeek が APPROVE した後に merge 済み。plan state も `approved` / `cross_review_status=approved` / `pr_state=MERGED`、reviewed head は同じ40桁 SHA、missing reviewer は空である。
 - #219 の review report と test report は workspace の `.agent-workflow/reviews/11-agent-workflow-pr219-2b5f7a96-{claude,deepseek}.md` に保存されている。`workflow.json` の `docs_pr` は #219 の履歴リンクである。
+- `workflow.json` の `stage`・`docs_pr.state`・`next_action` は #219 materialize 時点のsnapshotで、現在のPR／plan状態を表さない。現行のfollow-up review状態はPR #256とcanonical task review metadataで確認する。
 - PR #219 merge 後に見つかったAC-08/AC-09の証跡・release gate の記述を本資料で補完し、follow-up docs PR のreview状態はtask/PRの現headに対して追跡する。
+
+以下のTask節は計画時点のtask草案snapshotである。先行taskの完了・merge状態はこの節の`status`欄ではなく、上記merge記録とcanonical task stateで確認する。
 
 ### 完了条件
 
