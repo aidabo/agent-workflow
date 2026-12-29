@@ -7,29 +7,31 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 
 ```mermaid
 flowchart TD
-  R[人の要望] --> I[interactive interview]
-  I --> S[summary確認]
-  S --> P[summary + plan + task artifacts]
-  P --> DPR[workflow単位のdocs PR]
-  DPR --> CR[agent cross-review]
-  CR -->|review不足 / HEAD変更| WAIT[不足reviewを完了し現行HEADで再判定]
+  R[人の要望] --> I[@orch interview]
+  I -->|summaryをclose| S[awaiting_confirmation]
+  S -->|人がsummaryを確認・confirm| P[requirement confirmed<br/>controllerがplan.status=draftを自動作成]
+  P -->|plan-work完了| DPR[workflow単位のdocs PR<br/>state=OPEN]
+  DPR --> CR[現行HEADのcross-review<br/>ai_review.status=pending]
+  CR -->|HEAD変更| WAIT[新HEADのreport待ち<br/>古いHEADの判定は再利用しない]
   WAIT --> CR
-  CR -->|CHANGES_REQUESTED| FIX[指摘をfollow-up修正]
-  FIX --> DPR
-  CR -->|全員APPROVE| GATE{自動承認条件を満たす?}
-  CR -->|全員review済み・COMMENT| COMMENT[人がCOMMENTを確認]
-  COMMENT -->|承認できる| GATE
-  COMMENT -->|修正が必要| FIX
-  GATE -->|いいえ: auto=false または high/unknown risk| DH[人がdocs PRをmerge]
+  CR -->|全員APPROVE| GATE{自動承認gateを満たす?}
+  CR -->|全reviewerのCOMMENT| COMMENT[ai_review.status=reviewed<br/>人が指摘を確認]
+  COMMENT -->|承認可能・明示処理| GATE
+  COMMENT -->|修正が必要| FIX[plan-work follow-up<br/>同じdocs PRを更新]
+  CR -->|CHANGES_REQUESTED| FIX
+  FIX -->|新HEAD| CR
+  GATE -->|auto=false / high・unknown risk| DH[人がdocs PRをmerge]
   DH --> PA[人がplan approve]
-  GATE -->|はい: auto=true かつ low/medium risk| AP[controller plan approve]
-  PA --> TL[task分割・割り当て]
+  GATE -->|auto=true・low/medium risk| AP[controller plan approve]
+  PA --> TL[approved planのtaskがready]
   AP --> TL
-  CR -->|review完了前にdocs PRをmerge| H[NEEDS_HUMAN: mergeだけでは承認しない]
-  H -->|不足reviewを merged HEAD で再実施・同期| CR
-  H -->|保留| HOLD[planはdraft / task未割当のまま停止]
-  HOLD -->|人が再開指示| H
-  CR -->|high/unknown risk・review上限| H
+  CR -->|未完了reviewのままPRをmerge| H[ai_review.status=needs_human<br/>plan.statusはdraftのまま<br/>monitor表示: NEEDS YOU]
+  H -->|summary確認・merged HEADをread-only review| RR[不足review reportを受け取る]
+  RR --> SYNC[review metadataを同期]
+  SYNC -->|全員APPROVE・現行HEAD一致| GATE
+  SYNC -->|不足/COMMENT/指摘あり| H
+  H -->|保留| HOLD[plan=draft<br/>task未割当・自動retryなし]
+  CR -->|review上限・判定不能| H
   TL --> C[coding]
   C --> T[test]
   T --> PR[code PR]
@@ -49,7 +51,9 @@ flowchart TD
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
 同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればfollow-up修正後のHEADを再レビューする。全員の現行HEAD reviewが揃うまでmerge・承認へ進まない。
 既定では人がdocs PRをmergeし、cross-review後にplanをapproveする。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADの全員APPROVE・findingsなしのplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
-レビュー完了前にdocs PRがmergeされた場合、mergeを承認とみなさず`NEEDS_HUMAN`で停止する。不足reviewはmerged HEADを対象にread-onlyで補完してreview状態を同期する。計画を保留する場合はdraftのまま実装taskを未割当に保ち、merge・retry・plan approveを行わない。Monitorの`入力文`はpaneへ貼るための案内であり、自動送信や承認操作はしない。
+この図は別々のstatus欄を一つのenumとして扱わない。requirement confirmation、`plan.status`、`plan.ai_review.status`、docs PR state、task statusはそれぞれ独立する。`NEEDS YOU`はmonitorの表示ラベルであり、plan statusそのものではない。状態の詳細な組み合わせと復旧手順は[workflow artifact lifecycle](workflow-artifacts-lifecycle.md)を参照する。
+
+レビュー完了前にdocs PRがmergeされた場合、mergeを承認とみなさず`plan.ai_review.status=needs_human`で停止する。`@orch summary --plan-id <plan-id>`は状態を確認する読み取りcommandである。現在、`@orch Ixx-Pnn review again`のような直接再レビューcommandは実装していない。monitorが示す不足review promptを使い、`i`で安全条件を満たすreviewer paneへ送るか、指示を一意なidle reviewer paneへ貼り付ける。現行merged HEADのread-only report後にreview metadataを同期する。`--retry`ではこのblockを解除できず、review同期で全員APPROVE・現行HEAD一致を確認できるまでplan approveへ進まない。保留時はplanをdraft、実装taskを未割当のまま維持する。
 
 仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
 図の動画線は、実線を「承認済みplanから生成開始」、点線を「spec／plan／taskを説明材料として参照」とする。
@@ -151,13 +155,15 @@ stateDiagram-v2
   planned --> ready: docsの目的・完了条件を確定
   ready --> in_progress: agentへ割当
   in_progress --> ready_for_review: testとPR完了
-  ready_for_review --> in_progress: CHANGES_REQUESTED
-  ready_for_review --> ready: docs_human_reviewで人が確認・merge
-  ready_for_review --> done: code_human_reviewで人が確認・merge
-  ready_for_review --> needs_human: review上限・仕様判断
-  needs_human --> ready: docs taskを人が再開
-  needs_human --> in_progress: coding taskを人が再開
+  ready_for_review --> in_progress: blocking findingを同じtaskで修正
+  ready_for_review --> done: worker/review責務が完了
+  ready_for_review --> needs_human: review上限・権限・仕様判断
+  needs_human --> ready: docs taskの停止理由を解消し人が再開
+  needs_human --> in_progress: coding taskの停止理由を解消し人が再開
+  done --> [*]
 ```
+
+`task_status=done`はtaskの担当作業が完了したことを表し、PR mergeを意味しない。PRのmerge待ちは`merge_waiting=true`、merge済みは`merged_at`で別に追跡し、依存taskはmerge確認まで待機する。`phase`、`state`、`task_status`は別欄なので、次の表の組み合わせで読む。
 
 ## phaseとstateの組み合わせ
 
@@ -170,7 +176,7 @@ stateDiagram-v2
 | `code_review` | `ready_for_review` | `busy` / `waiting_user` | code PRのreview中 |
 | `code_human_review` | `ready_for_review` | `waiting_user` | merge前の人確認 |
 | any | `needs_human` | `needs_human` | review上限・権限・仕様判断 |
-| `done` | `done` | `done` | mergeまたは引渡し済み |
+| `done` | `done` | `done` | task担当作業が完了。PR mergeは`merge_waiting` / `merged_at`で別管理 |
 
 ## metadataの意味
 

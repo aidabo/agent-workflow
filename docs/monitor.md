@@ -172,7 +172,31 @@ Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 
 | `UNTRACKED` | `@orch task <task-id>` で所有者と plan を確認する。正本が決まるまで割り当てない |
 | stale task | `@orch task <task-id>` と checkpoint、担当 pane を照合し、元の task の復旧か終了を判断する。別 task へ自動再割当しない |
 
-不足 review が現行 HEAD で承認された場合は `agent-status workflow-review-sync --plan-id <plan-id>` で plan の review 状態を同期し、停止が解除されたことを再確認する。同じHEADのreview結果がCOMMENTや未完了reviewを示す場合も、同期でreviewer一覧と指摘を更新し、全員APPROVEになるまでは停止を維持する。docs PR が merge 済みの場合、通常の自動 cross-review は再実行されないため、reviewの再実施方法は人が決める。高リスク plan は review が揃っても Phase 0 の実測と Go 判断が終わるまで承認しない。
+不足 review が現行 HEAD で承認された場合は `agent-status workflow-review-sync --plan-id <plan-id>` で plan の review 状態を同期し、停止が解除されたことを再確認する。同じHEADのreview結果がCOMMENTや未完了reviewを示す場合も、同期でreviewer一覧と指摘を更新し、全員APPROVEになるまでは停止を維持する。高リスク plan は review が揃っても Phase 0 の実測と Go 判断が終わるまで承認しない。
+
+```mermaid
+flowchart TD
+  D[plan.status=draft] --> P[docs PR OPEN<br/>ai_review=pending]
+  P -->|all current-head APPROVE| A[ai_review=approved]
+  P -->|全report完了・非unanimousでblockingなし| C[ai_review=reviewed<br/>人がfinding確認]
+  P -->|指摘あり| F[plan-work follow-up<br/>同じdocs PRの新HEAD]
+  F --> P
+  P -->|未完了のままPR MERGED| H[ai_review=needs_human<br/>一覧はNEEDS YOU]
+  H --> S["@orch summary --plan-id plan-id"]
+  S --> R[不足review promptを確認]
+  R -->|1 reviewer・一意なidle pane| I[monitor iで選んで送信]
+  R -->|その他| COPY[promptをreviewer paneへ貼る]
+  I --> RO[merged HEADのread-only review]
+  COPY --> RO
+  RO --> SYNC[review metadata同期]
+  SYNC -->|all APPROVE・HEAD一致| A
+  SYNC -->|不足/COMMENT/指摘| H
+  A --> G{承認gate}
+  G -->|auto条件を満たす| AP[controller plan approve]
+  G -->|auto=false / high・unknown risk| HP[人が必要なmerge・plan approve]
+```
+
+`Ixx-Pnn`は表示用IDなので、`@orch summary`などには詳細行にある完全plan IDを使う。現在`@orch Ixx-Pnn review again`という直接commandはない。`@orch summary`は状態確認のみで、review起動やretryではない。`@orch review ack <event-id>`もplan-work review returnのack専用であり、docs PR reviewを再実施しない。manual merged-HEAD reviewを依頼する場合は、詳細行の「入力文・不足review」を使い、reportが同期されるまではplan approveを行わない。
 
 通常幅の案内行は `人の操作: 確認: @orch summary --plan-id … | 次=…` の形で表示する。ワイド一覧には「入力文・不足review」「入力文・保留」などの選択肢と貼り付け文を表示する。前者は不足したproviderのreviewをmerged HEADでread-only実施し、結果をplanへ同期する依頼、後者は現在のdraft/needs_human状態を維持し、task割当・retry・approveを止める依頼とする。入力文の表示は送信・状態変更を伴わない。
 

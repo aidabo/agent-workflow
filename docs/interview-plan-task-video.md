@@ -35,26 +35,46 @@ agentはplanとtask草案をまとめてreviewする。`needs_human`は自動割
 止めず、対象workspaceの正しいidle agent paneへ入力して送信し、送信結果をstateへ記録する。
 
 ```mermaid
-flowchart LR
-  U[人: 要望を自然文で入力] --> I[@orch interview]
-  I --> Q[agentが1問ずつ質問]
-  Q --> A[人が自然文で回答]
-  A --> Q
-  Q -->|目的・範囲・非対象・制約・完了条件が確定| S[構造化summary]
-  S --> R[requirements/<id>.json<br/>status=clarified]
-  R --> P[plan draft]
-  P --> PA[人がplan承認]
-  PA --> T[plan所属task生成]
-  T --> AS[設定時: controller自動assign<br/>通常: 人が@orch assign]
+flowchart TD
+  U[人: 要望を自然文で入力] --> I[@orch interview<br/>interactive]
+  I --> Q{聞き取りを続ける?}
+  Q -->|質問・回答| I
+  Q -->|summaryをclose| S[run=awaiting_confirmation<br/>requirement confirmation=pending]
+  S -->|人がsummaryを確認してconfirm| C[run=confirmed<br/>requirement=confirmed]
+  C --> P[controllerがconfirmed requirementからdraft planを自動作成]
+  P --> PW[plan-workでtask草案・成果物を準備]
+  PW --> DPR[workflow docs PRを作成・更新]
+  DPR --> R[現行HEADのcross-review<br/>ai_review=pending]
+  R -->|HEAD変更| R
+  R -->|全員APPROVE| G{risk・auto_plan_to_assign gate}
+  R -->|全report完了・非unanimousでblockingなし| CM[ai_review=reviewed<br/>人がreportを確認]
+  R -->|CHANGES_REQUESTED| F[plan-work follow-upで修正]
+  F -->|同じdocs PRの新HEAD| R
+  R -->|review未完了のままPR merge| H[ai_review=needs_human<br/>monitor: NEEDS YOU]
+  H --> SUM["@orch summary --plan-id plan-id<br/>canonical状態とpromptを確認"]
+  SUM --> SEND[merged HEADをread-only review<br/>monitor iまたはprompt貼付]
+  SEND --> SYNC[review reportを同期]
+  SYNC -->|全員APPROVE・head一致| G
+  SYNC -->|不足/COMMENT/指摘あり| H
+  CM -->|承認可能| G
+  CM -->|修正が必要| F
+  G -->|auto=true・low/medium| PA[controllerがplan approve]
+  G -->|auto=false / high / unknown| DH[人がdocs PRをmerge後、plan approve]
+  PA --> T[approved planのtaskがready]
+  DH --> T
+  T -->|設定とidle paneが確認済み| AS[controllerが割当・通知]
+  T -->|手動割当が必要| MA[人がtask-idとagentを指定して@orch assign]
   AS --> W[worker実行]
-  PA -. spec／planを説明材料として参照 .-> V[@orch explain-video]
-  P -. 説明材料 .-> V
-  T -. 説明材料 .-> V
+  MA --> W
+  PA -. approved specを説明材料にする .-> V[@orch explain-video]
+  T -. plan/taskを説明材料にする .-> V
   V --> M[video request manifest]
   M --> REM[Remotion runner]
 ```
 
-## interactive interviewの状態
+`Ixx-Pnn`はmonitor上の表示IDで、`@orch`操作には完全なplan IDを使う。現在、`@orch Ixx-Pnn review again`という直接再レビューcommandはない。`@orch summary --plan-id <plan-id>`は状態確認用で、reviewを起動しない。merged docs PRの`needs_human`復旧は、monitor詳細の不足review promptをreviewerへ渡して実行する。状態の正本と復旧条件は[workflow status model](workflow.md)を参照する。
+
+## Interviewからplan docs reviewまでの状態
 
 ```mermaid
 stateDiagram-v2
@@ -64,8 +84,23 @@ stateDiagram-v2
   interactive --> awaiting_answer: 次の質問
   interactive --> awaiting_confirmation: agentがsummaryを保存してclose
   awaiting_answer --> awaiting_confirmation: agentがsummaryを保存してclose
-  awaiting_confirmation --> confirmed: 利用者がsummaryを確認
-  confirmed --> [*]
+  awaiting_confirmation --> confirmed: 利用者がsummaryを確認してconfirm
+  confirmed --> draft_plan: controllerがdraft planを自動作成
+  draft_plan --> plan_work: task草案・成果物の準備
+  plan_work --> docs_pr_open: workflow docs PRを作成
+  docs_pr_open --> review_pending: 現行HEADをcross-review
+  review_pending --> review_pending: 新HEAD・report待ち
+  review_pending --> review_approved: 全reviewer APPROVE
+  review_pending --> review_commented: 全reviewer COMMENT
+  review_pending --> review_changes: CHANGES_REQUESTED
+  review_pending --> review_needs_human: review未完了のままmerge/上限
+  review_changes --> plan_work: follow-up修正
+  review_needs_human --> review_report_received: merged HEADのread-only reportを受領
+  review_report_received --> review_approved: metadata同期・全員APPROVE・head一致
+  review_report_received --> review_needs_human: metadata同期後も不足/COMMENT/指摘あり
+  review_approved --> plan_approved: auto gateまたは人の承認
+  review_commented --> plan_reviewed: report/findingを人が確認
+  plan_reviewed --> plan_approved: 人が明示承認
 ```
 
 close時のsummaryは次の項目を持つJSONとして内部保存する。

@@ -12,6 +12,8 @@
 本企画では、要件とplanから実行可能なtaskを作り、agentの`current_task_id`へ安全に割り当て、
 monitorで「誰が何をしているか」を継続表示できる状態を作る。
 
+> **設計履歴:** 下の図は本企画書作成時点の提案であり、現行runtimeの全statusを示すものではない。現在のstatusと遷移は[workflowの状態機械](workflow.md)を参照する。
+
 ## 1.1 全体概要図
 
 ```mermaid

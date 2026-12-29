@@ -1,5 +1,7 @@
 # orchestrator／work session workflow企画書
 
+> **設計履歴:** この文書の図と手順は初期リリース時の提案・境界を記録しており、現在のruntime状態図ではない。現行のinterview confirm、plan docs review、`needs_human`復旧、task状態は[workflowの状態機械](workflow.md)を正本として参照する。
+
 ## 1. 結論
 
 agentを2種類のsessionに分離する。
