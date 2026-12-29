@@ -889,13 +889,54 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("取消", result)
         send.assert_not_called()
 
-    def test_review_prompt_menu_rejects_prompt_that_changed_while_open(self):
+    def test_review_prompt_menu_cancels_empty_and_invalid_keys(self):
+        option = {"label": "I02-P01", "plan_id": "plan-one", "agent": "codex",
+                  "repo_dir": "/workspace/repo", "prompt": "exact review request"}
+        for keys in (b"\r", b"\n", b" ", b"", b"0", b"12", b"9", b"\x1b", b"q"):
+            with self.subTest(keys=keys):
+                read_fd, write_fd = os.pipe()
+                if keys:
+                    os.write(write_fd, keys)
+                os.close(write_fd)
+                with patch.object(STATUS, "workflow_review_prompt_options", return_value=[option]), \
+                     patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+                     patch.object(STATUS, "send_prompt_to_pane") as send, \
+                     patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
+                    result = STATUS.choose_and_send_review_prompt(
+                        read_fd, [], [], [], "/workspace", {"codex": [("%7", "idle", "/workspace/repo")]},
+                    )
+                os.close(read_fd)
+                self.assertIn("取消", result)
+                send.assert_not_called()
+
+    def test_review_prompt_menu_rejects_repo_that_changed_while_open(self):
         read_fd, write_fd = os.pipe()
         os.write(write_fd, b"1")
         os.close(write_fd)
         option = {"label": "I02-P01", "plan_id": "plan-one", "agent": "codex",
                   "repo_dir": "/workspace/repo", "prompt": "old review request"}
-        with patch.object(STATUS, "workflow_review_prompt_options", side_effect=[[option], []]), \
+        changed_option = {**option, "repo_dir": "/workspace/other"}
+        with patch.object(STATUS, "workflow_review_prompt_options", side_effect=[[option], [changed_option]]), \
+             patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+             patch.object(STATUS, "agent_current_tasks", return_value={}), \
+             patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "send_prompt_to_pane") as send, \
+             patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
+            result = STATUS.choose_and_send_review_prompt(
+                read_fd, [], [], [], "/workspace", {"codex": [("%7", "idle", "/workspace/repo")]},
+            )
+        os.close(read_fd)
+        self.assertIn("変わった", result)
+        send.assert_not_called()
+
+    def test_review_prompt_menu_rejects_changed_prompt_text(self):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b"1")
+        os.close(write_fd)
+        option = {"label": "I02-P01", "plan_id": "plan-one", "agent": "codex",
+                  "repo_dir": "/workspace/repo", "prompt": "old review request"}
+        changed_option = {**option, "prompt": "new review request"}
+        with patch.object(STATUS, "workflow_review_prompt_options", side_effect=[[option], [changed_option]]), \
              patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
              patch.object(STATUS, "agent_current_tasks", return_value={}), \
              patch.object(STATUS, "task_records", return_value=[]), \

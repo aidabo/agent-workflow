@@ -521,7 +521,7 @@ def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list
     candidates = review_prompt_delivery_candidates(
         options, panes, workspace, active_agents,
     )[:min(9, max(1, (terminal.lines - 4) // 2))]
-    lines = ["不足reviewの入力文を送信", "repoが一致する一意な待機paneへ送ります。番号で送信、Escで取消。"]
+    lines = ["不足reviewの入力文を送信", "repoが一致する一意な待機paneへ送ります。番号で送信、番号以外のキーで取消。"]
     for index, item in enumerate(candidates, 1):
         lines.append(f" {index}. {item['label']} → {item['agent']} pane {item['pane_id']}")
         lines.append("   " + truncate_display(item["prompt"], max(24, terminal.columns - 3)))
@@ -541,7 +541,7 @@ def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list
     key = os.read(fd, 32).decode(errors="ignore").strip()
     if "\x1b" in key or "q" in key or "Q" in key:
         return "review prompt送信を取消"
-    if key not in "123456789" or int(key) > len(candidates):
+    if len(key) != 1 or key not in "123456789" or int(key) > len(candidates):
         return "review prompt送信を取消"
     selected = candidates[int(key) - 1]
     # Re-scan panes immediately before dispatch so an idle pane that became busy
@@ -555,13 +555,14 @@ def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list
         current_option = next((item for item in current_options
                                if item["plan_id"] == selected["plan_id"]
                                and item["agent"] == selected["agent"]), None)
-        if current_option is None or current_option["prompt"] != selected["prompt"]:
+        if (current_option is None or current_option["prompt"] != selected["prompt"]
+                or current_option.get("repo_dir") != selected.get("repo_dir")):
             return f"{selected['label']} のreview状態がメニュー表示後に変わったため未送信。monitorを更新してください"
         current_tasks = task_records(current_root)
         if selected["agent"] in agent_current_tasks(records=current_tasks):
             return f"{selected['label']} → {selected['agent']} はtask進行中のため未送信"
         current_pane = review_prompt_pane_target(
-            agent_pane_states().get(selected["agent"], []), workspace, selected.get("repo_dir"),
+            agent_pane_states().get(selected["agent"], []), workspace, current_option.get("repo_dir"),
         )
         if current_pane != selected["pane_id"]:
             return f"{selected['label']} → {selected['agent']} paneが一意に待機していないため未送信"
