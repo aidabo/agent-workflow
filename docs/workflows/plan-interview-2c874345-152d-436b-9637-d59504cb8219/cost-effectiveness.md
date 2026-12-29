@@ -4,11 +4,11 @@
 
 入力の正本: 計測列と削減試算は [api-request-inventory.md](api-request-inventory.md)、停止・再開は [rate-control-contract.md](rate-control-contract.md)、Webhook / Installation token は [webhook-theory.md](webhook-theory.md)、tenant・review lease・quota 境界は [tenant-review-boundaries.md](tenant-review-boundaries.md)、gate は [decision-record.md](decision-record.md)。AC-07 の [verification matrix](verification-matrix.md) 行は本資料を evidence として更新済み。
 
-次の一手は、G0 前必須の通常時・review中の遅延上限、最大検知確認遅延、`review_events_missed` 上限、marker到達期限、source coverage最低値と観測窓除外条件、request budget余裕率を人が記入し、その後PATのまま24時間以上計測すること。
+次の一手は、G0 前必須の通常時・review中の遅延上限、最大検知確認遅延、`review_events_missed` 上限、marker到達期限、unarrived/incomplete上限、source coverage最低値と観測窓除外条件、request budget余裕率を人が記入し、その後PATのまま24時間以上計測すること。
 
 ## 判断の順序（現在地と次の一手）
 
-1. **G0 gateを先に確定する**: 通常時・review中の遅延上限、検知確認期限、missed上限、marker到達期限、source coverage最低値と観測窓除外条件、budget余裕率を記入する。未記入なら実測を開始しない。
+1. **G0 gateを先に確定する**: 通常時・review中の遅延上限、検知確認期限、missed上限、marker到達期限、unarrived/incomplete上限、source coverage最低値と観測窓除外条件、budget余裕率を記入する。未記入なら実測を開始しない。
 2. **測る（AC-01/02）**: 全 machine・全経路の24時間以上（稼働分）の実測と、PAT のままの削減実験を同じ観測窓で行う。ここが未完了なら、以下の表は意思決定に使わない（現時点の判定は「判断保留」）。
 3. **PAT のまま削減できるかを先に試す**: monitor 間隔、共有 snapshot TTL、重複 GET の削減を一つずつ試し、送信数と review 検知遅延を比較する。予算・品質を満たすなら**見送り（PAT 維持＋削減）**を採る。machine 間の共有 cooldown は設定実験と同列にせず、全呼出し元の計測後に共有 store・atomic lease の設計 gate（[rate-control-contract.md](rate-control-contract.md)）を通す実装候補として別に扱う。
 4. **不足する場合だけ App token を段階導入**: token broker、shared quota/cache/cooldown、tenant 境界、rollback を満たした限定 repo から始める。Webhook なしでも polling は残るため、App 化そのものを削減効果と数えない。
@@ -35,9 +35,9 @@
 - 送信率（request/時） = `sent_http 合計 ÷ 採用した分母（延べ稼働時間または実時間）`
 - 記入例（架空値）: 同じUTC hourに process A が `10:00Z–10:40Z`、B が `10:20Z–11:00Z` 稼働した場合、延べは `40 + 40 = 80分`、実時間の和集合は `10:00Z–11:00Z = 60分`。境界をまたぐ区間は hour bucket ごとに切り分けて和集合を取る。2 process が各600 `sent_http` を送った場合、合計1,200を実時間1時間で割った主体×resource の送信率は **1,200 request/時**。延べ2時間で割ったり各 process の数を平均したりしない。正確な区間表がない場合は実時間率を算出しない。
 - 削減率 = `(baseline 送信率 - 案の送信率) / baseline 送信率`（baseline が 0 または未取得、または両辺の分母の定義・単位が違う場合は算出しない）
-- review target head の計測定義は [API 発生源の棚卸し](api-request-inventory.md) を正本とする。負荷帯は `review_events_actual`、品質は `review_events_missed` / late / unarrived、machine/process 別 `review_detection_lag_s` の p50/p95、および `review_first_arrival_lag_s` / `review_all_arrived_lag_s` で比較する。
+- review target head の計測定義は [API 発生源の棚卸し](api-request-inventory.md) を正本とする。負荷帯は `review_events_actual`、品質は `review_events_missed` / late / `review_events_unarrived` / `review_events_incomplete`、machine/process 別 `review_detection_lag_s` の p50/p95、および `review_first_arrival_lag_s` / `review_all_arrived_lag_s` で比較する。
 - API 削減量（Webhook 併用時） = 現行 polling の API request 数 −（Webhook 起点の必要時 API request 数 + reconciliation poll の API request 数）
-- 品質は review target 検知遅延の p50/p95、検知 missed/late、marker comment unarrived、失敗率、手動停止の維持で別に比較する。
+- 品質は review target 検知遅延の p50/p95、検知 missed/late、marker comment unarrived/incomplete、失敗率、手動停止の維持で別に比較する。
 
 ## 選択肢の判断表（同一基準）
 
@@ -72,7 +72,7 @@
 
 判断表の効果・コストは実測が入るまで「未取得」「見積り」のままにし、実測できた行だけをここへ記入する。値は [api-request-inventory.md](api-request-inventory.md) の schema で集計し、観測窓・担当・根拠データの置き場を併記する。
 
-| 案 | 集計キー（`principal_alias × rate_limit_resource × machine/process` と UTC hour） | 観測窓 / 稼働時間（延べ・実時間） | `sent_http / 稼働時間` | `review_events_actual` | detected / missed / unarrived | 検知遅延（process 別 p50/p95） | 失敗率・欠落率 | 月次実費・人時 | 根拠（集計・fixture） |
+| 案 | 集計キー（`principal_alias × rate_limit_resource × machine/process` と UTC hour） | 観測窓 / 稼働時間（延べ・実時間） | `sent_http / 稼働時間` | `review_events_actual` | detected / missed / unarrived / incomplete | 検知遅延（process 別 p50/p95） | 失敗率・欠落率 | 月次実費・人時 | 根拠（集計・fixture） |
 |---|---|---|---|---:|---|---|---|---|---|
 | 見送り: 現行 PAT | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
 | PAT 削減 + cooldown/cache（施策ごとに下の表へ） | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
@@ -80,13 +80,13 @@
 | App + Webhook 段階導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
 | 参考: App 一括導入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
 
-schema 対応: 旧案の `review_count` は負荷帯として使う distinct review target 件数で、現 schema の `review_events_actual` に対応する。process の検知観測は actual 件数へ加算せず、`review_events_detected` / `review_events_missed` と検知遅延に分ける。marker comment の到達は `review_events_unarrived` / `review_first_arrival_lag_s` / `review_all_arrived_lag_s` に分け、検知 missed と混ぜない。
+schema 対応: 旧案の `review_count` は負荷帯として使う distinct review target 件数で、現 schema の `review_events_actual` に対応する。process の検知観測は actual 件数へ加算せず、`review_events_detected` / `review_events_missed` と検知遅延に分ける。marker comment の到達は `review_events_unarrived` / `review_events_incomplete` / `review_first_arrival_lag_s` / `review_all_arrived_lag_s` に分け、検知 missed と混ぜない。
 
 ### PAT 削減実験の記入表（施策を一つずつ適用）
 
 同じ観測窓・同じ負荷帯（UTC hour、repo、`open_pr_count_band`、`review_events_actual`）で、変更を1つだけ適用した前後を記録する。
 
-| 施策（例: watch 120秒、monitor 60秒、TTL 独立、重複 GET 削減、共有 gate） | baseline `sent_http / 稼働時間` | 変更後 `sent_http / 稼働時間` | 削減率 | 検知遅延（前→後） | missed / unarrived（前→後） | 失敗率 | 採用/戻す |
+| 施策（例: watch 120秒、monitor 60秒、TTL 独立、重複 GET 削減、共有 gate） | baseline `sent_http / 稼働時間` | 変更後 `sent_http / 稼働時間` | 削減率 | 検知遅延（前→後） | missed / unarrived / incomplete（前→後） | 失敗率 | 採用/戻す |
 |---|---|---|---|---|---|---|---|
 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
 
@@ -123,7 +123,8 @@ schema 対応: 旧案の `review_count` は負荷帯として使う distinct rev
 | 通常時・review 中の review 検知遅延の上限 | **G0 前（必須）** | 未記入（TBD） | 削減実験・App・Webhook の各案が満たすべき品質基準。G0 の変更を戻す判断にも使う |
 | review target の最大検知確認遅延（`first_eligible_at_utc` からの期限） | **G0 前（必須）** | 未記入（TBD） | 期限までは pending、期限後に観測がなければ `review_events_missed`、期限後の検知は late として判定する |
 | 許容する review target 検知 missed（`review_events_missed`）の上限 | **G0 前（必須）** | 未記入（TBD） | G0 の変更を戻す品質基準。検知できない review target を削減と見なさない。`review_events_unarrived`（0人到達）と `review_events_incomplete`（一部到達）は別列で報告する |
-| marker comment の到達確認期限（0人未到達=`review_events_unarrived`、一部到達=`review_events_incomplete`） | **G0 前（必須）** | 未記入（TBD） | 期限後も marker comment が無い event を `review_events_unarrived` とし、検知 missed とは分ける |
+| marker comment の到達確認期限（0人到達=`review_events_unarrived`、一部到達=`review_events_incomplete`） | **G0 前（必須）** | 未記入（TBD） | 期限後に0人到達なら `review_events_unarrived`、1名以上到達したが全員は到達していない場合は `review_events_incomplete` とし、検知 missed とは分ける |
+| 許容する marker comment 未到達・一部到達件数の上限 | **G0 前（必須）** | 未記入（TBD） | `review_events_unarrived` と `review_events_incomplete` を別々に集計し、G0 の変更を戻す品質基準とする |
 | source coverage の最低値と未達観測窓の除外条件 | **G0 前（必須）** | 未記入（TBD） | 復元不能候補を低負荷扱いしない。定義は [api-request-inventory.md](api-request-inventory.md) を参照する |
 | request budget の余裕率（ピーク + retry + reserve） | **G0 前（必須）** | 未記入（TBD） | `予測ピーク + 余裕 ≤ 実測の残り枠` を満たさなければ拡張しない |
 | 月次運用コストの上限（人時・インフラ実費） | G1 前 | 未記入（TBD） | App / Webhook の継続運用・secret 管理・障害対応を含める |
@@ -137,7 +138,7 @@ schema 対応: 旧案の `review_count` は負荷帯として使う distinct rev
 
 | 段階 | 開始条件 | 確認する証拠 | 次へ進む条件 / 撤退条件 |
 |---|---|---|---|
-| G0 計測・削減実験（PAT） | **G0 の開始条件の正本。** Phase 0 の観測窓・担当・計測 schema の列定義と取得手段（稼働分・review event の別表を含む）が決まり、上表の **G0 前（必須）** の判断基準（検知遅延・最大検知確認遅延・`review_events_missed`・marker comment 到達確認期限・source coverage最低値と除外条件・request budget 余裕率）を人が記入済みである | AC-01/02 の実測、削減前後の `sent_http / 稼働時間`、検知遅延分布（lateを含む）、marker comment 到達、失敗率、`review_events_missed` / `review_events_unarrived` / `review_events_incomplete` | 全 machine・経路の実測が揃う。G0 前基準を超える遅延・missed・鮮度悪化が出た変更は元に戻す |
+| G0 計測・削減実験（PAT） | **G0 の開始条件の正本。** Phase 0 の観測窓・担当・計測 schema の列定義と取得手段（稼働分・review event の別表を含む）が決まり、上表の **G0 前（必須）** の判断基準（検知遅延・最大検知確認遅延・`review_events_missed`・marker comment 到達確認期限・unarrived/incomplete上限・source coverage最低値と除外条件・request budget 余裕率）を人が記入済みである | AC-01/02 の実測、削減前後の `sent_http / 稼働時間`、検知遅延分布（lateを含む）、marker comment 到達、失敗率、`review_events_missed` / `review_events_unarrived` / `review_events_incomplete` | 全 machine・経路の実測が揃う。G0 前基準を超える遅延・missed・鮮度悪化が出た変更は元に戻す |
 | G1 判断（見送り / App 評価へ） | G0 完了、上表の **G1 前** の判断基準を記入済み | 本表の各案、実測値、月次費用見積り、decision record の4 gate | PAT 削減で予算・品質を満たせば**見送り**。不足し Identity/Security/Rollback を満たせれば G2。未知が残れば判断保留 |
 | G2 限定 App token 導入 | 人が段階導入を選び、high-risk 計画を承認。手順・担当・訓練計画を設計レビューし、**本番認証を切り替える前に** rollback 訓練が成功している | token broker、権限表、tenant 解決、shared store/lease、監査、rollback 訓練結果 | 限定 repo で送信数・遅延・失敗率・監査が基準内なら G3。認証障害・権限逸脱・rollback 失敗・費用超過なら限定停止し PAT へ戻す |
 | G3 複数 runner / tenant へ拡張 | G2 の限定運用が基準を満たす | shared quota/cache/cooldown、tenant 分離、TEN-01〜09 相当の検証 | 枠余裕・検知遅延・運用負荷が基準内で次の repo/tenant を追加。枠超過や cross-tenant の漏れ・障害があれば G2 の限定運用へ戻す |
@@ -178,7 +179,7 @@ schema 対応: 旧案の `review_count` は負荷帯として使う distinct rev
 
 記入例（架空値）: 稼働分の別表 `machine/process/hour = 60分`、`sent_http=1,000`、分母を「延べ」とする → 送信率 1,000 request/時。review target は actual 2件（head H1/H2）。H1 は watch が複数回、monitor が1回検知しても event 単位の detected は1件、H2 に照合観測がなければ `review_events_detected=1`, `review_events_missed=1`。H1 の marker comment 到達は `review_events_unarrived` と検知 missed に混ぜず別記録する。結合した `observed_running_minutes` が空欄または0なら送信率を算出しない。
 
-`review_events_actual` / `review_events_detected` / `review_events_missed` は実測ファクト表の列合計ではなく、[API 発生源の棚卸し](api-request-inventory.md) の actual head event と事後照合した detection observation から観測窓全体で算出する。到達 comment は `review_events_unarrived` と `review_first_arrival_lag_s` / `review_all_arrived_lag_s` に別記する。
+`review_events_actual` / `review_events_detected` / `review_events_missed` は実測ファクト表の列合計ではなく、[API 発生源の棚卸し](api-request-inventory.md) の actual head event と事後照合した detection observation から観測窓全体で算出する。到達 comment は `review_events_unarrived` / `review_events_incomplete` と `review_first_arrival_lag_s` / `review_all_arrived_lag_s` に別記する。
 
 ## 高リスク本実装計画への引き継ぎ条件
 
