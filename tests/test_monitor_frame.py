@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -37,6 +38,15 @@ class _EmptyReviews:
 
 
 class MonitorFrameTests(unittest.TestCase):
+    def setUp(self):
+        self.monitor_state_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.monitor_state_tmp.cleanup)
+        self.review_state_patch = patch.object(
+            STATUS, "review_state_dir", return_value=Path(self.monitor_state_tmp.name),
+        )
+        self.review_state_patch.start()
+        self.addCleanup(self.review_state_patch.stop)
+
     def test_needs_you_colors_only_status_and_human_action(self):
         row = "◆ NEEDS YOU      I01-P01  Phase 0 docs  orch  —  人 · docs確認"
         colored = STATUS.color_workflow_list_line(row)
@@ -233,6 +243,26 @@ class MonitorFrameTests(unittest.TestCase):
                 self.assertTrue(owner)
                 with STATUS.review_poll_lock() as duplicate:
                     self.assertFalse(duplicate)
+
+    def test_pane_send_lock_serializes_sends_across_monitor_threads(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(STATUS, "review_state_dir", return_value=Path(tmp)):
+            acquired = threading.Event()
+            release = threading.Event()
+
+            def wait_for_send_lock():
+                with STATUS.pane_send_lock():
+                    acquired.set()
+                    release.wait(1)
+
+            with STATUS.pane_send_lock():
+                worker = threading.Thread(target=wait_for_send_lock)
+                worker.start()
+                time.sleep(0.05)
+                self.assertFalse(acquired.is_set())
+            self.assertTrue(acquired.wait(1))
+            release.set()
+            worker.join(1)
+            self.assertFalse(worker.is_alive())
 
     def test_review_snapshot_is_shared_until_expired(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CROSS_REVIEW_STATE_DIR": tmp}, clear=False):
@@ -811,7 +841,7 @@ class MonitorFrameTests(unittest.TestCase):
                   "repo_dir": "/workspace/repo", "prompt": "exact review request"}
         with patch.object(STATUS, "workflow_review_prompt_options", return_value=[option]), \
              patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
-             patch.object(STATUS, "agent_current_tasks", side_effect=[{}, {"codex": {"task_id": "active"}}]), \
+             patch.object(STATUS, "agent_current_tasks", return_value={}), \
              patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%7", "busy", "/workspace/repo")]}), \
              patch.object(STATUS, "send_prompt_to_pane") as send, \

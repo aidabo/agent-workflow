@@ -113,6 +113,21 @@ def review_poll_lock():
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
+@contextlib.contextmanager
+def pane_send_lock():
+    """Serialize assignment and human-selected prompt sends across monitors."""
+    state_dir = review_state_dir()
+    lock_path = state_dir / "monitor-pane-send.lock"
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with lock_path.open("a", encoding="utf-8") as lock:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
 def review_snapshot_path() -> Path:
     return review_state_dir() / "monitor-review-status.txt"
 
@@ -531,7 +546,7 @@ def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list
     selected = candidates[int(key) - 1]
     # Re-scan panes immediately before dispatch so an idle pane that became busy
     # or ambiguous while the menu was open never receives the prompt.
-    with PANE_SEND_LOCK:
+    with pane_send_lock():
         current_root = state_root()
         current_options = workflow_review_prompt_options(
             state_records("requirements", current_root), state_records("plans", current_root),
@@ -745,7 +760,6 @@ def advance_status_command(workspace: str, state_root: str, agents: list[str]) -
 
 
 DELIVERED_ASSIGNMENT_IDS: set[str] = set()
-PANE_SEND_LOCK = threading.Lock()
 
 
 def deliver_assignment_events(workspace: str, state_root: str, agents: list[str],
@@ -759,6 +773,7 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         delay = 0.3
     if not math.isfinite(delay) or delay < 0:
         delay = 0.3
+    delay = min(delay, 2.0)
     for agent in agents:
         rows = panes.get(agent, [])
         if not rows or not any(row[1] == "idle" for row in rows):
@@ -789,7 +804,7 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         assignment_id = event.get("assignment_id")
         if not isinstance(assignment_id, str) or not assignment_id:
             continue
-        with PANE_SEND_LOCK:
+        with pane_send_lock():
             fresh_rows = agent_pane_states().get(agent, [])
             pane_id = idle_delivery_target(fresh_rows, workspace, event.get("repo_dir"))
             if not pane_id:
