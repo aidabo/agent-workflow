@@ -747,6 +747,7 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual([(item["plan_id"], item["agent"]) for item in options], [("plan-one", "codex")])
         self.assertIn("HEAD " + "a" * 40, options[0]["prompt"])
         self.assertIn("plan plan-one", options[0]["prompt"])
+        self.assertIn("あなたは不足reviewer（codex）です", options[0]["prompt"])
 
     def test_review_prompt_candidates_require_unique_idle_pane_in_target_repo(self):
         option = {"plan_id": "plan-one", "agent": "codex", "repo_dir": "/workspace/repo", "prompt": "review"}
@@ -769,6 +770,9 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIsNone(STATUS.review_prompt_pane_target(
             [("%3", "idle", "/workspace/repo")], "/workspace", None,
         ))
+        self.assertEqual(STATUS.review_prompt_delivery_candidates(
+            [option], {"codex": [("%1", "idle", "/workspace/repo")]}, "/workspace", {"codex"},
+        ), [])
 
     def test_review_prompt_menu_sends_selected_text_to_rechecked_target(self):
         read_fd, write_fd = os.pipe()
@@ -778,6 +782,8 @@ class MonitorFrameTests(unittest.TestCase):
                   "repo_dir": "/workspace/repo", "prompt": "exact review request"}
         with patch.object(STATUS, "workflow_review_prompt_options", return_value=[option]), \
              patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+             patch.object(STATUS, "agent_current_tasks", return_value={}), \
+             patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%7", "idle", "/workspace/repo")]}), \
              patch.object(STATUS, "send_prompt_to_pane", return_value=(True, "sent")) as send, \
              patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
@@ -796,6 +802,8 @@ class MonitorFrameTests(unittest.TestCase):
                   "repo_dir": "/workspace/repo", "prompt": "exact review request"}
         with patch.object(STATUS, "workflow_review_prompt_options", return_value=[option]), \
              patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+             patch.object(STATUS, "agent_current_tasks", side_effect=[{}, {"codex": {"task_id": "active"}}]), \
+             patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%7", "busy", "/workspace/repo")]}), \
              patch.object(STATUS, "send_prompt_to_pane") as send, \
              patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
@@ -804,6 +812,25 @@ class MonitorFrameTests(unittest.TestCase):
             )
         os.close(read_fd)
         self.assertIn("未送信", result)
+        send.assert_not_called()
+
+    def test_review_prompt_menu_rechecks_task_ownership_before_send(self):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b"1")
+        os.close(write_fd)
+        option = {"label": "I02-P01", "plan_id": "plan-one", "agent": "codex",
+                  "repo_dir": "/workspace/repo", "prompt": "exact review request"}
+        with patch.object(STATUS, "workflow_review_prompt_options", return_value=[option]), \
+             patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+             patch.object(STATUS, "agent_current_tasks", side_effect=[{}, {"codex": {"task_id": "active"}}]), \
+             patch.object(STATUS, "task_records", return_value=[]), \
+             patch.object(STATUS, "send_prompt_to_pane") as send, \
+             patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
+            result = STATUS.choose_and_send_review_prompt(
+                read_fd, [], [], [], "/workspace", {"codex": [("%7", "idle", "/workspace/repo")]},
+            )
+        os.close(read_fd)
+        self.assertIn("task進行中", result)
         send.assert_not_called()
 
     def test_send_prompt_to_pane_pastes_exact_text_before_submit(self):
@@ -822,6 +849,31 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(calls[1][0][0:3], ["tmux", "paste-buffer", "-p"])
         self.assertIn("%8", calls[1][0])
         self.assertEqual(calls[2][0], ["tmux", "send-keys", "-t", "%8", "C-m"])
+
+    def test_send_prompt_to_pane_does_not_submit_after_load_or_paste_failure(self):
+        for failed_index in (0, 1):
+            calls = []
+
+            def runner(command, **kwargs):
+                calls.append(command)
+                return SimpleNamespace(returncode=int(len(calls) - 1 == failed_index), stdout="",
+                                       stderr="failed" if len(calls) - 1 == failed_index else "")
+
+            ok, _message = STATUS.send_prompt_to_pane("%8", "exact prompt", runner=runner)
+            self.assertFalse(ok)
+            self.assertNotIn(["tmux", "send-keys", "-t", "%8", "C-m"], calls)
+
+    def test_send_prompt_to_pane_clears_paste_when_submit_fails(self):
+        calls = []
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return SimpleNamespace(returncode=int(command[-1] == "C-m"), stdout="", stderr="failed")
+
+        with patch.object(STATUS.time, "sleep"):
+            ok, _message = STATUS.send_prompt_to_pane("%8", "exact prompt", runner=runner)
+        self.assertFalse(ok)
+        self.assertEqual(calls[-1], ["tmux", "send-keys", "-t", "%8", "C-c"])
 
     def test_auto_assignment_uses_only_unique_idle_worker_panes(self):
         panes = {
@@ -1118,7 +1170,8 @@ class MonitorFrameTests(unittest.TestCase):
         ]
         STATUS.DELIVERED_ASSIGNMENT_IDS.clear()
         panes = {"codex": [("%1", "idle", "/workspace/a"), ("%2", "idle", "/workspace/b")]}
-        with patch.object(STATUS.subprocess, "run", side_effect=responses) as run, \
+        with patch.object(STATUS, "agent_pane_states", return_value=panes), \
+             patch.object(STATUS.subprocess, "run", side_effect=responses) as run, \
              patch.object(STATUS.time, "sleep"):
             STATUS.deliver_assignment_events("/workspace", "/state", ["codex"], panes)
         self.assertTrue(any(call.args[0][:3] == ["tmux", "paste-buffer", "-p"]

@@ -265,7 +265,7 @@ life または next_action が欠落した非cross-reviewの設計taskは tracki
 
 ## monitorがしないこと
 
-- monitorは一般的なpane操作を行わない。例外として、設定済みagentの一意なidle paneへ、検証済みassignment eventだけを自動配送する。再起動時のresume prompt投入はlauncherが担当する。
+- monitorは一般的なpane操作を行わない。自動配送は、設定済みagentの一意なidle paneへの検証済みassignment eventだけとする。人が`i`メニューで不足review文面と宛先を明示選択した場合に限り、同一repo内の一意なidle reviewer paneへ手動送信できる。current taskを持つproviderは候補から除外し、送信直前にも再確認する。手動送信とassignment配送は共通lockで直列化する。再起動時のresume prompt投入はlauncherが担当する。
 - PRを自動mergeしない
 - taskを人の承認なしにcodingへ進めない
 - screenshotを外部APIへ自動uploadしない

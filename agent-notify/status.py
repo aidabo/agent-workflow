@@ -422,10 +422,12 @@ def workflow_review_prompt_options(requirements: list[dict], plans: list[dict], 
 
 
 def review_prompt_delivery_candidates(options: list[dict], panes: dict[str, list[tuple[str, str, str]]],
-                                      workspace: str) -> list[dict]:
+                                      workspace: str, active_agents: set[str] | None = None) -> list[dict]:
     """Attach a unique idle worker pane to each sendable review prompt."""
     candidates = []
     for option in options:
+        if active_agents and option["agent"] in active_agents:
+            continue
         pane_id = review_prompt_pane_target(panes.get(option["agent"], []), workspace, option.get("repo_dir"))
         if pane_id:
             candidates.append({**option, "pane_id": pane_id})
@@ -487,7 +489,9 @@ def send_prompt_to_pane(pane_id: str, prompt: str, *, runner=subprocess.run, del
         sent = runner(["tmux", "send-keys", "-t", pane_id, "C-m"],
                       capture_output=True, text=True, timeout=5, check=False)
         if sent.returncode != 0:
-            return False, sent.stderr.strip() or "prompt pasted but submit key failed"
+            runner(["tmux", "send-keys", "-t", pane_id, "C-c"],
+                   capture_output=True, text=True, timeout=5, check=False)
+            return False, sent.stderr.strip() or "submit key failed; pasted prompt cleared"
         return True, "sent"
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, str(exc)
@@ -498,7 +502,10 @@ def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list
     """Show a numbered destination menu; a number key confirms and sends one prompt."""
     options = workflow_review_prompt_options(requirements, plans, tasks)
     terminal = shutil.get_terminal_size((120, 24))
-    candidates = review_prompt_delivery_candidates(options, panes, workspace)[:min(9, max(1, (terminal.lines - 4) // 2))]
+    active_agents = set(agent_current_tasks(records=tasks))
+    candidates = review_prompt_delivery_candidates(
+        options, panes, workspace, active_agents,
+    )[:min(9, max(1, (terminal.lines - 4) // 2))]
     lines = ["不足reviewの入力文を送信", "repoが一致する一意な待機paneへ送ります。番号で送信、Escで取消。"]
     for index, item in enumerate(candidates, 1):
         lines.append(f" {index}. {item['label']} → {item['agent']} pane {item['pane_id']}")
@@ -524,12 +531,16 @@ def choose_and_send_review_prompt(fd: int, plans: list[dict], requirements: list
     selected = candidates[int(key) - 1]
     # Re-scan panes immediately before dispatch so an idle pane that became busy
     # or ambiguous while the menu was open never receives the prompt.
-    current_pane = review_prompt_pane_target(
-        agent_pane_states().get(selected["agent"], []), workspace, selected.get("repo_dir"),
-    )
-    if current_pane != selected["pane_id"]:
-        return f"{selected['label']} → {selected['agent']} paneが一意に待機していないため未送信"
-    ok, detail = send_prompt_to_pane(selected["pane_id"], selected["prompt"])
+    with PANE_SEND_LOCK:
+        current_tasks = task_records(state_root())
+        if selected["agent"] in agent_current_tasks(records=current_tasks):
+            return f"{selected['label']} → {selected['agent']} はtask進行中のため未送信"
+        current_pane = review_prompt_pane_target(
+            agent_pane_states().get(selected["agent"], []), workspace, selected.get("repo_dir"),
+        )
+        if current_pane != selected["pane_id"]:
+            return f"{selected['label']} → {selected['agent']} paneが一意に待機していないため未送信"
+        ok, detail = send_prompt_to_pane(selected["pane_id"], selected["prompt"])
     return (f"{selected['label']} → {selected['agent']} pane {selected['pane_id']} に送信"
             if ok else f"{selected['label']} の送信失敗: {short_text(detail, 120)}")
 
@@ -724,6 +735,7 @@ def advance_status_command(workspace: str, state_root: str, agents: list[str]) -
 
 
 DELIVERED_ASSIGNMENT_IDS: set[str] = set()
+PANE_SEND_LOCK = threading.Lock()
 
 
 def deliver_assignment_events(workspace: str, state_root: str, agents: list[str],
@@ -767,34 +779,36 @@ def deliver_assignment_events(workspace: str, state_root: str, agents: list[str]
         assignment_id = event.get("assignment_id")
         if not isinstance(assignment_id, str) or not assignment_id:
             continue
-        pane_id = idle_delivery_target(rows, workspace, event.get("repo_dir"))
-        if not pane_id:
-            continue
-        buffer_name = f"agent-workflow-{assignment_id}"
-        prompt = assignment_prompt(event, workspace, state_root)
-        loaded = subprocess.run(
-            ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if loaded.returncode != 0:
-            continue
-        pasted = subprocess.run(
-            ["tmux", "paste-buffer", "-p", "-b", buffer_name, "-t", pane_id, "-d"],
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if pasted.returncode != 0:
-            continue
-        time.sleep(delay)
-        sent = subprocess.run(
-            ["tmux", "send-keys", "-t", pane_id, "C-m"],
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        if sent.returncode != 0:
-            subprocess.run(
-                ["tmux", "send-keys", "-t", pane_id, "C-c"],
+        with PANE_SEND_LOCK:
+            fresh_rows = agent_pane_states().get(agent, [])
+            pane_id = idle_delivery_target(fresh_rows, workspace, event.get("repo_dir"))
+            if not pane_id:
+                continue
+            buffer_name = f"agent-workflow-{assignment_id}"
+            prompt = assignment_prompt(event, workspace, state_root)
+            loaded = subprocess.run(
+                ["tmux", "load-buffer", "-b", buffer_name, "-"], input=prompt,
                 capture_output=True, text=True, timeout=5, check=False,
             )
-            continue
+            if loaded.returncode != 0:
+                continue
+            pasted = subprocess.run(
+                ["tmux", "paste-buffer", "-p", "-b", buffer_name, "-t", pane_id, "-d"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            if pasted.returncode != 0:
+                continue
+            time.sleep(delay)
+            sent = subprocess.run(
+                ["tmux", "send-keys", "-t", pane_id, "C-m"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            if sent.returncode != 0:
+                subprocess.run(
+                    ["tmux", "send-keys", "-t", pane_id, "C-c"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                continue
         DELIVERED_ASSIGNMENT_IDS.add(assignment_id)
         marked = subprocess.run(
             workflow_status_command(
