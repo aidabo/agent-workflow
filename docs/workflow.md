@@ -12,21 +12,32 @@ flowchart TD
   S --> P[summary + plan + task artifacts]
   P --> DPR[workflow単位のdocs PR]
   DPR --> CR[agent cross-review]
-  CR -->|指摘| P
-  CR -->|APPROVE / auto_plan_to_assign=false| DH[人がdocs PRをmerge]
+  CR -->|review不足 / HEAD変更| WAIT[不足reviewを完了し現行HEADで再判定]
+  WAIT --> CR
+  CR -->|CHANGES_REQUESTED| FIX[指摘をfollow-up修正]
+  FIX --> DPR
+  CR -->|全員APPROVE| GATE{自動承認条件を満たす?}
+  CR -->|全員review済み・COMMENT| COMMENT[人がCOMMENTを確認]
+  COMMENT -->|承認できる| GATE
+  COMMENT -->|修正が必要| FIX
+  GATE -->|いいえ: auto=false または high/unknown risk| DH[人がdocs PRをmerge]
   DH --> PA[人がplan approve]
-  CR -->|APPROVE / low-medium / auto_plan_to_assign=true| AP[controller plan approve]
-  CR -->|high/unknown risk or review limit| H[人の判断]
-  PA --> TL[task分割・自動割り当て]
+  GATE -->|はい: auto=true かつ low/medium risk| AP[controller plan approve]
+  PA --> TL[task分割・割り当て]
   AP --> TL
+  CR -->|review完了前にdocs PRをmerge| H[NEEDS_HUMAN: mergeだけでは承認しない]
+  H -->|不足reviewを merged HEAD で再実施・同期| CR
+  H -->|保留| HOLD[planはdraft / task未割当のまま停止]
+  HOLD -->|人が再開指示| H
+  CR -->|high/unknown risk・review上限| H
   TL --> C[coding]
   C --> T[test]
   T --> PR[code PR]
   PR --> REV[cross-review]
   REV -->|APPROVE| CH[人のcode確認・merge]
   REV -->|CHANGES_REQUESTED| C
-  REV -->|NEEDS YOU / max rounds| H[人の判断]
-  H -->|再開| C
+  REV -->|NEEDS YOU / max rounds| CODEH[人の判断]
+  CODEH -->|修正・再レビュー| C
   C -.重要イベント.-> CP[checkpoint]
   CP -->|再起動後| RS[resume prompt]
   RS --> C
@@ -36,8 +47,9 @@ flowchart TD
 ```
 
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
-同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればorchestratorへ返してplan-workを再開する。
-既定では人がdocs PRをmergeし、cross-review後にplanをapproveする。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADのreview条件を満たすplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
+同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればfollow-up修正後のHEADを再レビューする。全員の現行HEAD reviewが揃うまでmerge・承認へ進まない。
+既定では人がdocs PRをmergeし、cross-review後にplanをapproveする。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADの全員APPROVE・findingsなしのplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
+レビュー完了前にdocs PRがmergeされた場合、mergeを承認とみなさず`NEEDS_HUMAN`で停止する。不足reviewはmerged HEADを対象にread-onlyで補完してreview状態を同期する。計画を保留する場合はdraftのまま実装taskを未割当に保ち、merge・retry・plan approveを行わない。Monitorの`入力文`はpaneへ貼るための案内であり、自動送信や承認操作はしない。
 
 仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
 図の動画線は、実線を「承認済みplanから生成開始」、点線を「spec／plan／taskを説明材料として参照」とする。

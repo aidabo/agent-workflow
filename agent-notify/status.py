@@ -937,9 +937,26 @@ def color_workflow_header(line: str) -> str:
 def color_human_next_action(line: str) -> str:
     """Make explicit human actions distinct from automatic agent steps."""
     plain = ANSI.sub("", line)
-    if "人:" in plain or "人が" in plain or "人の操作:" in plain or plain.lstrip().startswith("コマンド:"):
+    command_label = "コマンド:"
+    if plain.lstrip().startswith(command_label):
+        before, marker, command = line.partition(command_label)
+        if marker and command.strip():
+            return f"{before}{YELLOW}{BOLD}{marker}{RESET}{MAGENTA}{BOLD}{command}{RESET}"
+    if ("人:" in plain or "人が" in plain or "人の操作:" in plain
+            or "入力文・" in plain or plain.lstrip().startswith("コマンド:")):
         return f"{YELLOW}{BOLD}{line}{RESET}"
     return line
+
+
+def color_human_command_tail(line: str) -> str:
+    """Highlight a runnable command embedded in a human-attention detail."""
+    match = re.search(
+        r"(?<![\w-])(?:@orch\s+(?:status|summary|task|assign|plan|review)|agent-status)\b(?:\s+.*)?$",
+        line,
+    )
+    if not match:
+        return line
+    return f"{line[:match.start()]}{MAGENTA}{BOLD}{line[match.start():]}{RESET}"
 
 
 def color_workflow_warning(line: str) -> str:
@@ -1013,13 +1030,13 @@ def color_workflow_list_line(line: str) -> str:
              else MAGENTA if line.startswith("◇") else GREEN if line.startswith("✓")
              else DIM if line.startswith("○") else "")
     if not color:
-        return line
+        return color_human_command_tail(line)
     badge, separator, remainder = line.partition("  ")
     styled = f"{color}{badge}{RESET}{separator}{remainder}"
     if line.startswith("◆") and "人 ·" in styled:
         before, marker, after = styled.rpartition("人 ·")
-        return f"{before}{YELLOW}{BOLD}{marker}{after}{RESET}"
-    return styled
+        styled = f"{before}{YELLOW}{BOLD}{marker}{after}{RESET}"
+    return color_human_command_tail(styled)
 
 
 def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents: list[str],

@@ -300,7 +300,22 @@ class MonitorFrameTests(unittest.TestCase):
     def test_human_next_action_has_distinct_color(self):
         line = "  現在: draft | 次=人:内容確認→approve"
         self.assertIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action(line))
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action("  P01 入力文・不足review: merged HEADを再レビュー"))
         self.assertNotIn(STATUS.YELLOW + STATUS.BOLD, STATUS.color_human_next_action("  現在: review確認待ち | 次=agent作業"))
+
+    def test_human_command_tail_highlights_supported_commands_without_changing_text(self):
+        for line in (
+            "  plan確認: @orch summary --plan-id plan-one",
+            "  操作: agent-status workflow-review-sync --plan-id plan-one",
+            f"  既存色 {STATUS.CYAN}説明{STATUS.RESET} @orch task task-one",
+        ):
+            colored = STATUS.color_human_command_tail(line)
+            self.assertIn(STATUS.MAGENTA + STATUS.BOLD, colored)
+            self.assertEqual(STATUS.ANSI.sub("", colored), STATUS.ANSI.sub("", line))
+        plain = "  説明だけで実行commandはありません"
+        self.assertEqual(STATUS.color_human_command_tail(plain), plain)
+        command_row = STATUS.color_human_next_action("  コマンド: @orch summary --plan-id plan-one")
+        self.assertIn(STATUS.MAGENTA + STATUS.BOLD, command_row)
     def test_review_row_allocation_has_medium_pane_boundary(self):
         self.assertEqual(STATUS.preferred_review_rows(10, 30), 7)
         self.assertEqual(STATUS.preferred_review_rows(10, 39), 9)
@@ -596,6 +611,29 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("計画 plan", rendered)
         self.assertIn("次=agent:指摘修正→再レビュー", rendered)
         self.assertNotIn("案内:", rendered)
+
+    def test_normal_width_flow_keeps_and_colors_human_review_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plans").mkdir()
+            (root / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan-merged", "status": "draft", "task_ids": [],
+                "ai_review": {"status": "needs_human", "pr_state": "MERGED", "missing_reviewers": ["codex"]},
+                "workflow_automation": {"blocked": {"source": "plan_review", "head_sha": "a" * 40,
+                                                        "reason": "docs PR merged before review completion",
+                                                        "retryable": False}},
+            }))
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                 patch.object(STATUS, "task_records", return_value=[]), \
+                 patch.object(STATUS, "agent_lines", return_value=[]), \
+                 patch.object(STATUS.sys, "stdout", _TTY()), \
+                 patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size((120, 40))):
+                colored = STATUS.frame(_EmptyReviews())
+            rendered = STATUS.ANSI.sub("", colored)
+        line = next(line for line in rendered.splitlines() if "@orch summary --plan-id plan-merged" in line)
+        self.assertIn("人の操作: 確認:", line)
+        self.assertIn("次=不足review補完 / 保留", line)
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD, colored)
 
     def test_plan_work_notice_keeps_review_rows_visible(self):
         with patch.object(STATUS, "PLAN_WORK_NOTICE", "待機: plan (malformed_plan)"), \
