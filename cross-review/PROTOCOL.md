@@ -66,6 +66,7 @@
   - 処理したら、その `*.txt` と `*.txt.notified` を消す。
 - **ユーザーの現在の指示を優先する。** 別の作業中に届いたら、区切りで対応する。
 - **主taskをレビューで置き換えない。** review通知は副作業として処理し、作業開始時に主taskの`task_id`・branch・next action・phaseを再確認する。レビューの開始・完了で`current_task_id`、phase/state、担当paneを変更せず、必要ならreview専用subagent/worktreeへ委任する。レビュー後は主taskのcheckpoint／PR／headを再照合する。
+- 人がmonitorの`i`メニューで「不足review」文面と宛先を明示選択した場合だけ、同一repo内の一意なidle paneへ送信できる。宛先providerにcurrent taskがある場合は送らず、送信直前にtask所有とpane状態を再確認する。通常のcross-review通知・自動処理はこの例外を使わず、引き続き専用backend/subagentとreview worktreeで実施する。
 - **秘密の値（`secrets✗`）の指摘は必ず直す。** 値をコードから消すだけでなく、その鍵・パスワードは漏れたものとして
   ユーザーに伝え、無効化と再発行を頼む（git の履歴と公開された PR に残るため）。
 - **全員が APPROVE なら、もう push しない。** 低（[低]）の指摘は直さず、必要なら「後で対応」と PR コメントに書くだけ
@@ -83,11 +84,12 @@
 
 ## 3. してはいけないこと
 
-- 他のエージェントの tmux pane に send-keys しない。連絡は inbox と PR コメントで行う
+- 他のエージェントの tmux pane に send-keys しない（ただし上記の人が明示選択するmonitor `i` の不足review依頼を除く）。通常の連絡は inbox と PR コメントで行う
   （通知の 1 行は notify.sh が、相手が手すきのときだけ送る）。
 - **進行中taskをレビューで中断しない。** cross-reviewはreview専用worktree上のsubagentまたは
   background processで実行し、通常のagent作業paneをreviewerへ切り替えたり、review promptを
-  `send-keys`したりしない。結果はinboxへ保存し、作業paneへの通知はidle時だけにする。
+  `send-keys`したりしない。monitor `i` の例外でもcurrent taskを持つprovider paneは除外する。
+  結果はinboxへ保存し、作業paneへの通知はidle時だけにする。
 - 計画・設計のdocs PRも同じreview backendを使う。plan-workのworker taskや、人がpaneへ入力した主taskの
   `current_task_id`・checkpoint・paneをreview開始/終了で変更しない。
 - cross-reviewの開始・完了を理由に、agent indexの`current_task_id`や進行taskのphase/stateを

@@ -383,7 +383,7 @@ def plan_action_label(action: str | None) -> str:
     if action.startswith("agent:計画task割当待ち"):
         return "agent:計画task割当待ち"
     if "再レビュー" in action:
-        return "agent:指摘修正→再レビュー"
+        return "人:指摘対応を依頼→再レビュー" if action.startswith("人:") else "agent:指摘修正→再レビュー"
     if action.startswith("plan review待ち"):
         return "agent:review結果待ち"
     if action.startswith("plan review準備中"):
@@ -607,7 +607,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         elif blocked or human_action or review.get("status") == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
             label = plan_action_label(action) if action else "review指摘を確認"
-            next_step = ("人 · 不足review確認→判断（承認保留）" if merged_before_review_complete(plan) else
+            next_step = ("人 · 不足review確認→判断（承認保留）: 再実施 / 保留を選択" if merged_before_review_complete(plan) else
+                         "人 · review指摘/COMMENT確認（承認保留）: 承認 / 修正判断" if review.get("pr_state") == "MERGED" and review.get("status") == "needs_human" else
                          "人 · dirty worktree確認→retry" if blocked.get("no_docs_pr") and "dirty" in str(blocked.get("reason") or "").lower() else
                          "人 · docs PR未生成→停止理由確認" if blocked.get("no_docs_pr") else
                          "人 · 停止理由を確認" if blocked else
@@ -631,12 +632,15 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             continue
         status = task.get("state")
         progress = task.get("task_status")
+        done_with_unmet_evidence = ((status == "done" or progress == "done")
+                                    and task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"))
         parent_plan = plans_by_id.get(task.get("plan_id"), {})
         unapproved = bool(parent_plan) and parent_plan.get("status") != "approved" and not task.get("plan_work")
-        if unapproved and not show_all and status not in {"stale", "blocked", "waiting_user", "needs_human"}:
+        if (unapproved and not show_all and not done_with_unmet_evidence
+                and status not in {"stale", "blocked", "waiting_user", "needs_human"}):
             continue
-        if task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"):
-            group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · PR完了≠実測完了、未達範囲を確認"
+        if done_with_unmet_evidence:
+            group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · PR完了≠証拠未達、task詳細を確認"
         elif status == "done" or progress == "done":
             group, badge, next_step = "Done", "✓ DONE", "bot · 次taskを評価"
         elif (status == "stale" and task.get("plan_work") is True
@@ -646,6 +650,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
             next_step = "人 · @orch taskで割当を確認" if status == "stale" else "人 · @orch taskで停止理由を確認"
+        elif task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"):
+            group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 停止理由を確認"
         elif task.get("agent") or status == "busy" or progress == "in_progress":
             group, badge = "Active", "● IN PROGRESS"
             next_step = "agent · 計画docs・review" if task.get("plan_work") else "agent · 実装・test → PR"
@@ -741,7 +747,31 @@ def merged_before_review_complete(plan: dict) -> bool:
     blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
     review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
     return (blocked.get("source") == "plan_review" and review.get("pr_state") == "MERGED"
-            and review.get("status") == "needs_human")
+            and review.get("status") == "needs_human" and bool(review.get("missing_reviewers")))
+
+
+def plan_review_input_prompts(label: str, plan: dict, docs: str) -> list[tuple[str, str]]:
+    """Return paste-ready pane prompts for review recovery decisions."""
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    plan_id = copyable_id(plan.get("plan_id", "?"))
+    head = review.get("head_sha") or review.get("reviewed_head") or "merged HEAD"
+    if merged_before_review_complete(plan):
+        missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
+        reviewers = ", ".join(str(value) for value in missing) or "不足reviewer"
+        return [
+            ("入力文・不足review",
+             f"{label}: あなたは不足reviewer（{reviewers}）です。merge済みHEAD {head} をread-onlyでreviewし、review metadataだけplan {plan_id} に同期してください。PR・branch・docsを変更せず、merge・retry・approve・assignは行わないでください。"),
+            ("入力文・保留",
+             f"{label}: 計画 {plan_id} を保留してください。draft / needs_human とtask未割当を維持し、不足reviewの解消を人が指示するまでPR変更・retry・approve・assignを行わないでください。"),
+        ]
+    if review.get("pr_state") == "MERGED" and review.get("status") == "needs_human":
+        return [
+            ("入力文・review確認",
+             f"{label}: {docs} のreview reportとCOMMENTを確認し、blocking指摘と受け入れ可能なCOMMENTを分けてplan {plan_id} の判断材料を報告してください。approve・retry・assignは行わないでください。"),
+            ("入力文・修正依頼",
+             f"{label}: merge済みdocs PR {docs} のreview指摘を解消するfollow-up docs taskを作成し、merge済み内容を含む最新mainから専用branchと新しいPRを作ってください。修正後HEADを再レビューし、既存PR・branchの変更・merge・plan approveは行わないでください。"),
+        ]
+    return []
 
 
 def interview_answer_needs_reconciliation(run: dict) -> bool:
@@ -777,7 +807,10 @@ def interview_attention_lines(label: str, run: dict, width: int) -> list[str]:
         return workflow_attention_entry(label, "回答履歴あり", "再回答せず担当agentに回答記録の照合を依頼", width)
     questions = run.get("questions") if isinstance(run.get("questions"), list) else []
     if run.get("state") == "awaiting_answer" and questions:
-        question = questions[-1]
+        answers = run.get("answers") if isinstance(run.get("answers"), list) else []
+        answered = {item.get("question_id") for item in answers if isinstance(item, dict)}
+        question = next((item for item in questions
+                         if isinstance(item, dict) and item.get("question_id") not in answered), questions[-1])
         text = question.get("text") if isinstance(question, dict) else ""
         if isinstance(text, str) and text.strip():
             entry = workflow_attention_entry(label, "質問", short_text(text, 90), width)
@@ -866,6 +899,8 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
                 entry.extend(workflow_attention_entry(label, "判断", "不足reviewの再実施を手配するか計画を保留。Phase 0の実測とGo判断までは承認しない", width))
             else:
                 entry.extend(workflow_attention_entry(label, "判断", "不足reviewの再実施を手配するか計画を保留。承認は保留", width))
+        for prompt_label, prompt in plan_review_input_prompts(label, plan, docs):
+            entry.extend(workflow_attention_entry(label, prompt_label, prompt, width))
         if command:
             entry.extend(workflow_attention_entry(label, "操作", command, width))
         entries[("plan", plan_id)] = entry
@@ -879,7 +914,7 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             requirement = requirements_by_id.get(plan.get("requirement_id"), {})
             if recoverable_stale_plan_work(task, plan, requirement, auto_assign_enabled):
                 continue
-        if task.get("state") in {"stale", "blocked", "waiting_user", "needs_human"} or task.get("task_status") == "needs_human":
+        if task.get("state") == "stale" or task.get("task_status") == "needs_human":
             entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
         elif task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"):
             entry = workflow_attention_entry(label, "未達理由", str(task["blocked_reason"]), width)
@@ -887,6 +922,8 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             if task.get("pr") and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", str(task.get("repo") or "")):
                 entry.extend(workflow_attention_entry(label, "成果物PR", f"https://github.com/{task['repo']}/pull/{task['pr']}", width))
             entries[("task", task_id)] = entry
+        elif task.get("state") in {"blocked", "waiting_user", "needs_human"}:
+            entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
         elif task.get("plan_work") is not True and task.get("pipeline_managed") is True \
                 and unassigned_reason(task, tasks_by_id, plans_by_id, tasks).startswith("依存PR未mergeでclose="):
             entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
@@ -1325,11 +1362,16 @@ def workflow_warning_line(plan_records: list[dict], width: int | None = None) ->
     if not target:
         return None
     plan, detail = target
-    next_action = ("docs PR再試行" if detail.startswith("docs PR creation failed") or "dirty_files=" in detail
-                   else "plan-work再開")
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    if merged_before_review_complete(plan):
+        next_action = "不足review確認→判断"
+    elif review.get("pr_state") == "MERGED" and review.get("status") == "needs_human":
+        next_action = "review指摘/COMMENT確認→判断"
+    else:
+        next_action = ("docs PR再試行" if detail.startswith("docs PR creation failed") or "dirty_files=" in detail
+                       else "plan-work再開")
     if width is None:
-        verbose_action = ("指摘を確認してplan-workを再開" if next_action == "plan-work再開"
-                          else next_action)
+        verbose_action = "指摘を確認してplan-workを再開" if next_action == "plan-work再開" else next_action
         return f"  ⚠ WARNING 人の判断が必要 | plan={workflow_plan_label(plan, 72, id_limit=30)} | {detail} | 次={verbose_action}"
     prefix = "  ⚠ WARNING | plan="
     suffix = f" | 次={next_action}"
@@ -1357,9 +1399,12 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
         return None
     plan, _detail = target
     if merged_before_review_complete(plan):
-        risk = "・Phase 0結果待ち" if plan.get("risk_level") == "high" else ""
-        return (f"  人の操作: docs PRの不足reviewを再実施するか計画保留を判断{risk}、承認保留"
-                f" | 計画確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}")
+        return (f"  人の操作: 確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}"
+                " | 次=不足review補完 / 保留（approve・retryしない）")
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    if review.get("pr_state") == "MERGED" and review.get("status") == "needs_human":
+        return (f"  人の操作: 確認: @orch summary --plan-id {copyable_id(plan.get('plan_id', '?'))}"
+                " | 次=COMMENT確認 / follow-up修正")
     automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
     blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
     if not blocked:

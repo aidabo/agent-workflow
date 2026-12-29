@@ -13,7 +13,7 @@ import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow ses
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, task_dependency_done, task_records, workflow_artifact_lines, workflow_attention_entries, workflow_display_id, workflow_docs_location, workflow_flow_line, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
+from agent_workflow.monitor_data import agent_current_tasks, display_width, format_orchestrator_lines, format_task_lines, interview_attention_lines, merged_before_review_complete, task_dependency_done, task_records, workflow_artifact_lines, workflow_attention_entries, workflow_display_id, workflow_docs_location, workflow_flow_line, workflow_human_action_line, workflow_list_lines, workflow_pipeline_lines, workflow_plan_label, workflow_selected_plan, workflow_table_widths, workflow_warning_line
 
 
 def attention_lines(requirements, plans, tasks, width, auto_assign_enabled=True):
@@ -218,6 +218,19 @@ class MonitorDataTests(unittest.TestCase):
         }])
         self.assertIn("@orch status", line)
         self.assertNotIn("--retry", line)
+
+    def test_merged_review_action_keeps_full_plan_command_in_narrow_frame(self):
+        plan_id = "plan-interview-01234567-89ab-cdef-0123-456789abcdef"
+        plan = {"plan_id": plan_id, "status": "draft", "ai_review": {
+            "status": "needs_human", "pr_state": "MERGED", "missing_reviewers": ["codex"]},
+            "workflow_automation": {"blocked": {"source": "plan_review", "head_sha": "a" * 40,
+                                                  "retryable": False}}}
+        with patch("agent_workflow.monitor_data.shutil.get_terminal_size", return_value=os.terminal_size((120, 24))):
+            lines = format_orchestrator_lines(records=[], plan_records=[plan], include_flow=False)
+        action = next(line for line in lines if line.startswith("  人の操作: 確認: @orch summary"))
+        self.assertIn(plan_id, action)
+        self.assertLess(action.index(plan_id), action.index("| 次="))
+        self.assertLessEqual(display_width(action), 120)
 
     def test_workflow_table_widths_expand_into_wide_terminal(self):
         self.assertEqual(workflow_table_widths(112), (28, 28, 40))
@@ -1570,7 +1583,8 @@ class MonitorDataTests(unittest.TestCase):
             manifest.write_text(json.dumps({"docs_pr": {"url": "https://github.com/owner/repo/pull/241"}}))
             plan = {"plan_id": "plan-one", "status": "draft", "repo": "owner/repo", "repo_dir": str(repo),
                     "risk_level": "high", "constraints": ["先行 Phase 0 の計測結果とGo判断が必要"],
-                    "ai_review": {"status": "needs_human", "pr_state": "MERGED", "missing_reviewers": ["codex"]},
+                    "ai_review": {"status": "needs_human", "pr_state": "MERGED", "head_sha": "a" * 40,
+                                  "missing_reviewers": ["codex"]},
                     "workflow_automation": {"blocked": {"source": "plan_review", "retryable": True,
                                                         "reason": "docs PR merged before cross-review was fully approved"}}}
             detail = "\n".join(workflow_attention_entries([], [plan], [], 180)[("plan", "plan-one")])
@@ -1581,9 +1595,27 @@ class MonitorDataTests(unittest.TestCase):
             self.assertIn("計画確認: @orch summary --plan-id plan-one", detail)
             self.assertIn("不足reviewの再実施を手配するか計画を保留", detail)
             self.assertIn("Phase 0の実測とGo判断までは承認しない", detail)
+            self.assertIn("入力文・不足review", detail)
+            self.assertIn("入力文・保留", detail)
+            self.assertIn("HEAD " + "a" * 40, detail)
             self.assertNotIn("--retry", detail)
             self.assertNotIn("@orch plan approve", detail)
-            self.assertIn("不足reviewを再実施するか計画保留を判断", workflow_human_action_line([plan]))
+            self.assertIn("人の操作: 確認: @orch summary --plan-id plan-one", workflow_human_action_line([plan]))
+            warning = workflow_warning_line([plan])
+            self.assertIn("不足review確認→判断", warning)
+            self.assertNotIn("plan-workを再開", warning)
+
+    def test_merged_docs_with_all_reviewers_present_points_to_findings(self):
+        plan = {"plan_id": "plan-one", "status": "draft", "ai_review": {
+            "status": "needs_human", "pr_state": "MERGED", "missing_reviewers": []},
+            "workflow_automation": {"blocked": {"source": "plan_review", "retryable": False}}}
+        self.assertFalse(merged_before_review_complete(plan))
+        detail = "\n".join(workflow_attention_entries([], [plan], [], 180)[("plan", "plan-one")])
+        self.assertIn("入力文・review確認", detail)
+        self.assertIn("入力文・修正依頼", detail)
+        self.assertIn("merge済み内容を含む最新mainから専用branch", detail)
+        self.assertIn("@orch summary --plan-id plan-one", workflow_human_action_line([plan]))
+        self.assertIn("COMMENT確認 / follow-up修正", workflow_human_action_line([plan]))
 
     def test_done_task_with_unmet_evidence_is_not_hidden_in_done(self):
         task = {"task_id": "inventory", "state": "done", "task_status": "done",
@@ -1592,10 +1624,38 @@ class MonitorDataTests(unittest.TestCase):
         details = workflow_attention_entries([], [], [task], 180)
         rendered = "\n".join(workflow_list_lines([], [], [task], 180, 15, human_details=details)[0])
         self.assertIn("◆ NEEDS YOU", rendered)
-        self.assertIn("PR完了≠実測完了", rendered)
+        self.assertIn("PR完了≠証拠未達", rendered)
         self.assertIn("未達理由: HTTP実測が未達", rendered)
         self.assertIn("@orch task inventory", rendered)
         self.assertIn("https://github.com/owner/repo/pull/243", rendered)
+
+    def test_blocked_lifecycle_detail_keeps_reason_and_pr_url(self):
+        task = {"task_id": "blocked-evidence", "state": "blocked", "task_status": "blocked",
+                "lifecycle_status": "blocked", "blocked_reason": "permission evidence missing",
+                "pr": 243, "repo": "owner/repo"}
+        details = workflow_attention_entries([], [], [task], 180)
+        rendered = "\n".join(details[("task", "blocked-evidence")])
+        self.assertIn("permission evidence missing", rendered)
+        self.assertIn("@orch task blocked-evidence", rendered)
+        self.assertIn("https://github.com/owner/repo/pull/243", rendered)
+
+    def test_lifecycle_blocked_non_done_tasks_keep_specific_action(self):
+        tasks = [
+            {"task_id": "stale", "state": "stale", "lifecycle_status": "blocked", "blocked_reason": "heartbeat"},
+            {"task_id": "blocked", "state": "blocked", "lifecycle_status": "blocked", "blocked_reason": "permission"},
+        ]
+        rendered = "\n".join(workflow_list_lines([], [], tasks, 180, 12)[0])
+        self.assertIn("割当を確認", rendered)
+        self.assertIn("停止理由を確認", rendered)
+        self.assertNotIn("PR完了≠", rendered)
+
+    def test_done_lifecycle_blocked_task_under_draft_plan_remains_visible(self):
+        plan = {"plan_id": "plan-one", "status": "draft"}
+        task = {"task_id": "done-evidence", "plan_id": "plan-one", "state": "done", "task_status": "done",
+                "lifecycle_status": "blocked", "blocked_reason": "evidence pending"}
+        rendered = "\n".join(workflow_list_lines([], [plan], [task], 180, 12)[0])
+        self.assertIn("◆ NEEDS YOU", rendered)
+        self.assertIn("PR完了≠証拠未達", rendered)
 
     def test_unlinked_interview_and_untracked_task_show_read_only_checks(self):
         run = {"run_id": "run-one", "state": "awaiting_answer", "questions": [{"text": "どちらの案ですか？"}]}
@@ -1621,6 +1681,15 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("担当agentに回答記録の照合を依頼", rendered)
         self.assertIn("再回答せず担当agentに回答記録の照合を依頼", rendered)
         self.assertNotIn("質問に回答", rendered)
+
+    def test_interview_uses_first_unanswered_question(self):
+        run = {"run_id": "run-one", "state": "awaiting_answer",
+               "questions": [{"question_id": "q-1", "text": "First question"},
+                             {"question_id": "q-2", "text": "Second question"}],
+               "answers": [{"question_id": "q-2", "value": "answered"}]}
+        rendered = "\n".join(interview_attention_lines("I01", run, 180))
+        self.assertIn("First question", rendered)
+        self.assertNotIn("Second question", rendered)
 
     def test_colliding_display_ids_keep_each_plan_and_task_command_with_its_own_row(self):
         plans = [{"plan_id": f"plan-monitor-redesign-{suffix}", "status": "draft", "title": suffix,
