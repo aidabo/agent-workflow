@@ -2,8 +2,8 @@
 
 - plan_id: `plan-interview-2c874345-152d-436b-9637-d59504cb8219`
 - requirement_id: `interview-2c874345-152d-436b-9637-d59504cb8219`
-- status: `draft`
-- review: `changes_requested`
+- status: `approved`
+- review: `approved` (docs PR #219, reviewed head `2b5f7a965f8d5a9e3a5c193083d042ca5e148529`, Claude and DeepSeek)
 
 ## 目的
 

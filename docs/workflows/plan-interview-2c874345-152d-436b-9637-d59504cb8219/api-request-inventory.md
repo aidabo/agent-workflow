@@ -6,6 +6,13 @@
 - 未確認: t01 の実設定・手動停止の現状、他 machine、経路別 HTTP request 数と取得時間。
 - 次: t01 の接続先を確認し、まず設定だけで変えられる monitor 周期を同じ観測窓で比較する。
 
+## Verification IDs
+
+| ID | 確認内容 | evidence |
+|---|---|---|
+| GH-INV-01 | machine・process・repo・operation ごとのAPI発生源を棚卸しし、未確認範囲を0件扱いしない | 「観測範囲と machine」「process・repo・operation 別の発生源」および実測ファクト表 |
+| GH-INV-02 | 同一条件でbaselineと変更案の送信request数、抑止数、検知遅延を比較する | 「同一条件の削減比較」と実測収集表。現時点の比較は試算で、実測は未完了 |
+
 ## 観測範囲と machine
 
 | machine | 対象 repo | 起動・停止の証拠 | 確度と不足 |
