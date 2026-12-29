@@ -942,7 +942,8 @@ def color_human_next_action(line: str) -> str:
         before, marker, command = line.partition(command_label)
         if marker and command.strip():
             return f"{before}{YELLOW}{BOLD}{marker}{RESET}{MAGENTA}{BOLD}{command}{RESET}"
-    if "人:" in plain or "人が" in plain or "人の操作:" in plain or plain.lstrip().startswith("コマンド:"):
+    if ("人:" in plain or "人が" in plain or "人の操作:" in plain
+            or "入力文・" in plain or plain.lstrip().startswith("コマンド:")):
         return f"{YELLOW}{BOLD}{line}{RESET}"
     return line
 
