@@ -375,6 +375,7 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.decode_monitor_key("\x1b[B"), "down")
         self.assertEqual(STATUS.decode_monitor_key("\x1b"), "pending")
         self.assertEqual(STATUS.decode_monitor_key("A"), "toggle")
+        self.assertEqual(STATUS.decode_monitor_key("i"), "send_review_prompt")
         self.assertEqual(STATUS.decode_monitor_key("G"), "end")
 
     def test_frame_names_the_review_plan_assignment_and_execution_sections(self):
@@ -732,6 +733,95 @@ class MonitorFrameTests(unittest.TestCase):
             STATUS.idle_delivery_target([("%7", "idle", "/workspace/repo")], "/workspace", "repo"),
             "%7",
         )
+
+    def test_review_prompt_options_include_only_one_known_missing_reviewer(self):
+        base = {"status": "draft", "repo_dir": "/workspace/repo",
+                "ai_review": {"status": "needs_human", "pr_state": "MERGED", "head_sha": "a" * 40},
+                "workflow_automation": {"blocked": {"source": "plan_review"}}}
+        plans = [
+            {**base, "plan_id": "plan-one", "ai_review": {**base["ai_review"], "missing_reviewers": ["codex"]}},
+            {**base, "plan_id": "plan-two", "ai_review": {**base["ai_review"], "missing_reviewers": ["codex", "claude"]}},
+            {**base, "plan_id": "plan-three", "ai_review": {**base["ai_review"], "missing_reviewers": ["unknown"]}},
+        ]
+        options = STATUS.workflow_review_prompt_options([], plans, [])
+        self.assertEqual([(item["plan_id"], item["agent"]) for item in options], [("plan-one", "codex")])
+        self.assertIn("HEAD " + "a" * 40, options[0]["prompt"])
+        self.assertIn("plan plan-one", options[0]["prompt"])
+
+    def test_review_prompt_candidates_require_unique_idle_pane_in_target_repo(self):
+        option = {"plan_id": "plan-one", "agent": "codex", "repo_dir": "/workspace/repo", "prompt": "review"}
+        with patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")):
+            self.assertEqual(STATUS.review_prompt_delivery_candidates(
+                [option], {"codex": [("%1", "idle", "/workspace/repo")]}, "/workspace"
+            )[0]["pane_id"], "%1")
+            self.assertEqual(STATUS.review_prompt_delivery_candidates(
+                [option], {"codex": [("%1", "busy", "/workspace/repo")]}, "/workspace"
+            ), [])
+            self.assertEqual(STATUS.review_prompt_delivery_candidates(
+                [option], {"codex": [("%1", "idle", "/workspace/repo"),
+                                     ("%2", "idle", "/workspace/repo/subrepo")]}, "/workspace"
+            ), [])
+        with patch.object(STATUS, "git_common_dir", side_effect=lambda path: Path("/workspace/.git")
+                          if str(path) == "/workspace" else Path("/workspace/repo/.git")):
+            self.assertIsNone(STATUS.review_prompt_pane_target(
+                [("%3", "idle", "/workspace")], "/workspace", "/workspace/repo",
+            ))
+        self.assertIsNone(STATUS.review_prompt_pane_target(
+            [("%3", "idle", "/workspace/repo")], "/workspace", None,
+        ))
+
+    def test_review_prompt_menu_sends_selected_text_to_rechecked_target(self):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b"1")
+        os.close(write_fd)
+        option = {"label": "I02-P01", "plan_id": "plan-one", "agent": "codex",
+                  "repo_dir": "/workspace/repo", "prompt": "exact review request"}
+        with patch.object(STATUS, "workflow_review_prompt_options", return_value=[option]), \
+             patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+             patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%7", "idle", "/workspace/repo")]}), \
+             patch.object(STATUS, "send_prompt_to_pane", return_value=(True, "sent")) as send, \
+             patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
+            result = STATUS.choose_and_send_review_prompt(
+                read_fd, [], [], [], "/workspace", {"codex": [("%7", "idle", "/workspace/repo")]},
+            )
+        os.close(read_fd)
+        self.assertEqual(result, "I02-P01 → codex pane %7 に送信")
+        send.assert_called_once_with("%7", "exact review request")
+
+    def test_review_prompt_menu_rechecks_pane_before_send(self):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b"1")
+        os.close(write_fd)
+        option = {"label": "I02-P01", "plan_id": "plan-one", "agent": "codex",
+                  "repo_dir": "/workspace/repo", "prompt": "exact review request"}
+        with patch.object(STATUS, "workflow_review_prompt_options", return_value=[option]), \
+             patch.object(STATUS, "git_common_dir", return_value=Path("/workspace/repo/.git")), \
+             patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%7", "busy", "/workspace/repo")]}), \
+             patch.object(STATUS, "send_prompt_to_pane") as send, \
+             patch.object(STATUS.sys, "stdout", SimpleNamespace(write=lambda _value: None, flush=lambda: None)):
+            result = STATUS.choose_and_send_review_prompt(
+                read_fd, [], [], [], "/workspace", {"codex": [("%7", "idle", "/workspace/repo")]},
+            )
+        os.close(read_fd)
+        self.assertIn("未送信", result)
+        send.assert_not_called()
+
+    def test_send_prompt_to_pane_pastes_exact_text_before_submit(self):
+        calls = []
+
+        def runner(command, **kwargs):
+            calls.append((command, kwargs))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with patch.object(STATUS.time, "sleep"):
+            ok, message = STATUS.send_prompt_to_pane("%8", "exact prompt", runner=runner)
+        self.assertTrue(ok)
+        self.assertEqual(message, "sent")
+        self.assertEqual(calls[0][0][:3], ["tmux", "load-buffer", "-b"])
+        self.assertEqual(calls[0][1]["input"], "exact prompt")
+        self.assertEqual(calls[1][0][0:3], ["tmux", "paste-buffer", "-p"])
+        self.assertIn("%8", calls[1][0])
+        self.assertEqual(calls[2][0], ["tmux", "send-keys", "-t", "%8", "C-m"])
 
     def test_auto_assignment_uses_only_unique_idle_worker_panes(self):
         panes = {

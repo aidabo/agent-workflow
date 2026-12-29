@@ -176,6 +176,8 @@ Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 
 
 通常幅の案内行は `人の操作: 確認: @orch summary --plan-id … | 次=…` の形で表示する。ワイド一覧には「入力文・不足review」「入力文・保留」などの選択肢と貼り付け文を表示する。前者は不足したproviderのreviewをmerged HEADでread-only実施し、結果をplanへ同期する依頼、後者は現在のdraft/needs_human状態を維持し、task割当・retry・approveを止める依頼とする。入力文の表示は送信・状態変更を伴わない。
 
+interactive monitorでは `i` で不足reviewの送信メニューを開き、番号キーで表示中のplanと宛先reviewer paneを選ぶ。選択した文面だけを同じrepoにある一意な待機paneへ貼り付けて送信する。paneがbusy・不在・複数一致の場合は送らない。`Esc` または `q` でメニューを閉じる。通常の `@orch` 操作や保留指示はこのキーでは送信しない。
+
 | 状態 | 自動割当 | 次の実行者・案内 |
 | --- | --- | --- |
 | approved plan の ready 実装task | 有効 | bot が空きworkerを評価・割当 |
