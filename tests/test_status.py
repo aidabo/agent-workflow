@@ -1689,6 +1689,62 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(plan["ai_review"]["status_at_merge"], "needs_human")
             self.assertEqual(plan["ai_review"]["findings_at_merge"]["critic_findings"], ["COMMENT: wording"])
 
+    def test_failed_merge_approval_waits_and_keeps_the_merge_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            target = workspace / "product"
+            target.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "remote", "add", "origin", "https://github.com/example/product.git"], cwd=target, check=True)
+            state = workspace / ".agent-workflow/state"
+            for kind in ("plans", "requirements", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "requirements/req.json").write_text(json.dumps({
+                "requirement_id": "req", "status": "clarified", "confirmation_status": "confirmed",
+                "open_questions": [],
+            }))
+            (state / "plans/plan.json").write_text(json.dumps({
+                "plan_id": "plan", "requirement_id": "req", "status": "draft",
+                "workflow_contract": "v1", "repo": "example/product", "repo_dir": str(target),
+                "task_ids": ["task"],
+                "ai_review": {"status": "needs_human", "pr_state": "MERGED", "missing_reviewers": ["codex"],
+                              "critic_findings": ["COMMENT: wording"], "verifier_findings": [],
+                              "reviewed_head": "a" * 40},
+            }))
+            (state / "tasks/task.json").write_text(json.dumps({
+                "task_id": "task", "plan_id": "plan", "repo": "example/product",
+                "repo_dir": str(target), "depends_on": [],
+            }))
+            artifact_dir = target / "docs/workflows/plan"
+            artifact_dir.mkdir(parents=True)
+            (artifact_dir / "workflow.json").write_text(json.dumps({
+                "docs_pr": {"number": 12, "url": "https://github.com/example/product/pull/12", "state": "open"},
+            }))
+            fake_bin = workspace / "fake-bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text(
+                "#!/bin/sh\nprintf '%s\\n' "
+                "'{\"state\":\"open\",\"merged_at\":null,"
+                "\"html_url\":\"https://github.com/example/product/pull/12\",\"head\":{\"sha\":\""
+                + "b" * 40 + "\"}}'\n"
+            )
+            gh.chmod(0o755)
+            previous_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    for _tick in range(2):
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            self.assertEqual(main(["workflow-pipeline-advance", "--workspace", tmp]), 0)
+            finally:
+                os.environ["PATH"] = previous_path
+            plan = json.loads((state / "plans/plan.json").read_text())
+            self.assertEqual(plan["status"], "draft")
+            self.assertEqual(plan["workflow_automation"]["blocked"]["source"], "docs_pr_merge")  # waits for --retry
+            self.assertEqual(plan["ai_review"]["status_at_merge"], "needs_human")
+            self.assertEqual(plan["ai_review"]["findings_at_merge"]["critic_findings"], ["COMMENT: wording"])
+
     def test_pipeline_does_not_treat_an_open_docs_pr_as_human_approval(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

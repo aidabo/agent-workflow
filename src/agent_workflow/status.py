@@ -1790,6 +1790,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     automatic = getattr(args, "automatic", False) is True
+    merged_by_human = getattr(args, "merged_by_human", False) is True
     path = plan_path(root, plan_id)
     with assignment_lock(root):
         plan = read_object(path, "plan")
@@ -1828,7 +1829,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
                     or ai_review.get("pr_state") not in {"OPEN", "MERGED"}):
                 raise ValueError("automatic plan approval requires complete current-head cross-review")
         _verify_workflow_docs_pr(workspace, root, plan, args.target_workspace, allow_unmerged=automatic,
-                                 merged_by_human=getattr(args, "merged_by_human", False) is True)
+                                 merged_by_human=merged_by_human)
         requirement_id = plan.get("requirement_id")
         if requirement_id is not None:
             if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
@@ -1860,10 +1861,10 @@ def command_plan_approve(args: argparse.Namespace) -> int:
         plan["updated_at"] = now()
         write_assignment_record(path, plan)
     append_pipeline_event(root, {
-        "actor": "orchestrator" if automatic else os.environ.get("CROSS_REVIEW_AGENT") or "operator",
+        "actor": "orchestrator" if automatic or merged_by_human else os.environ.get("CROSS_REVIEW_AGENT") or "operator",
         "stage": "assign", "action": "plan_approved", "status": "approved",
         "plan_id": plan_id, "requirement_id": plan.get("requirement_id"),
-        "source": "auto_plan_to_assign" if automatic else "status",
+        "source": "auto_plan_to_assign" if automatic else "docs_pr_merge" if merged_by_human else "status",
     })
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
@@ -3639,16 +3640,23 @@ def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: P
         review = dict(plan.get("ai_review")) if isinstance(plan.get("ai_review"), dict) else {}
         if plan.get("status") != "draft" or review.get("pr_state") != "MERGED":
             return None
-        if review.get("status") != "approved":
-            review["status_at_merge"] = review.get("status")
+        automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
+        blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
+        if blocked.get("source") == "docs_pr_merge":
+            # A failed approval waits for a person (fix the cause, then --retry); do not retry every tick.
+            return {"plan_id": plan_id, "state": "needs_human", "reason": blocked.get("reason")}
+        # Keep what the review said at the first merge-approval attempt; later attempts never overwrite it.
+        review.setdefault("status_at_merge", review.get("status"))
+        kept = review.setdefault("findings_at_merge", {})
         for key in ("critic_findings", "verifier_findings"):
             if review.get(key):
-                review.setdefault("findings_at_merge", {})[key] = review[key]
+                kept.setdefault(key, review[key])
             review[key] = []
+        if not kept:
+            review.pop("findings_at_merge")
         review["status"] = "approved"
         review["approved_by"] = "docs_pr_merge"
         plan["ai_review"] = review
-        automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         automation.pop("blocked", None)
         plan["workflow_automation"] = automation
         plan["updated_at"] = now()
@@ -3664,7 +3672,7 @@ def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: P
         if SECRET_VALUE.search(reason):
             reason = "approval after docs PR merge failed safely"
         mark_workflow_plan_needs_human(root, plan_path_value, f"docs PR merged but approval failed: {reason}",
-                                       head_sha=None, retryable=True)
+                                       head_sha=None, retryable=True, source="docs_pr_merge")
         return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
     return {"plan_id": plan_id, "state": "approved", "approved_by": "docs_pr_merge"}
 

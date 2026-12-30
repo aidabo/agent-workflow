@@ -148,9 +148,9 @@ cross-reviewの結果labelはPRに同期される。`workflow:review-pending`は
 | 現行HEADのreview待ち | OPEN | `draft` | `pending` | `pending` | blockなし | `workflow:review-pending`。reportを待つ |
 | 指摘対応待ち | OPEN | `draft` | `changes_requested` | `changes_requested` | blockなし | `workflow:changes-requested`。plan-workで直し同じPRの新HEADを再review |
 | COMMENTを含む全report完了・S3の条件を満たす（auto_plan_to_assign・risk low/medium・APPROVE/COMMENTだけで止める指摘なし・automation.disabledなし） | OPEN | `draft` | `approved` | `reviewed` | blockなし | 自動承認の流れへ進む（docs/workflow.md） |
-| COMMENTを含む全report完了 | OPEN | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。COMMENTを確認し、PRがOPENなら先にmerge。MERGEDを確認して`agent-status plan-review --plan-id PLAN_ID --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id PLAN_ID` |
-| review不足のままmerge | MERGED | `draft` | `needs_human` | 通常`pending` | `false` | PR labelは直前のcross-review状態を示す。`@orch summary --plan-id PLAN_ID`で不足reviewを確認、merged HEADをread-only reviewし`agent-status workflow-review-sync --plan-id PLAN_ID`。同期完了までapproveしない |
-| MERGED後にCOMMENTを含む全report完了 | MERGED | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。人がCOMMENTを確認し`agent-status plan-review --plan-id PLAN_ID --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id PLAN_ID` |
+| COMMENTを含む全report完了 | OPEN | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。人がCOMMENTを確認してdocs PRをmergeすれば、それが承認になりbotがplan approveする（自動承認の条件を満たせばmerge前に自動） |
+| review不足のままmerge | MERGED | `draft` → `approved` | `approved`（`status_at_merge`に元の状態） | 通常`pending` | `false` | 人のmergeが承認。次の見回りでbotがplan approve（`approved_by=docs_pr_merge`）。失敗時は`blocked.source=docs_pr_merge`で止め、原因を直して`--retry` |
+| MERGED後にCOMMENTを含む全report完了 | MERGED | `draft` → `approved` | `approved`（指摘は`findings_at_merge`） | `reviewed` | `false` | 上と同じく、人のmergeを承認としてbotがplan approve。人の追加操作は不要 |
 | all APPROVE・auto無効 | OPEN→MERGED | `draft`→`approved` | `approved` | `approved` | blockなし | `workflow:approved`。人がmerge後に`agent-status plan-approve --plan-id PLAN_ID` |
 | all APPROVE・auto有効・high/unknown risk | OPENまたはMERGED | `draft` | `needs_human` | `approved` | `false` | labelは`workflow:approved`でもrisk gateは未通過。必要なPhase 0計測とGo判断を含め人がriskを確認する。OPENなら先にdocs PRをmergeし、MERGEDを確認後にrisk理由が`critic_findings`に記録されている場合は`--clear-findings`付きで`agent-status plan-review --plan-id PLAN_ID --review-status approved`、続けてplan-approve |
 

@@ -16,7 +16,7 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 | 要件（interview） | 人の `@orch interview` | bot が質問、人が答える | 要件の確認 | 要件が clarified で summary を人が confirm 済み |
 | 計画の草案 | 要件が clarified・confirm 済み | agent（plan-work） | なし | docs PR を出す |
 | 計画のレビュー | docs PR の新しい HEAD | cross-review（cron 2 分ごと） | なし | 全員の判定がそろう |
-| 計画の承認 | レビュー完了 | **人**（docs PR をマージ → `@orch plan approve`）。自動承認オン・risk low/medium・止める指摘なしなら自動（マージ前でも） | **あり** | plan が approved |
+| 計画の承認 | レビュー完了 | **人**が docs PR をマージ（それが承認。bot が plan approve する。レビュー途中・risk high でも）。自動承認オン・risk low/medium・止める指摘なしならマージ前に自動 | **あり** | plan が approved |
 | 割り当て | plan approved・依存 task が done | monitor が空いている pane の agent に | なし | task が in_progress |
 | 実装 | 割り当て | agent | なし | PR を出す |
 | 実装のレビュー | PR の新しい HEAD | cross-review | なし | レビューが終端（APPROVED・REVIEWED・NEEDS YOU・follow-up 付き CHANGES REQUESTED）で agent を解放。依存の無い次の task はマージを待たずに割り当て |
@@ -54,7 +54,9 @@ flowchart TD
   RH --> HUMAN_REVIEW
   PA --> TL[approved planのtaskがready]
   AP --> TL
-  CR -->|未完了reviewのままPRをmerge| H[ai_review.status=needs_human<br/>cross_review_status=pending<br/>plan.status=draft / NEEDS YOU]
+  CR -->|人がPRをmerge（review途中でも）| MA[mergeを人の承認とみなす<br/>bot が plan approve<br/>status_at_merge・findings_at_merge を記録]
+  MA --> TL
+  CR -->|bot の承認が失敗| H[plan.status=draft / NEEDS YOU<br/>原因を直して --retry]
   H -->|summary確認・merged HEADをread-only review| RR[不足review reportを受け取る]
   RR --> SYNC[review metadataを同期]
   SYNC -->|全員APPROVE・現行HEAD一致| GATE
@@ -82,10 +84,10 @@ flowchart TD
 
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
 同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればfollow-up修正後のHEADを再レビューする。全員の現行HEAD reviewが揃うまでmerge・承認へ進まない。
-既定では人がdocs PRをmergeし、cross-review後にplanをapproveする。`workflow:approved` labelは現HEADのcross-review完了だけを示し、docs PRをmergeできる状態の案内であって、plan approveやrisk gate通過を示さない。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADの全員APPROVE・findingsなしのplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
+既定では人がdocs PRをmergeし、それを承認としてbotがplanをapproveする。`workflow:approved` labelは現HEADのcross-review完了だけを示し、docs PRをmergeできる状態の案内であって、plan approveやrisk gate通過を示さない。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADの全員APPROVE・findingsなしのplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
 この図は別々のstatus欄を一つのenumとして扱わない。requirement confirmation、`plan.status`、`plan.ai_review.status`、docs PR state、task statusはそれぞれ独立する。`NEEDS YOU`はmonitorの表示ラベルであり、plan statusそのものではない。状態の詳細な組み合わせと復旧手順は[workflow artifact lifecycle](workflow-artifacts-lifecycle.md)を参照する。
 
-レビュー完了前にdocs PRがmergeされた場合、mergeを承認とみなさず`plan.ai_review.status=needs_human`で停止する。`@orch summary --plan-id <plan-id>`は状態を確認する読み取りcommandである。現在、`@orch Ixx-Pnn review again`のような直接再レビューcommandは実装していない。monitorが示す不足review promptを使い、`i`で安全条件を満たすreviewer paneへ送るか、指示を一意なidle reviewer paneへ貼り付ける。現行merged HEADのread-only report後にreview metadataを同期する。`--retry`ではこのblockを解除できず、review同期で全員APPROVE・現行HEAD一致を確認できるまでplan approveへ進まない。保留時はplanをdraft、実装taskを未割当のまま維持する。
+人がdocs PRをmergeした場合（レビュー完了前でも、COMMENTが残っていても、risk highでも）、mergeを人の承認とみなし、次の見回りでbotがplan approveして割り当てへ進める（2026-12-30〜）。そのときのreviewの状態と指摘は`ai_review.status_at_merge`・`findings_at_merge`に残り、pipeline eventは`source=docs_pr_merge`。承認できない理由（要件未確認・task不正・GitHubでMERGEDでない等）があれば`blocked.source=docs_pr_merge`で止め、毎分は再試行しない。原因を直してから`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`。止めたい計画はdocs PRをmergeしない。`@orch summary --plan-id <plan-id>`は状態を確認する読み取りcommandである。
 
 仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
 図の動画線は、実線を「承認済みplanから生成開始」、点線を「spec／plan／taskを説明材料として参照」とする。
@@ -162,7 +164,7 @@ monitor / advance / resume が再読込
 | plan reviewの上限到達 | true | 指摘が残る場合は人が上限を変更して対象planを明示して再試行。現HEADが全員APPROVEになればreview同期で自動解除 |
 | cross-reviewの回数上限 | false | `--retry`では解除できない。現HEADが全員APPROVEになればreview同期で自動解除。それ以外は人がPR状況を確認 |
 | docs PR merge時にreview未承認 | false | `--retry`では解除できない。現HEADが全員APPROVEになればreview同期で自動解除。それ以外は人がPR状況を確認 |
-- `auto_plan_to_assign: false`では全員APPROVE後のdocs PR mergeとplan approveを人が行う。`true`では条件を満たすlow/medium risk planをcontrollerが自動承認できるが、docs PRのmergeは人が行う。実装taskはPRの現行head reviewを`task.review`へ反映し、merge後はmonitorがmerge commitをtaskとfinal checkpointへ記録する。
+- `auto_plan_to_assign: false`では人がdocs PRをmergeし、botがそれを承認としてplan approveする。`true`では条件を満たすlow/medium risk planをcontrollerが自動承認できるが、docs PRのmergeは人が行う。実装taskはPRの現行head reviewを`task.review`へ反映し、merge後はmonitorがmerge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄
 

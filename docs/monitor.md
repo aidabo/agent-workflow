@@ -203,7 +203,7 @@ flowchart TD
   M --> PA[agent-status plan-approve --plan-id &lt;id&gt;]
   PR -->|docs PRがMERGED| PA
   A --> G{auto_plan_to_assign=true?}
-  G -->|no| HM[人がdocs PRをmerge後にplan-approve]
+  G -->|no| HM[人がdocs PRをmerge → botがplan-approve]
   G -->|yes| RISK{risk low/medium?}
   RISK -->|yes| AP[controller plan approve]
   RISK -->|no: high/unknown| HH[NEEDS_HUMAN<br/>blocked.retryable=false<br/>label=workflow:approvedはreviewのみ]
