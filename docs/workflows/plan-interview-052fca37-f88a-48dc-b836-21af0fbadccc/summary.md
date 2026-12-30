@@ -32,12 +32,10 @@ Phase 0の権限inventory・token状態機械・monitor/@orch表示契約・rate
 - webhook・自動merge・Contents write
 - 本実装の開始
 
-### 現在のreview状態
+### Plan status
 
-- status: `approved`
-- 未完了review: codex
-- 計画草案PR #242: merged（canonical cross-review metadataはCodex reviewer不足のneeds_human）
-- 実成果物PR #284/#286の最新review状態と次の担当は[decision record](phase0-decision-record.md)を正本とする。#286の全reviewer承認まではPhase 0未完了
+- plan status: `approved` for Phase 0 docs and review work only; this is not GitHub App rollout approval.
+- Artifact PR review status and next actor are tracked in the [Phase 0 decision record](phase0-decision-record.md).
 
 ### 制約
 

@@ -2,7 +2,7 @@
 
 このworkflow plan（`plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc`）の承認は、Phase 0 docs作成・reviewを進める承認であり、GitHub App導入や本番認証変更のGoではない。成果物はこのworkflow directoryに集約し、計画草案PR #242のbranchを変更・再利用せず、別branch・別PRでcross-reviewする。
 
-**現在地:** #284のreview指摘はfollow-up #286で修正済み。Claudeは#286のHEAD `c8f1f413`をAPPROVE。DeepSeekとCodexの同一HEADレビュー待ち。全reviewerの結果は[decision record](phase0-decision-record.md)を正本とする。レビュー完了後に別途G0計測、G1の人による判断へ進む。plan approvalはApp rollout承認ではない。
+**現在地:** #284の指摘はfollow-up #286で修正済み。Claudeは前回review HEADをAPPROVEしたが、その後docsを更新したため最新HEADは未review。全reviewerの状態と次の担当は[decision record](phase0-decision-record.md)を正本とする。レビュー完了後に別途G0計測、G1の人による判断へ進む。plan approvalはApp rollout承認ではない。
 
 ## 成果物一覧
 

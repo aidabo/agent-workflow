@@ -45,7 +45,7 @@ G0/G1の正式条件は先行 [cost-effectiveness](../plan-interview-2c874345-15
 |---|---|---|---|
 | Plan approval docs | #242 MERGED | canonical cross-review metadataはCodex reviewer不足の`needs_human`。mergeをreview承認とみなさない | 人が不足reviewをどう扱うか判断。#242 branchは再利用しない |
 | Initial Phase 0 artifacts | #284 MERGED (2026-12-30 09:15:18 UTC) | `762db2397ef3d9bbd2a08cc3a3c69403919a8432`。Claude/DeepSeek CHANGES_REQUESTED、Codex未review | このmergeをPhase 0完了としない |
-| Corrected artifact follow-up | [#286 OPEN](https://github.com/aidabo/agent-workflow/pull/286) | HEAD `c8f1f4131b062a85b99ee4679255310468f6ec21`。Claude APPROVE、DeepSeek/Codex pending | DeepSeekとCodexがこの同一HEADをレビュー。全必要reviewが揃うまでmerge-readyにしない |
+| Corrected artifact follow-up | [#286 OPEN](https://github.com/aidabo/agent-workflow/pull/286) | Last completed review HEAD `c8f1f4131b062a85b99ee4679255310468f6ec21`: Claude APPROVE、DeepSeek APPROVE、Codex pending。さらにdocsを更新したため、現HEADは全reviewer再確認待ち | Claude/DeepSeek/CodexがPRの最新HEADをreview。全必要reviewが同一HEADで揃うまでmerge-readyにしない |
 
 - #284の指摘は#286で修正済み。新しい指摘があれば#286のbranchで対応し、HEAD変更後は全reviewerの結果を取り直す。
 - 秘密値やtokenを記録しない。human dispositionと残余riskは不足reviewの扱いを人が判断した後に追記する。

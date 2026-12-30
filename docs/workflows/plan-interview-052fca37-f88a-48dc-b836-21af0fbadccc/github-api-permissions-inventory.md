@@ -48,7 +48,7 @@ GitHubのREST permission表では、PR list/detail/filesには `Pull requests: r
 | `scripts/gh-usage-sample.sh` | guard外。既定300秒毎の独立sampler | 現行human credential baselineと将来App計測を列で分離する |
 | `cross-review` PR/review/comment/label操作 | 主要APIは`gh_api_guard.run_gh`経由。直接 `gh auth status` はcredential診断のみ | broker導入対象はallowlist caller/APIに限り、既存PR create/push/fetchは人の認証経路を保つ |
 
-`gh api rate_limit` はrepository endpointではなくcredential principalのquotaを返す。monitorとsamplerは現行 `gh` 認証を使う独立経路で、App brokerに移行した扱いではない。`GET /rate_limit` の表示元を残す場合はauth principalを明示し、quota/cache/cooldownのsourceを混同しない。
+`agent-notify/status.py`の監視間隔は`DEFAULT_GH_LIMIT_INTERVAL`（既定900秒、`AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL`で設定）で、成功値と失敗値の両方がprocess-local cacheに入る。samplerは`[間隔秒=300] [回数=288]`を引数に取り、CSV先は`GH_USAGE_CSV`で設定する。`gh api rate_limit` はrepository endpointではなくcredential principalのquotaを返す。monitorとsamplerは現行 `gh` 認証を使う独立経路で、App brokerに移行した扱いではない。`GET /rate_limit` の表示元を残す場合はauth principalを明示し、quota/cache/cooldownのsourceを混同しない。
 
 ## App tokenを使わないGit/PR経路
 
