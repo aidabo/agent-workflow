@@ -655,6 +655,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · PR完了≠証拠未達、task詳細を確認"
         elif status == "done" or progress == "done":
             group, badge, next_step = "Done", "✓ DONE", "bot · 次taskを評価"
+        elif task.get("lifecycle_status") == "cancelled" and task.get("closed_pr_cancelled"):
+            group, badge, next_step = "Done", "✕ CANCELLED", f"bot · PR #{task.get('closed_pr_cancelled')} が閉じたため終了"
         elif (status == "stale" and task.get("plan_work") is True
               and recoverable_stale_plan_work(task, parent_plan,
                   requirements_by_id.get(parent_plan.get("requirement_id"), {}), auto_assign_enabled)):
