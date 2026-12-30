@@ -1707,11 +1707,15 @@ class StatusTests(unittest.TestCase):
                     "pipeline_managed": True, "lifecycle_status": "continue", "next_action": "作る"}
             (state / "tasks/a.json").write_text(json.dumps({**base, "task_id": "a"}))
             (state / "tasks/b.json").write_text(json.dumps({**base, "task_id": "b", "agent": "codex", "state": "busy"}))
+            (state / "tasks/review-next-0.json").write_text(json.dumps({**base, "task_id": "review-next-0",
+                                                                         "agent": "claude", "state": "busy"}))
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(main(["plan-hold", "--workspace", tmp, "--plan-id", "p", "--reason", "間違えて承認"]), 0)
             result = json.loads(out.getvalue())
-            self.assertEqual((result["held"], result["running_left_to_person"]), (["a", "b"], [{"task_id": "b", "agent": "codex"}]))
+            self.assertEqual(result["held"], ["a", "b"])
+            self.assertEqual(result["running_left_to_person"], [{"task_id": "b", "agent": "codex"},
+                                                                {"task_id": "review-next-0", "agent": "claude"}])
             self.assertEqual(json.loads((state / "tasks/b.json").read_text())["lifecycle_status"], "paused")  # survives unassign
             # A task added to the plan while it is held (or a review follow-up) is not assigned either.
             (state / "tasks/review-next-1.json").write_text(json.dumps({**base, "task_id": "review-next-1"}))

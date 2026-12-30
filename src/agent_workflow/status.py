@@ -2136,9 +2136,14 @@ def command_plan_hold(args: argparse.Namespace) -> int:
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 continue
             if (task.get("plan_id") != plan_id or task.get("plan_work") is True or task.get("task_status") == "done"
-                    or task.get("state") == "done" or is_cross_review_task(task)):
-                continue                                    # review follow-ups are stopped by the plan's on_hold
+                    or task.get("state") == "done"):
+                continue
             task_id = task.get("task_id") or task_path.stem
+            if is_cross_review_task(task):
+                # Review follow-ups are kept from assignment by the plan's on_hold; one already running is listed.
+                if not args.resume and task.get("agent"):
+                    running.append({"task_id": task_id, "agent": task.get("agent")})
+                continue
             if args.resume:
                 if not isinstance(task.get("held_from"), dict):
                     continue
@@ -2180,8 +2185,9 @@ def command_plan_findings_ack(args: argparse.Namespace) -> int:
     with assignment_lock(root):
         plan = read_object(path, "plan")
         review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else None
-        if not review or not review.get("findings_at_merge"):
-            raise ValueError(f"plan {plan_id} has no findings left at merge")
+        if (not review or not review.get("findings_at_merge") or plan.get("status") != "approved"
+                or review.get("approved_by") != "docs_pr_merge"):
+            raise ValueError(f"plan {plan_id} was not approved by a merge with findings left")
         review["findings_acknowledged_at"] = now()
         plan["updated_at"] = now()
         write_assignment_record(path, plan)
