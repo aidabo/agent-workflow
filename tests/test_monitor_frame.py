@@ -1380,7 +1380,7 @@ class MonitorFrameTests(unittest.TestCase):
         ])
         with patch.object(STATUS, "current_session", return_value="monitor"), \
              patch.object(STATUS, "process_children", return_value={124: ["/usr/local/bin/codex"], 126: ["/usr/local/bin/codex"]}), \
-             patch.dict(STATUS.os.environ, {"AGENT_WORKFLOW_MONITOR_PANE_ID": "%3"}), \
+             patch.dict(STATUS.os.environ, {"AGENT_WORKFLOW_MONITOR_PANE_ID": "%3", "AGENT_WORKFLOW_WORKSPACE": "/workspace"}), \
              patch.object(STATUS, "classify", return_value="idle"), \
              patch.object(STATUS, "run", return_value=panes):
             states = STATUS.agent_pane_states()
