@@ -1697,6 +1697,44 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(stale["previous_state"]["agent"], "deepseek")
             self.assertEqual(json.loads((state / "agents/deepseek.json").read_text())["active_task_ids"], [])
 
+    def test_plan_hold_stops_not_started_tasks_and_resume_restores_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            for kind in ("plans", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "plans/p.json").write_text(json.dumps({"plan_id": "p", "status": "approved"}))
+            base = {"plan_id": "p", "phase": "docs", "state": "idle", "task_status": "ready", "agent": None,
+                    "pipeline_managed": True, "lifecycle_status": "continue", "next_action": "作る"}
+            (state / "tasks/a.json").write_text(json.dumps({**base, "task_id": "a"}))
+            (state / "tasks/b.json").write_text(json.dumps({**base, "task_id": "b", "agent": "codex", "state": "busy"}))
+            (state / "tasks/review-next-0.json").write_text(json.dumps({**base, "task_id": "review-next-0",
+                                                                         "agent": "claude", "state": "busy"}))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main(["plan-hold", "--workspace", tmp, "--plan-id", "p", "--reason", "間違えて承認"]), 0)
+            result = json.loads(out.getvalue())
+            self.assertEqual(result["held"], ["a", "b"])
+            self.assertEqual(result["running_left_to_person"], [{"task_id": "b", "agent": "codex"},
+                                                                {"task_id": "review-next-0", "agent": "claude"}])
+            self.assertEqual(json.loads((state / "tasks/b.json").read_text())["lifecycle_status"], "paused")  # survives unassign
+            # A task added to the plan while it is held (or a review follow-up) is not assigned either.
+            (state / "tasks/review-next-1.json").write_text(json.dumps({**base, "task_id": "review-next-1"}))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(["assign-ready", "--workspace", tmp, "--agent", "deepseek"])
+            self.assertIn("plan_on_hold", out.getvalue())
+            self.assertIsNone(json.loads((state / "tasks/review-next-1.json").read_text())["agent"])
+            a = json.loads((state / "tasks/a.json").read_text())
+            self.assertEqual(a["lifecycle_status"], "paused")
+            self.assertIn("間違えて承認", a["next_action"])
+            from agent_workflow.task_lifecycle import assignment_error
+            self.assertEqual(assignment_error(a), "lifecycle_paused")          # bot will not assign it
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["plan-hold", "--workspace", tmp, "--plan-id", "p", "--resume"]), 0)
+            a = json.loads((state / "tasks/a.json").read_text())
+            self.assertEqual((a["lifecycle_status"], a["next_action"]), ("continue", "作る"))
+            self.assertNotIn("held_from", a)
+            self.assertNotIn("on_hold", json.loads((state / "plans/p.json").read_text()))
     def test_sweep_drops_task_ids_the_agent_record_holds_by_mistake(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / ".agent-workflow/state"
