@@ -224,3 +224,20 @@ stale_after_seconds: 600
 
 `stale_after_seconds`はheartbeat intervalの10倍以上でなければならず、設定読み込み時に
 拒否する。599秒はstaleではなく、600秒以上でstaleになる境界testを持つ。
+
+## 次に動く者（2026-12-30〜、計画 #260 の S4）
+
+段階ごとに、次に動く者と待てる時間を `src/agent_workflow/next_actor.py` の表 1 つで決める。`workflow.json` に `next_actor`・`limit_hours` を書く。人が動くのは 2 つの段階だけ。
+
+| 段階 | 次に動く者 | 待てる時間 |
+|---|---|---|
+| plan_draft | agent（計画・task 草案） | 24 時間 |
+| plan_review | bot（cross-review） | 6 時間 |
+| plan_human_review | **人**（docs PR を確認・マージ、計画を承認） | 48 時間 |
+| implementation_assign | bot（空いた agent に割り当て） | 1 時間 |
+| implementation | agent（実装・試験・PR） | 24 時間 |
+| implementation_review | bot（cross-review） | 6 時間 |
+| code_human_review | **人**（PR を確認・マージ） | 48 時間 |
+| done | bot（次の workflow） | なし |
+
+`_workflow_stage` に段階を足したら、この表にも足す（足さないと `tests/test_next_actor.py` が落ちる）。時間を過ぎたものを monitor に出すのは次の PR。

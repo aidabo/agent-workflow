@@ -22,6 +22,7 @@ from typing import Any
 from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
 from .workflow_config import load_workspace_workflow_config
+from .next_actor import stage_actor
 from .task_lifecycle import LIFECYCLE_STATUSES, assignment_error, lifecycle_error
 
 
@@ -3057,6 +3058,8 @@ def command_workflow_artifacts(args: argparse.Namespace) -> int:
         "artifacts": artifacts,
         "docs_pr": existing_manifest.get("docs_pr"), "implementation_tasks": [task.get("task_id") for task in tasks],
         "next_action": next_action,
+        # S4: who moves this stage next and how long it may wait
+        **{key: value for key, value in stage_actor(stage).items() if key != "label"},
         "human_gate": "plan approve",
     }
     review_dir = artifact_dir / "review"
