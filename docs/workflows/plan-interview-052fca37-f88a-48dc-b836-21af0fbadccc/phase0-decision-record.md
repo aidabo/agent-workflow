@@ -9,7 +9,6 @@
 | workflow plan approval | approved（docs/review作業の範囲） |
 | GitHub App rollout decision | 保留。G0/G1 evidence待ち |
 | plan draft PR #242 | merged。remoteで確認済み。canonical cross-review metadataはCodex reviewer不足の`needs_human`であり、mergeをreview承認とみなさない |
-| artifact PR #284 / follow-up #286 | #284はhead `762db2397ef3d9bbd2a08cc3a3c69403919a8432`のまま2026-12-30 09:15:18 UTCにmerged。Claude/DeepSeekのchanges requestedとCodex未reviewを残してmergeされ、cross-review完了ではない。修正commitをmain上の別branchへ移し、follow-up #286で最新成果物をcross-reviewする |
 | decision owner/date | G1判断時に人が記録。現時点では未記入 |
 | measurement window / machine / repo / tenant | 先行inventoryに従って全対象を記録。t01/live設定、観測外期間等の未確認を成功扱いしない |
 | thresholds / request budget | `cost-effectiveness.md` のG0前・G1前基準。実測を始める前に必要項目を記入 |
@@ -40,8 +39,14 @@ G0/G1の正式条件は先行 [cost-effectiveness](../plan-interview-2c874345-15
 
 ## Artifact PR / review record
 
-- Plan draft PR #242はplan review用としてmergedだが、Codex reviewer不足のcanonical `needs_human`は未解消。mergeを承認とみなさず、#242のbranchは実成果物に再利用しない。
-- 実成果物PR #284は未解決reviewがある状態でmergeされた。最後にレビューされたHEADは`762db2397ef3d9bbd2a08cc3a3c69403919a8432`。Claude/DeepSeekのchanges requestedを修正したfollow-up PR #286をmainから分けて作り、Codexを含む必要reviewerに最新HEADを確認してもらう。
-- `workflow.json.docs_pr`はplan承認ゲート用の#242を保持し、`workflow.json.artifact_pr`は現在の修正後artifact review PR #286を保持する。#284はmerged historyとして記録する。
+- この表をPR/review状態の正本とする。`workflow.json.docs_pr`は計画草案PR #242のみを示す。artifact PR #284/#286をmanifestへ手動追加しても、`agent-status workflow-artifacts`の再生成時に消えるため、追跡情報はこのdecision recordに記録する。
+
+| Role | PR / state | Reviewed HEAD / review state | Next actor |
+|---|---|---|---|
+| Plan approval docs | #242 MERGED | canonical cross-review metadataはCodex reviewer不足の`needs_human`。mergeをreview承認とみなさない | 人が不足reviewをどう扱うか判断。#242 branchは再利用しない |
+| Initial Phase 0 artifacts | #284 MERGED (2026-12-30 09:15:18 UTC) | `762db2397ef3d9bbd2a08cc3a3c69403919a8432`。Claude/DeepSeek CHANGES_REQUESTED、Codex未review | このmergeをPhase 0完了としない |
+| Corrected artifact follow-up | [#286 OPEN](https://github.com/aidabo/agent-workflow/pull/286) | HEAD `c8f1f4131b062a85b99ee4679255310468f6ec21`。Claude APPROVE、DeepSeek/Codex pending | DeepSeekとCodexがこの同一HEADをレビュー。全必要reviewが揃うまでmerge-readyにしない |
+
+- #284の指摘は#286で修正済み。新しい指摘があれば#286のbranchで対応し、HEAD変更後は全reviewerの結果を取り直す。
 - 秘密値やtokenを記録しない。human dispositionと残余riskは不足reviewの扱いを人が判断した後に追記する。
 - PRのmergeは人の操作とする。本taskはPR作成・review追跡を準備し、mergeを実行しない。

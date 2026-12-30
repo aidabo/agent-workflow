@@ -19,7 +19,7 @@ G1から先は将来の高リスク実装planの実施案であり、このPhase
 
 ```mermaid
 flowchart LR
-  P0[Phase 0 docs + baseline evidence] --> G0[G0: PAT measurement + reduction]
+  P0[Phase 0 docs + baseline evidence] -->|人がthreshold・担当を記入しevidence準備を確認| G0[G0: PAT measurement + reduction]
   G0 --> G1{G1: human decision<br/>all gates recorded?}
   G1 -->|no-go / TBD| H[Hold or no-go<br/>no App / no auth change]
   G1 -->|App rollout selected| HP[Separate high-risk plan<br/>human approval + rollback rehearsal]

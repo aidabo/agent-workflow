@@ -2,7 +2,7 @@
 
 このworkflow plan（`plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc`）の承認は、Phase 0 docs作成・reviewを進める承認であり、GitHub App導入や本番認証変更のGoではない。成果物はこのworkflow directoryに集約し、計画草案PR #242のbranchを変更・再利用せず、別branch・別PRでcross-reviewする。
 
-**現在地:** Phase 0 artifact review中。次にClaude/DeepSeekの指摘を解消し、Codexを含む全reviewerに最新HEADを再レビューしてもらう。レビュー完了後に別途G0計測、G1の人による判断へ進む。plan approvalはApp rollout承認ではない。
+**現在地:** #284のreview指摘はfollow-up #286で修正済み。Claudeは#286のHEAD `c8f1f413`をAPPROVE。DeepSeekとCodexの同一HEADレビュー待ち。全reviewerの結果は[decision record](phase0-decision-record.md)を正本とする。レビュー完了後に別途G0計測、G1の人による判断へ進む。plan approvalはApp rollout承認ではない。
 
 ## 成果物一覧
 
@@ -19,7 +19,7 @@
 | [先行decision record](../plan-interview-2c874345-152d-436b-9637-d59504cb8219/decision-record.md) | 現行PAT計測後のGo/no-go gateと判断logの正本 | 先行plan |
 | [先行rate-control contract](../plan-interview-2c874345-152d-436b-9637-d59504cb8219/rate-control-contract.md) | primary/secondary limit、cooldown、retry deadline、probe、cache継続の正本 | `monitor-rate-control` |
 
-`verification-matrix.md` はこのdirectory内の成果物と先行planのgateを結び付ける。`workflow.json.docs_pr`はplan草案PR #242、`workflow.json.artifact_pr`は現在のfollow-up成果物PR #286を指し、別の役割として保持する。#242はmergedだがCodex review不足の`needs_human`。#284は未解決指摘とCodex review不足のままmergeされたため、修正後の#286でcross-reviewを完了させる。
+`verification-matrix.md` はこのdirectory内の成果物と先行planのgateを結び付ける。`workflow.json.docs_pr`はplan承認ゲート用PR #242だけを示す。実成果物PR #284/#286とreviewer別の状態は[decision record](phase0-decision-record.md)を正本とする。#284は未解決指摘とCodex review不足のままmergeされたため、修正後の#286でcross-reviewを完了させる。
 
 ## Phase 0のrelease boundary
 

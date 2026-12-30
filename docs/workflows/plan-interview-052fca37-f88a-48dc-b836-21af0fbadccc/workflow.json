@@ -16,12 +16,6 @@
     "url": "https://github.com/aidabo/agent-workflow/pull/242",
     "state": "merged"
   },
-  "artifact_pr": {
-    "number": 286,
-    "url": "https://github.com/aidabo/agent-workflow/pull/286",
-    "state": "open",
-    "cross_review_status": "review_pending"
-  },
   "implementation_tasks": [
     "ghapp-phase0-inventory",
     "ghapp-phase0-state-contract",
