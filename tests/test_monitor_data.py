@@ -1753,6 +1753,15 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("依頼済み", rendered)
         self.assertIn("あなたの番 0", rendered)
 
+    def test_manual_assignment_command_wins_over_findings_ack(self):
+        plan = {"plan_id": "p1", "status": "approved", "ai_review": {
+            "approved_by": "docs_pr_merge", "findings_at_merge": {"critic_findings": ["x"]}}}
+        task = {"task_id": "t1", "plan_id": "p1", "phase": "docs", "state": "idle", "task_status": "ready",
+                "agent": None, "pipeline_managed": True, "lifecycle_status": "continue", "next_action": "作る"}
+        text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10, auto_assign_enabled=False)[0])
+        self.assertIn("@orch assign t1", text)
+        self.assertNotIn("plan-findings-ack", text)
+
     def test_plan_merged_with_open_findings_tells_the_person(self):
         plan = {"plan_id": "p1", "status": "approved", "ai_review": {
             "approved_by": "docs_pr_merge", "findings_at_merge": {"critic_findings": ["x"]}}}

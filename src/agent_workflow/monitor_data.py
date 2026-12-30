@@ -1108,11 +1108,6 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             continue
         action = plan_user_action(plan, tasks)
         label = ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
-        if plan.get("status") == "approved" and merged_with_findings(plan):
-            # The command goes on its own → line under the row, so the row text can stay short.
-            entries[("plan", plan_id)] = workflow_attention_entry(
-                label, "操作", f"agent-status plan-findings-ack --plan-id {copyable_id(plan_id)}", width)
-            continue
         if plan.get("status") == "approved":
             command = plan_action_command(action)
             if not auto_assign_enabled and not (command and command.startswith("@orch assign")):
@@ -1121,8 +1116,12 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
                               and unassigned_reason(task, tasks_by_id, plans_by_id, tasks) == "空きagent待ち"), None)
                 if ready:
                     command = f"@orch assign {copyable_id(ready.get('task_id'))} <agent>"
-            if command and command.startswith("@orch assign"):
+            if command and command.startswith("@orch assign"):      # the row asks to assign: that comes first
                 entries[("plan", plan_id)] = workflow_attention_entry(label, "操作", command, width)
+            elif merged_with_findings(plan):
+                # The command goes on its own → line under the row, so the row text can stay short.
+                entries[("plan", plan_id)] = workflow_attention_entry(
+                    label, "操作", f"agent-status plan-findings-ack --plan-id {copyable_id(plan_id)}", width)
             continue
         if plan.get("status") != "draft":
             continue
