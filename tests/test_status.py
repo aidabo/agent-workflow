@@ -1634,6 +1634,25 @@ class StatusTests(unittest.TestCase):
             plan = json.loads((state / "plans/plan.json").read_text())
             self.assertEqual(plan["status"], "draft")
 
+    def test_pipeline_closes_untaken_plan_work_of_an_approved_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            for kind in ("plans", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "plans/p.json").write_text(json.dumps({"plan_id": "p", "status": "approved"}))
+            (state / "plans/d.json").write_text(json.dumps({"plan_id": "d", "status": "draft"}))
+            base = {"plan_work": True, "phase": "docs", "state": "idle", "task_status": "ready", "agent": None}
+            (state / "tasks/left.json").write_text(json.dumps({**base, "task_id": "left", "plan_id": "p"}))
+            (state / "tasks/taken.json").write_text(json.dumps({**base, "task_id": "taken", "plan_id": "p",
+                                                                "agent": "codex", "state": "busy"}))
+            (state / "tasks/draft.json").write_text(json.dumps({**base, "task_id": "draft", "plan_id": "d"}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["workflow-pipeline-advance", "--workspace", tmp]), 0)
+            left = json.loads((state / "tasks/left.json").read_text())
+            self.assertEqual((left["state"], left["lifecycle_status"]), ("done", "cancelled"))
+            self.assertEqual(json.loads((state / "tasks/taken.json").read_text())["state"], "busy")   # its agent works on
+            self.assertEqual(json.loads((state / "tasks/draft.json").read_text())["state"], "idle")   # plan still draft
+
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

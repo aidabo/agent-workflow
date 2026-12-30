@@ -3477,7 +3477,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
             task_records.append(read_object(task_path, "task"))
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
-    results = []
+    results = close_plan_work_of_approved_plans(root, task_records) if not args.plan_id else []
     for path in sorted(plans_dir.glob("*.json")) if plans_dir.is_dir() else []:
         try:
             plan = read_object(path, "plan")
@@ -3644,6 +3644,39 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
     task_reviews = sync_workflow_task_reviews(workspace, root, task_records)
     print(json.dumps({"task_reviews": task_reviews, "workflows": results}, ensure_ascii=False, indent=2))
     return 0
+
+
+def close_plan_work_of_approved_plans(root: Path, task_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A plan's draft/review work that nobody took is pointless once the plan is approved: the bot ends it."""
+    approved = set()
+    for path in sorted((root / "plans").glob("*.json")) if (root / "plans").is_dir() else []:
+        try:
+            plan = read_object(path, "plan")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if plan.get("status") == "approved":
+            approved.add(plan.get("plan_id"))
+    closed = []
+    for task in task_records:
+        task_id = task.get("task_id")
+        if (task.get("plan_work") is not True or task.get("plan_id") not in approved or task.get("agent")
+                or task.get("state") not in {None, "idle"} or not isinstance(task_id, str)
+                or not SAFE_ID.fullmatch(task_id)):
+            continue
+        path = path_for(root, "tasks", task_id)
+        with assignment_lock(root):
+            current = read_object(path, "task")
+            if current.get("agent") or current.get("state") not in {None, "idle"}:
+                continue                                    # taken meanwhile: leave it to its agent
+            current["previous_state"] = {key: current.get(key) for key in ("phase", "state", "task_status")}
+            current.update({"phase": "done", "state": "done", "task_status": "done", "lifecycle_status": "cancelled",
+                            "next_action": "計画はもう承認済みのため、この計画作業は不要。bot が終了", "updated_at": now()})
+            write_assignment_record(path, current)
+        record_pipeline_event(root, {"actor": "orchestrator", "stage": "done", "action": "plan_work_closed",
+                                     "status": "cancelled", "plan_id": current.get("plan_id"), "task_id": task_id,
+                                     "reason": "plan already approved", "source": "workflow_pipeline_advance"})
+        closed.append({"task_id": task_id, "state": "cancelled", "reason": "plan already approved"})
+    return closed
 
 
 def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: Path,
