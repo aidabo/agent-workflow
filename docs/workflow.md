@@ -162,8 +162,8 @@ monitor / advance / resume が再読込
 | `head_sha=<sha>` | true | PR headが変わる、またはartifact修正後に対象planを明示して再試行 |
 | `head_sha=null` | true | 原因を解決し、対象planを明示して再試行 |
 | plan reviewの上限到達 | true | 指摘が残る場合は人が上限を変更して対象planを明示して再試行。現HEADが全員APPROVEになればreview同期で自動解除 |
-| cross-reviewの回数上限 | false | mergeは人の承認。botがplan approveする。失敗時は`blocked.source=docs_pr_merge`で止まり、原因を直して`--retry`で再開 |
-| docs PR merge時にreview未承認 | false | mergeは人の承認。botがplan approveする。失敗時は`blocked.source=docs_pr_merge`で止まり、原因を直して`--retry`で再開 |
+| cross-reviewの回数上限 | false | `--retry`では解除できない。現HEADが全員APPROVEになればreview同期で自動解除。それ以外は人がPR状況を確認（docs PRをmergeすればそれが承認） |
+| docs PR merge後のbot承認の失敗（`source=docs_pr_merge`） | true | mergeは人の承認。botがplan approveする。失敗時は`blocked.source=docs_pr_merge`で止まり、原因を直して`--retry`で再開 |
 - `auto_plan_to_assign: false`では人がdocs PRをmergeし、botがそれを承認としてplan approveする。`true`では条件を満たすlow/medium risk planをcontrollerが自動承認できるが、docs PRのmergeは人が行う。実装taskはPRの現行head reviewを`task.review`へ反映し、merge後はmonitorがmerge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄

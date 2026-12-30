@@ -25,7 +25,7 @@ agentはplanとtask草案をまとめてreviewする。`needs_human`は自動割
 | --- | --- |
 | interview完了・summary確認待ち | 「仕様summaryを確認し、修正点がなければ確認してください」 |
 | plan draft・review指摘あり | 「planの指摘を確認・修正し、再レビューを依頼してください」 |
-| plan draft・承認待ち | 「planを確認し、`@orch plan approve <plan-id>`を実行してください」 |
+| plan draft・承認待ち | 「planを確認し、よければdocs PRをmergeしてください（mergeが承認で、botがplan approveします）」 |
 | task生成済み・assign待ち | 「設定時はcontrollerが自動assign。未設定時はtaskを確認し、`@orch assign <task-id> <agent>`を実行してください」 |
 | assign済み・worker待ち | 「agent paneにtask指示を送信済み。workerの開始を待っています」 |
 | worker完了・review待ち | 「成果物とテストを確認し、reviewまたは次の承認を行ってください」 |
@@ -50,18 +50,11 @@ flowchart TD
   R -->|全report完了・COMMENTあり| CM[ai_review=needs_human<br/>cross_review_status=reviewed<br/>PR label=workflow:reviewed]
   R -->|CHANGES_REQUESTED| F[plan-work follow-upで修正<br/>PR label=workflow:changes-requested]
   F -->|同じdocs PRの新HEAD| R
-  R -->|review未完了のままPR merge| H[ai_review=needs_human<br/>monitor: NEEDS YOU]
-  H --> SUM["@orch summary --plan-id plan-id<br/>canonical状態とpromptを確認"]
-  SUM --> SEND[merged HEADをread-only review<br/>monitor iまたはprompt貼付]
-  SEND --> SYNC[review reportを同期]
-  SYNC -->|全員APPROVE・head一致| G
-  SYNC -->|不足/指摘あり| H
-  SYNC -->|全report完了・COMMENTあり| CM
-  CM -->|承認可能| HR[agent-status plan-review<br/>--review-status approved --clear-findings]
-  HR -->|PRがOPEN| DH
-  HR -->|PRがMERGED| PAA[agent-status plan-approve]
+  R -->|人がPRをmerge（review途中でも）| PAA[botがmergeを承認とみなしplan approve<br/>失敗時は原因を直して --retry]
+  CM -->|承認可能| HR[人がdocs PRをmerge]
+  HR --> PAA
   CM -->|修正が必要| F
-  G -->|auto=false| DH[人がdocs PRをmerge後、plan approve]
+  G -->|auto=false| DH[人がdocs PRをmerge → botがplan approve]
   G -->|auto=true| RG{risk low/medium?}
   RG -->|yes| PA[controllerがplan approve]
   RG -->|no: high/unknown| RH[NEEDS_HUMAN<br/>人がrisk/必要なGo判断を確認]
