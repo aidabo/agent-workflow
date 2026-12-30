@@ -2201,15 +2201,7 @@ def command_reconcile(args: argparse.Namespace) -> int:
                                 f" ({task.get('phase')}/{task.get('state')}/{task.get('task_status')});"
                                 f" inspect its checkpoint and task history, then repair tasks/{task_id}.json"
                                 " to phase=docs, state=idle, task_status=ready before explicit assign")
-            can_restore_pipeline_owner = (
-                task.get("assignment_contract") != 2
-                and (task.get("pipeline_managed") is not True
-                or (
-                    task.get("phase") == "assigned"
-                    and task.get("state") == "busy"
-                    and task.get("task_status") == "in_progress"
-                ))
-            )
+            can_restore_pipeline_owner = index_owner_is_truth(task)
             if not owner and len(owners) == 1 and task.get("state") != "done" and can_restore_pipeline_owner:
                 owner = owners[0]
                 task["agent"] = owner
@@ -2365,7 +2357,12 @@ def sweep_stale(root: Path, stale_after_seconds: int, heartbeat_interval_seconds
             os.chmod(lock_path, 0o600)
             fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
             try:
-                record = read_json(path)
+                try:
+                    record = read_json(path)
+                except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
+                    continue                                # one unreadable task must not stop the sweep
+                if not isinstance(record, dict):
+                    continue
                 heartbeat = record.get("heartbeat_at")
                 # Only active work can become stale. Human/blocked/ready states must
                 # remain visible and must never be reassigned by the monitor sweep.
@@ -2970,6 +2967,16 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     return 0
 
 
+def index_owner_is_truth(task: dict[str, Any]) -> bool:
+    """For an unowned task, whether the agent index (not the task) holds the real owner (legacy records)."""
+    return (
+        task.get("assignment_contract") != 2
+        and (task.get("pipeline_managed") is not True
+             or (task.get("phase") == "assigned" and task.get("state") == "busy"
+                 and task.get("task_status") == "in_progress"))
+    )
+
+
 def fix_agent_index_drift(root: Path) -> list[dict[str, Any]]:
     """Drop task ids an agent record still holds although the task says otherwise (call under the lock).
 
@@ -2981,7 +2988,7 @@ def fix_agent_index_drift(root: Path) -> list[dict[str, Any]]:
     for agent_path in sorted((root / "agents").glob("*.json")) if (root / "agents").is_dir() else []:
         try:
             record = read_object(agent_path, "agent")
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
             continue
         agent = record.get("agent") if isinstance(record.get("agent"), str) else agent_path.stem
         ids = active_ids(record)
@@ -2989,10 +2996,12 @@ def fix_agent_index_drift(root: Path) -> list[dict[str, Any]]:
         for task_id in ids:
             try:
                 task = read_object(path_for(root, "tasks", task_id), "task")
-            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
                 continue                                    # unknown task: keep, never guess
-            if task.get("agent") != agent or task.get("task_status") == "done":
-                dropped.append(task_id)
+            owner = task.get("agent")
+            finished = task.get("state") == "done" or task.get("task_status") == "done"
+            if finished or (owner and owner != agent) or (not owner and not index_owner_is_truth(task)):
+                dropped.append(task_id)                     # same rule as reconcile: legacy unowned tasks keep the index
         if not dropped:
             continue
         kept = [value for value in ids if value not in dropped]
