@@ -657,7 +657,10 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge, next_step = "Queued", "○ RECOVER", "bot · stale claim解放→再割当"
         elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
-            next_step = "人 · @orch taskで割当を確認" if status == "stale" else "人 · @orch taskで停止理由を確認"
+            next_step = ("人 · @orch taskで割当を確認" if status == "stale" else
+                         # PR を出してレビュー・マージを待っている task は止まっていない
+                         "人 · PRのレビュー結果を見てマージ" if status == "waiting_user" and progress == "ready_for_review" and task.get("pr") else
+                         "人 · @orch taskで停止理由を確認")
         elif task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"):
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 停止理由を確認"
         elif task.get("agent") or status == "busy" or progress == "in_progress":
@@ -792,6 +795,7 @@ WORKFLOW_NEXT_SHORT = (
     ("次taskを評価", "完了"),
     ("stale claim解放", "再割当中"),
     ("@orch taskで割当を確認", "割当を確認"),
+    ("PRのレビュー結果を見てマージ", "PRを確認してマージ"),
     ("@orch taskで停止理由を確認", "停止理由を確認"),
     ("停止理由を確認", "停止理由を確認"),
     ("計画docs・review", "計画作業中"),

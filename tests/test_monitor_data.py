@@ -1464,6 +1464,15 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("あなた: 計画の承認待ち", expanded)
         self.assertIn("[承認]", expanded)
 
+    def test_task_waiting_for_pr_merge_says_merge_not_stopped(self):
+        tasks = [{"task_id": "pr-task", "state": "waiting_user", "task_status": "ready_for_review",
+                  "summary": "PR work", "pr": 12, "agent": "claude"}]
+        rendered = "\n".join(workflow_list_lines([], [], tasks, 170, 10)[0])
+        self.assertIn("PRを確認してマージ", rendered)
+        self.assertNotIn("停止理由", rendered)
+        stopped = [{"task_id": "stuck", "state": "waiting_user", "task_status": "in_progress", "summary": "Stuck"}]
+        self.assertIn("停止理由を確認", "\n".join(workflow_list_lines([], [], stopped, 170, 10)[0]))
+
     def test_concurrent_workflow_list_preserves_legacy_task_without_plan_record(self):
         tasks = [{"task_id": "legacy-task", "state": "idle", "task_status": "ready",
                   "summary": "Legacy work"}]
