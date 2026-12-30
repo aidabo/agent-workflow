@@ -82,6 +82,7 @@
 - monitor/@orchへの表示追加契約として認証主体・installation・対象repo・token期限・停止理由・次回再試行・人手復旧方法が定義され、rate limit/cooldownの停止・再開表示契約は先行計画のmonitor-rate-controlを正本として参照し重複定義しないことが明記される
 - continue/paused/blocked/cancelled/doneとnext_actionが必須化され、発行失敗・期限切れ・権限不足時はGitHub操作のみ停止しcache/状態表示は維持される
 - reset/Retry-Afterまたはtoken再発行成功・人手復旧後の再開条件と監査ログ項目が明確化される
+- evidence artifact: [GitHub App token・停止・復旧契約](github-app-token-state-contract.md)（token state machine、GH_TOKEN/secret境界、task lifecycle、monitor/@orch表示、復旧とaudit）
 
 ### 3. `ghapp-phase0-rollout-matrix` — Phase 0: 段階導入・検証・停止/ロールバックmatrix
 

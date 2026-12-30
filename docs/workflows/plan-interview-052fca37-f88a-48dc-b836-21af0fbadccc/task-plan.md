@@ -13,6 +13,7 @@
 - summary: Phase 0: 認証・token・停止・復旧状態機械とmonitor/@orch契約
 - goal: GitHub App/Installation token brokerとGH_TOKEN境界、token期限前更新/期限切れ・再発行、token失効時の停止理由・復旧条件をmonitor/@orchが追跡できる状態機械diagramと表示追加項目をdocsで定義する。monitor/@orchのrate limit/cooldown停止・再開表示契約は先行計画のmonitor-rate-controlを正本として参照し、本タスクはApp認証・token状態に限定して重複定義しない。
 - next_action: inventoryの権限・認証経路を入力に、token状態（valid/refreshing/expiring/expired/error）とGH_TOKEN境界、token失効時の停止（continue/paused/blocked/cancelled/done）・next_action必須化・停止理由・対象repo・次回再試行・人手復旧、PAT自動フォールバック禁止、cache/状態表示継続の遷移図とmonitor/@orchへの表示追加仕様を作成する。rate limit/cooldownの停止・再開契約は先にmonitor-rate-controlを正本として参照し、重複定義しない。
+- evidence artifact: [github-app-token-state-contract.md](github-app-token-state-contract.md)
 - depends_on: ghapp-phase0-inventory
 - status: docs / idle / ready
 ## ghapp-phase0-rollout-matrix
