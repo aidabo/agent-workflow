@@ -3466,7 +3466,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         plan_id = safe_id(str(plan.get("plan_id") or path.stem), "plan_id")
         if args.plan_id and args.plan_id != plan_id:
             continue
-        merged = approve_plan_merged_by_human(workspace, root, path, plan_id)
+        merged = approve_plan_merged_by_human(workspace, root, path, plan_id, retry=bool(getattr(args, "retry", False)))
         if merged is not None:
             results.append(merged)
             continue
@@ -3625,7 +3625,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
 
 
 def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: Path,
-                                 plan_id: str) -> dict[str, Any] | None:
+                                 plan_id: str, retry: bool = False) -> dict[str, Any] | None:
     """A person merged the plan's docs PR: that merge is the human approval (2026-12-30).
 
     The bot then runs plan approve so the tasks are assigned, instead of leaving the plan draft
@@ -3642,7 +3642,7 @@ def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: P
             return None
         automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
-        if blocked.get("source") == "docs_pr_merge":
+        if blocked.get("source") == "docs_pr_merge" and not retry:
             # A failed approval waits for a person (fix the cause, then --retry); do not retry every tick.
             return {"plan_id": plan_id, "state": "needs_human", "reason": blocked.get("reason")}
         # Keep what the review said at the first merge-approval attempt; later attempts never overwrite it.
