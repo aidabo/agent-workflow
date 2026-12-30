@@ -2105,6 +2105,25 @@ def command_task_track(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_plan_findings_ack(args: argparse.Namespace) -> int:
+    """The person has looked at the findings left when the docs PR was merged: stop showing the notice."""
+    plan_id = safe_id(args.plan_id, "plan_id")
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    path = plan_path(root, plan_id)
+    with assignment_lock(root):
+        plan = read_object(path, "plan")
+        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else None
+        if not review or not review.get("findings_at_merge"):
+            raise ValueError(f"plan {plan_id} has no findings left at merge")
+        review["findings_acknowledged_at"] = now()
+        plan["updated_at"] = now()
+        write_assignment_record(path, plan)
+    print(json.dumps({"plan_id": plan_id, "findings_acknowledged_at": review["findings_acknowledged_at"]},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 def command_unassign(args: argparse.Namespace) -> int:
     task_id = safe_id(args.task_id, "task_id")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -4049,6 +4068,10 @@ def main(argv: list[str] | None = None) -> int:
     assignment_parser(task_track)
     task_track.add_argument("--lifecycle-status", required=True, choices=sorted(LIFECYCLE_STATUSES))
     task_track.add_argument("--next-action", required=True)
+    findings_ack = sub.add_parser("plan-findings-ack")
+    findings_ack.add_argument("--workspace", default=".")
+    findings_ack.add_argument("--state-root")
+    findings_ack.add_argument("--plan-id", required=True)
     reconcile = sub.add_parser("reconcile")
     reconcile.add_argument("--workspace", default=".")
     reconcile.add_argument("--state-root")
@@ -4127,6 +4150,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_unassign(args)
         if args.command == "task-track":
             return command_task_track(args)
+        if args.command == "plan-findings-ack":
+            return command_plan_findings_ack(args)
         if args.command == "reconcile":
             return command_reconcile(args)
         if args.command == "sweep":

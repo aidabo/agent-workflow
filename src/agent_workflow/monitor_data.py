@@ -617,8 +617,14 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         human_action = bool(action and action.startswith(("人", "@orch plan approve", "taskを作成")))
         if status == "approved" and ready_for_manual:
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 担当を選び@orch assign"
+        elif status == "approved" and unfinished and merged_with_findings(plan):
+            # Merge = approval even with findings left: work goes on, but tell the person once more.
+            group, badge, next_step = "Active", "● APPROVED", "人 · 指摘ありでマージ→docs PRの指摘を確認"
         elif status == "approved" and unfinished:
             group, badge, next_step = "Active", "● APPROVED", "bot · ready taskを評価"
+        elif status == "approved" and merged_with_findings(plan):
+            # Finished, but the findings were never looked at: keep the row visible until acknowledged.
+            group, badge, next_step = "Active", "✓ APPROVED", "人 · 指摘ありでマージ→docs PRの指摘を確認"
         elif status == "approved":
             group, badge, next_step = "Done", "✓ APPROVED", "bot · 完了"
         elif blocked or human_action or review.get("status") == "needs_human":
@@ -832,6 +838,14 @@ def workflow_item_stage(kind: str, record: dict, group: str, next_step: str) -> 
     return 4
 
 
+def merged_with_findings(plan: dict) -> bool:
+    """The plan was approved by merging its docs PR while review findings were still open."""
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    kept = review.get("findings_at_merge")
+    return (review.get("approved_by") == "docs_pr_merge" and isinstance(kept, dict) and any(kept.values())
+            and not review.get("findings_acknowledged_at"))
+
+
 def workflow_stage_label(stage: int, compact: bool) -> str:
     if compact:
         return f"{WORKFLOW_STAGE_MARKS[stage]}{WORKFLOW_STAGES[stage]}"
@@ -846,6 +860,7 @@ WORKFLOW_NEXT_SHORT = (
     ("次の質問を提示", "次の質問を準備中"),
     ("担当を選び@orch assign", "担当を選んで割当"),
     ("ready taskを評価", "次の作業を準備中"),
+    ("指摘ありでマージ", "指摘が残ったままマージ（docs PRで確認→plan-findings-ack）"),
     ("不足review確認", "不足レビューの対応"),
     ("review指摘/COMMENT確認", "レビュー指摘を確認"),
     ("dirty worktree確認", "未コミット変更を片付ける"),
