@@ -1,0 +1,45 @@
+# Phase 0 decision record（GitHub App）
+
+## 現在の判断
+
+**App導入判断: 保留。** このworkflow planはdocs/計測計画を作成しreviewするため承認されているが、そのplan approvalをApp導入のGoと解釈しない。先行 [decision record](../plan-interview-2c874345-152d-436b-9637-d59504cb8219/decision-record.md) のG0計測およびG1のhuman decisionは、この資料作成時点では導入可否を確定した根拠にならない。計測値、threshold、判断者、観測窓が揃うまでは「導入」「見送り」「段階導入」のいずれも決定済みにしない。
+
+| Decision field | 記録 |
+|---|---|
+| workflow plan approval | approved（docs/review作業の範囲） |
+| GitHub App rollout decision | 保留。G0/G1 evidence待ち |
+| plan draft PR #242 | canonical summaryではopen、Codex review未完了。remote状態はAPI/SSH DNS障害で未確認。#242を変更・mergeした扱いにしない |
+| decision owner/date | G1判断時に人が記録。現時点では未記入 |
+| measurement window / machine / repo / tenant | 先行inventoryに従って全対象を記録。t01/live設定、観測外期間等の未確認を成功扱いしない |
+| thresholds / request budget | `cost-effectiveness.md` のG0前・G1前基準。実測を始める前に必要項目を記入 |
+| residual risk / rollback owner / target time | G1判断前に人が記入し、G2前のrollback訓練で確認 |
+| allowed work now | docs統合、secret-free fixture設計、別成果物PRのcross-review準備 |
+| excluded work now | App/Installation/secret/token作成、permission grant、auth切替、production操作、Webhook、auto-merge、Contents write、本実装 |
+
+## 引継ぎ判断順
+
+| Gate | 判断/evidence | 未達時 |
+|---|---|---|
+| P0-GATE-01 | Phase 0 docs/diagram/matrixのreview可能性、全machine/API経路の計測、G0/G1前threshold、Identity/Security/Request budget/Rollback gateとdecision log | 保留。Phase 0から本実装へ自動移行しない |
+| G0 | PAT運用baselineと削減前後のrequest/hour、source coverage、review detection latency/missed、marker到達、failure、budget headroom | 観測不足やthreshold超過施策を修正/除外し、G1判断を保留 |
+| G1 | 人が「見送り」「PAT削減継続」「App評価/段階導入」を選び、判断者/日付/観測窓/対象/threshold/残余risk/撤退条件を記録 | App評価を選ばなければ本実装planを作らない。未決事項があれば保留 |
+| G2+ | App評価が選ばれた場合も別high-risk plan、cross-review、secret/identity/rollback owner、rollback訓練成功を前提に、1repo→複数repo→org repoへ個別gateで進む | 直近承認stageへ人がrollback。PATへの自動fallbackは禁止 |
+
+G0/G1の正式条件は先行 [cost-effectiveness](../plan-interview-2c874345-152d-436b-9637-d59504cb8219/cost-effectiveness.md) と [decision record](../plan-interview-2c874345-152d-436b-9637-d59504cb8219/decision-record.md) が正本。このファイルは決定を先取りせず、その未決状態とPhase 0 artifact reviewの受け渡しだけを記録する。rate limit/cooldown/cacheの仕様は先行 [rate-control contract](../plan-interview-2c874345-152d-436b-9637-d59504cb8219/rate-control-contract.md) に委ねる。
+
+## 未決事項 / 後続high-risk planへ渡す項目
+
+- 全machine / process / repo / operationの十分な観測窓、t01と他machineのlive configuration、停止中の観測外範囲、PATの他用途。
+- G0前のquality/request-budget thresholdsと、G1前の運用費・rollback時間・訓練成功条件。TBDは人が所定gate前に決める。
+- 実際に対象とするrepository IDs、Installation owner、organization approval、tenant mapping、secret store/rotation/on-call owner。
+- Token broker、`GH_TOKEN` subprocess boundary、cache isolation、rate-control shared gate、audit redaction、permission scope、PR/comment/label endpointsの実装・test evidence。
+- G2 1repo dry-run、G3 personal repo/runner/tenant拡張、organization repo extensionそれぞれのentry/exit/stop/rollback結果と人の承認。
+- Explicit human PAT rollbackのactor/reason/time/target、運用担当、既存human authの可用性。automatic fallbackは許可しない。
+- Unexpected write、identity/permission drift、tenant leak、secret exposure、shared store/rate-control failureのincident containmentとreviewed recovery evidence。
+
+## Artifact PR / review record
+
+- Plan draft PR #242はplan review用であり、このdecision/artifact内容をそのbranchへpushしない。canonical summaryはCodex review未完了を示す。#242のreview状態とmergeはremote metadataで確認し、実成果物PRへ流用しない。
+- 実成果物はplan approval後に作成した別branch・別PRでcross-reviewする。review reportは同じPR HEADに紐づけ、changes requested / missing reviewerがある間はmerge-readyまたはPhase 0 completeとしない。
+- 実成果物PR URL/number、reviewer別status、reviewed HEAD、human disposition、残余riskはPRが確認可能になってから追記する。秘密値やtokenは記録しない。
+- PRのmergeは人の操作とする。本taskはPR作成・review追跡を準備し、mergeを実行しない。
