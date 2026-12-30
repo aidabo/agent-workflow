@@ -2223,7 +2223,7 @@ def decide_waiting_task(root: Path, task_id: str, answer: str) -> dict[str, Any]
         task.pop("blocked_reason", None)
         if task.get("state") in {"blocked", "waiting_user", "needs_human"} or task.get("task_status") == "needs_human":
             # Stopped without an agent: back to the queue so assign-ready can pick it up.
-            task.update({"phase": "docs", "state": "idle", "task_status": "ready"})
+            task.update({"state": "idle", "task_status": "ready"})   # keep its phase: same stage of work
         task["updated_at"] = now()
         write_assignment_record(path, task)
     record_pipeline_event(root, {"actor": "human", "stage": "task", "action": "decision_recorded",
