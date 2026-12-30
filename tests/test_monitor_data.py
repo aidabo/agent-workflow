@@ -1745,9 +1745,13 @@ class MonitorDataTests(unittest.TestCase):
         details = workflow_attention_entries([], [], [], 180, runs=[run])
         rendered = "\n".join(workflow_list_lines([], [], [], 180, 10, runs=[run],
                                                 human_details=details)[0])
-        self.assertIn("あなた: 回答記録の照合を依頼", rendered)
-        self.assertIn("→ orch paneで担当agentに回答記録の照合を依頼", rendered)
+        self.assertIn("あなた: 回答記録の照合を依頼", rendered)  # until the bot has sent it
         self.assertNotIn("質問に回答", rendered)
+        run["messages"][-1]["created_at"] = "2026-12-25T05:46:55+00:00"  # the field orchestrator_queue writes
+        run["reconcile_requested_for"] = "2026-12-25T05:46:55+00:00"
+        rendered = "\n".join(workflow_list_lines([], [], [], 180, 10, runs=[run])[0])
+        self.assertIn("依頼済み", rendered)
+        self.assertIn("あなたの番 0", rendered)
 
     def test_interview_uses_first_unanswered_question(self):
         run = {"run_id": "run-one", "state": "awaiting_answer",

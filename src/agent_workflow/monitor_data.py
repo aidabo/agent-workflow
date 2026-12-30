@@ -17,6 +17,7 @@ WORKFLOW_SEPARATOR = " ━━━▶ "
 WORKFLOW_TABLE_MIN_WIDTH = 112
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
+SAFE_TEXT_AT = re.compile(r"^[0-9T:+.Z-]{10,40}$")
 UUID_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 GENERATED_WORKFLOW_ID = re.compile(rf"^(?:(plan-interview|interview)-)?({UUID_ID})$")
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -584,10 +585,14 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         if run.get("run_id") in linked_runs or run.get("state") not in {"interactive", "awaiting_answer", "answered", "awaiting_confirmation"}:
             continue
         group = "Needs you" if run.get("state") in {"awaiting_answer", "awaiting_confirmation"} else "Active"
+        if interview_answer_needs_reconciliation(run) and interview_reconcile_requested(run):
+            group = "Active"  # the monitor bot asked the run's agent; waiting for its reply
         questions = run.get("questions") if isinstance(run.get("questions"), list) else []
         first_question = questions[0].get("text") if questions and isinstance(questions[0], dict) else ""
         title = short_text(run.get("summary") or first_question or "Interview", 200)
-        next_step = ("人 · 担当agentに回答記録の照合を依頼" if interview_answer_needs_reconciliation(run) else
+        next_step = ("bot · 担当agentに照合を依頼済み（返答待ち）" if interview_answer_needs_reconciliation(run)
+                     and interview_reconcile_requested(run) else
+                     "人 · 担当agentに回答記録の照合を依頼（bot が pane へ送れたら不要）" if interview_answer_needs_reconciliation(run) else
                      "人 · 質問に回答" if run.get("state") == "awaiting_answer" else
                      "人 · 要件summaryを確認" if group == "Needs you" else "bot · 次の質問を提示")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW",
@@ -968,6 +973,26 @@ def stop_reason_ja(reason: object) -> str | None:
     if "dirty" in text.lower() or "uncommitted" in text.lower():
         return "作業ツリーに未コミットの変更がある"
     return None
+
+
+def last_human_message_at(run: dict) -> str:
+    messages = run.get("messages") if isinstance(run.get("messages"), list) else []
+    last = messages[-1] if messages and isinstance(messages[-1], dict) else {}
+    # The unique command_id identifies the message (two answers can share a created_at second);
+    # older records without it fall back to the time.
+    if last.get("role") != "human":
+        return ""
+    command_id = str(last.get("command_id") or "")
+    if SAFE_ID.fullmatch(command_id):
+        return command_id
+    at = str(last.get("created_at") or last.get("at") or "")
+    return at if SAFE_TEXT_AT.fullmatch(at) else ""
+
+
+def interview_reconcile_requested(run: dict) -> bool:
+    """The bot already asked the run's agent to reconcile this exact human message."""
+    at = last_human_message_at(run)
+    return bool(at) and run.get("reconcile_requested_for") == at
 
 
 def interview_answer_needs_reconciliation(run: dict) -> bool:

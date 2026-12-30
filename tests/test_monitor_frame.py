@@ -779,6 +779,44 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertTrue(colored[0].startswith(STATUS.RED + STATUS.BOLD))
         self.assertTrue(colored[1].startswith(STATUS.DIM))
 
+    def test_bot_asks_the_run_agent_to_reconcile_an_unanswered_human_message_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / ".agent-workflow/state/orchestrator/runs"  # default state root: none given
+            runs.mkdir(parents=True)
+            run_path = runs / "r1.json"
+            run_path.write_text(json.dumps({
+                "run_id": "r1", "actor": "deepseek", "state": "awaiting_answer",
+                "messages": [{"role": "agent", "created_at": "2026-12-24T15:01:15+00:00"},
+                             {"role": "human", "created_at": "2026-12-25T05:46:55+00:00", "command_id": "c-1"}],
+            }))
+            sent = []
+            with patch.object(STATUS, "orch_provider_pane", return_value="%9"), \
+                    patch.object(STATUS, "send_prompt_to_pane",
+                                 side_effect=lambda pane, prompt: (sent.append((pane, prompt)), (True, "sent"))[1]):
+                self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), ["r1"])
+                self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), [])  # once
+            self.assertEqual(len(sent), 1)
+            self.assertIn("r1", sent[0][1])
+            self.assertEqual(json.loads(run_path.read_text())["reconcile_requested_for"], "c-1")
+            # a second answer in the same second is a new message: it is sent again
+            record = json.loads(run_path.read_text())
+            record["messages"].append({"role": "human", "created_at": "2026-12-25T05:46:55+00:00", "command_id": "c-2"})
+            run_path.write_text(json.dumps(record))
+            with patch.object(STATUS, "orch_provider_pane", return_value="%9"), \
+                    patch.object(STATUS, "send_prompt_to_pane", return_value=(True, "sent")):
+                self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), ["r1"])
+            # a busy pane or an open dialog: nothing is sent and nothing is recorded
+            run_path.write_text(json.dumps({**json.loads(run_path.read_text()), "reconcile_requested_for": None}))
+            with patch.object(STATUS, "orch_provider_pane", return_value=None), \
+                    patch.object(STATUS, "send_prompt_to_pane") as send:
+                self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), [])
+                send.assert_not_called()
+            (Path(tmp) / ".agent-workflow/state/automation.disabled").write_text("")
+            with patch.object(STATUS, "orch_provider_pane", return_value="%9"), \
+                    patch.object(STATUS, "send_prompt_to_pane") as send:
+                self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), [])
+                send.assert_not_called()
+
     def test_idle_delivery_target_requires_one_matching_idle_pane(self):
         self.assertEqual(
             STATUS.idle_delivery_target([("%1", "idle", "/workspace")], "/workspace", "/workspace/repo"),
