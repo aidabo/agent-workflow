@@ -3,6 +3,8 @@
 summary確認後の成果物集約、plan/task docs review、plan approve、実装task assignの契約は
 [workflow artifact lifecycle](workflow-artifacts-lifecycle.md)を参照する。
 
+> 作り直しの計画（@orch の自動化と GitHub の limit、2026-12-30）: [automation-redesign.md](automation-redesign.md)
+
 ## workflow全体
 
 ```mermaid
