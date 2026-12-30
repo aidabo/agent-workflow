@@ -17,13 +17,16 @@ def main() -> int:
     parser.add_argument("--state-root")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--interval", type=float, default=0.5)
+    parser.add_argument("--tick-interval", type=float, default=None,
+                        help="@orch tick seconds (default AGENT_WORKFLOW_ORCH_TICK_INTERVAL or 60; 0 = off)")
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     if args.once:
         print(json.dumps({"processed": process_once(root, expected_workspace=workspace)}, ensure_ascii=False, indent=2))
     else:
-        run_controller(root, expected_workspace=workspace, interval=args.interval)
+        run_controller(root, expected_workspace=workspace, interval=args.interval,
+                       tick_interval=args.tick_interval)
     return 0
 
 

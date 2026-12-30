@@ -1512,7 +1512,15 @@ def main() -> int:
     workflow_workspace = os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())
     workflow_state_root = os.environ.get("AGENT_WORKFLOW_STATE_ROOT", "")
     auto_advance = os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
-    auto_agents = [value.strip() for value in os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
+    # Same resolution as the controller: auto-assign.disabled, env, AGENTS_YAML, workspace / bundled agents.yaml
+    from agent_workflow.orchestrator_queue import resolve_auto_assign_agents
+    from agent_workflow.status import state_root as _resolve_state_root
+    try:
+        auto_agents = resolve_auto_assign_agents(
+            _resolve_state_root(Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None),
+            workflow_workspace)
+    except (OSError, ValueError):
+        auto_agents = []
     auto_notify_assignments = os.environ.get("AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS", "1") != "0"
 
     advance_lock = threading.Lock()
@@ -1529,33 +1537,50 @@ def main() -> int:
                 WORKFLOW_PIPELINE_NOTICE = ""
                 panes = agent_pane_states() if auto_advance else {}
                 assignment_agents = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
+                controller_drives = False
                 if auto_advance:
-                    # Recover abandoned assignments before looking for the next plan-work task.
                     try:
-                        subprocess.run(
-                            workflow_status_command(workflow_workspace, workflow_state_root, "sweep"),
-                            capture_output=True, text=True, timeout=15, check=False,
+                        from agent_workflow import orch_tick
+                        from agent_workflow.status import state_root as resolve_state_root
+                        controller_drives = orch_tick.controller_ticking(
+                            resolve_state_root(Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None))
+                    except (OSError, ValueError, TypeError):
+                        controller_drives = False
+                    if controller_drives:
+                        # S2: the @orch controller runs sweep/advance/pipeline-advance without agents.
+                        # Assigning ready tasks needs a free tmux pane, which only the monitor can see.
+                        WORKFLOW_PIPELINE_NOTICE = "controller が進めています"
+                        if assignment_agents and not orch_tick.automation_disabled(resolve_state_root(
+                                Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None)):
+                            command = workflow_status_command(workflow_workspace, workflow_state_root, "assign-ready")
+                            for agent in assignment_agents:
+                                command.extend(("--agent", agent))
+                            try:
+                                subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+                            except (OSError, subprocess.TimeoutExpired):
+                                pass
+                if auto_advance and not controller_drives:
+                    # Same lock as the controller's @orch tick (orch_tick.run_tick), so the
+                    # two never run sweep/advance/pipeline-advance at the same time.
+                    try:
+                        from agent_workflow import orch_tick
+                        from agent_workflow.status import state_root as resolve_state_root
+                        tick = orch_tick.run_tick(
+                            Path(workflow_workspace).expanduser().resolve(),
+                            resolve_state_root(Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None),
+                            state_root=workflow_state_root, agents=assignment_agents, driver="monitor",
                         )
-                    except (OSError, subprocess.TimeoutExpired):
-                        pass
-                    panes = agent_pane_states()
-                    assignment_agents = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
-                    command = advance_status_command(workflow_workspace, workflow_state_root, assignment_agents)
-                    try:
-                        subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
-                    except (OSError, subprocess.TimeoutExpired):
-                        pass
-                    # Materialize plan/task results in the isolated docs worktree,
-                    # then sync cross-review for the current PR head into plan state.
-                    # This keeps the dedicated orchestrator and worker panes available.
-                    try:
-                        pipeline_result = subprocess.run(
-                            workflow_status_command(workflow_workspace, workflow_state_root, "workflow-pipeline-advance"),
-                            capture_output=True, text=True, timeout=210, check=False,
-                        )
-                        WORKFLOW_PIPELINE_NOTICE = workflow_pipeline_notice(pipeline_result)
-                    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
+                        if tick.get("skipped") == "locked":
+                            WORKFLOW_PIPELINE_NOTICE = "controller が進めています"
+                        elif tick.get("skipped") == "automation_disabled":
+                            WORKFLOW_PIPELINE_NOTICE = "自動は止めています（automation.disabled）"
+                        else:
+                            step = tick.get("steps", {}).get("workflow-pipeline-advance", {})
+                            WORKFLOW_PIPELINE_NOTICE = workflow_pipeline_notice(subprocess.CompletedProcess(
+                                [], step.get("returncode", 1), stdout=tick.get("pipeline_stdout", ""), stderr=""))
+                    except (OSError, ValueError, TypeError):
                         WORKFLOW_PIPELINE_NOTICE = "pipeline sync unavailable"
+                if auto_advance:
                     # Planning/review work is a separate task. Only a unique idle pane
                     # in this workspace may receive it; implementation tasks keep
                     # their existing plan-approval gate.
