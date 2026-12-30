@@ -459,6 +459,8 @@ def command_assign_ready(args: argparse.Namespace) -> int:
             agent_records[agent] = record
             if not active_ids(record):
                 free_agents.append(agent)
+        # Least recently used first, so work spreads over idle panes instead of always the first one.
+        free_agents.sort(key=lambda name: str(agent_records[name].get("updated_at") or ""))
         candidates = []
         waiting = []
         for task_id in sorted(task_records):

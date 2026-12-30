@@ -301,6 +301,20 @@ class ParallelTaskSchedulerTests(unittest.TestCase):
             agent_record = json.loads((Path(tmp) / ".agent-workflow/state/agents/codex.json").read_text())
             self.assertEqual(agent_record["active_task_ids"], [])
 
+    def test_assign_ready_gives_work_to_the_least_recently_used_agent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "plan-1", "--title", "Plan", "--requirement", "R"]), 0)
+            self.assertEqual(main(["task-create", "--workspace", tmp, "--task-id", "task-a", "--plan-id", "plan-1",
+                                   "--summary", "a", "--goal", "goal"]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
+            agents = Path(tmp) / ".agent-workflow/state/agents"
+            agents.mkdir(parents=True, exist_ok=True)
+            (agents / "codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": [], "updated_at": "2026-12-30T10:00:00+00:00"}))
+            (agents / "claude.json").write_text(json.dumps({"agent": "claude", "active_task_ids": [], "updated_at": "2026-12-29T10:00:00+00:00"}))
+            self.assertEqual(main(["assign-ready", "--workspace", tmp, "--plan-id", "plan-1", "--agent", "codex", "--agent", "claude"]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/task-a.json").read_text())
+            self.assertEqual(task["agent"], "claude")
+
     def test_assign_ready_assigns_independent_tasks_in_parallel(self):
         with tempfile.TemporaryDirectory() as tmp:
             for task_id, dependencies in (("task-a", []), ("task-b", []), ("task-c", ["task-a"])):
