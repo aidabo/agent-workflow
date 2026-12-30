@@ -148,7 +148,7 @@ cross-reviewの結果labelはPRに同期される。`workflow:review-pending`は
 | 指摘対応待ち | OPEN | `draft` | `changes_requested` | `changes_requested` | blockなし | `workflow:changes-requested`。plan-workで直し同じPRの新HEADを再review |
 | COMMENTを含む全report完了・S3の条件を満たす（auto_plan_to_assign・risk low/medium・APPROVE/COMMENTだけで止める指摘なし・automation.disabledなし） | OPEN | `draft` | `approved` | `reviewed` | blockなし | 自動承認の流れへ進む（docs/workflow.md） |
 | COMMENTを含む全report完了 | OPEN | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。人がCOMMENTを確認してdocs PRをmergeすれば、それが承認になりbotがplan approveする（自動承認の条件を満たせばmerge前に自動） |
-| review不足のままmerge | MERGED | `draft` → `approved` | `approved`（`status_at_merge`に元の状態） | 通常`pending` | `false` | 人のmergeが承認。次の見回りでbotがplan approve（`approved_by=docs_pr_merge`）。失敗時は`blocked.source=docs_pr_merge`で止め、原因を直して`--retry` |
+| review不足のままmerge | MERGED | `draft` → `approved` | `approved`（`status_at_merge`に元の状態） | 通常`needs_human` | `false` | 人のmergeが承認。次の見回りでbotがplan approve（`approved_by=docs_pr_merge`）。失敗時は`blocked.source=docs_pr_merge`で止め、原因を直して`--retry` |
 | MERGED後にCOMMENTを含む全report完了 | MERGED | `draft` → `approved` | `approved`（指摘は`findings_at_merge`） | `reviewed` | `false` | 上と同じく、人のmergeを承認としてbotがplan approve。人の追加操作は不要 |
 | all APPROVE・auto無効 | OPEN→MERGED | `draft`→`approved` | `approved` | `approved` | blockなし | `workflow:approved`。人がmergeすればbotがplan approve |
 | all APPROVE・auto有効・high/unknown risk | OPENまたはMERGED | `draft` | `needs_human` | `approved` | `false` | labelは`workflow:approved`でもrisk gateは未通過。必要なPhase 0計測とGo判断を含め人がriskを確認する。引き受けるならdocs PRをmergeする（mergeが承認。botがplan approve） |
@@ -169,7 +169,7 @@ docs PR未merge時（monitorの現在行はplan操作labelのまま）:
 現在: 人:内容確認→approve | 計画=<title> (<plan-id>)（未mergeなら`plan-approve`が拒否）
 ```
 
-plan approve後、pipeline implementation taskがreadyになる。既定の手動経路ではdocs PR mergeと人のplan approveが必要。`auto_plan_to_assign: true`の自動経路はrequired review・risk gateを満たすlow/medium-risk planをcontrollerがapproveし、docs PRはOPENのままでもよい。controller経由のapproveは`auto_assign.state=waiting_for_idle_pane`を返し、monitorが次の巡回で一意にidleなprovider paneを確認してからassign-readyを実行する。自動assignが無効ならmonitorに`@orch assign <task-id> <agent>`を表示し、人がassignする。
+plan approve後、pipeline implementation taskがreadyになる。既定の経路では人がdocs PRをmergeし、それを承認としてbotがplan approveする。`auto_plan_to_assign: true`の自動経路はrequired review・risk gateを満たすlow/medium-risk planをcontrollerがapproveし、docs PRはOPENのままでもよい。controller経由のapproveは`auto_assign.state=waiting_for_idle_pane`を返し、monitorが次の巡回で一意にidleなprovider paneを確認してからassign-readyを実行する。自動assignが無効ならmonitorに`@orch assign <task-id> <agent>`を表示し、人がassignする。
 
 既存の`phase`/`task_status`との対応は次の通りである。
 
@@ -195,7 +195,7 @@ plan approve後、pipeline implementation taskがreadyになる。既定の手�
 | `summary_human_review` | summary確認待ち | summaryを確認・修正 | 人がsummaryを確認する |
 | `plan_draft` | plan/task草案作成中 | agentの完了を待つ | docs成果物が揃う |
 | `plan_review` | plan/task review中 | review完了を待つ | provider reviewが完了する |
-| `plan_human_review` | plan操作label表示（docs PR merge状態は別確認） | `workflow-artifacts`でdocs PRを確認し、条件に応じてmerge・`@orch plan approve` | 手動経路ではdocs PR mergeとplan承認、自動経路ではcontroller承認が完了する |
+| `plan_human_review` | plan操作label表示（docs PR merge状態は別確認） | `workflow-artifacts`でdocs PRを確認し、引き受けるならdocs PRをmerge（mergeが承認） | 既定ではmerge後にbotがplan approve、自動経路ではcontroller承認が完了する |
 | `implementation_assign` | 実装task割当待ち | 設定時: 空きagentを待つ／未設定時: `@orch assign` | task notificationが配送される |
 | `implementation` | 実装中 | agentのPRを待つ | test・PR・reviewが揃う |
 | `implementation_review` | 実装PR review中 | review完了を待つ | review結果が揃う |
