@@ -3088,6 +3088,33 @@ def workflow_docs_manifest_path(workspace: Path, repo_dir: str, plan_id: str) ->
     return candidates[0]
 
 
+def comment_review_counts_as_approved(workspace: Path, root: Path, plan: dict[str, Any], review: dict[str, Any]) -> bool:
+    """A non-blocking COMMENT review stands in for approval only under automatic plan approval."""
+    if (root / "automation.disabled").exists():
+        return False
+    if not load_workspace_workflow_config(workspace).get("auto_plan_to_assign"):
+        return False
+    if workflow_plan_auto_risk(root, plan) not in {"low", "medium"}:
+        return False
+    # A docs PR merged before its reviews finished stays a human decision.
+    if review.get("pr_state") != "OPEN":
+        return False
+    reports = review.get("reviews")
+    expected = review.get("expected_reviewers")
+    if (not isinstance(reports, dict) or not reports or review.get("missing_reviewers")
+            or not isinstance(expected, list) or not expected or set(expected) - set(reports)):
+        return False
+    # Same rules as cross-review's report_has_blocking_findings, plus: only known verdicts.
+    for report in reports.values():
+        if not isinstance(report, dict):
+            return False
+        severity = report.get("sev") if isinstance(report.get("sev"), dict) else {}
+        if (report.get("verdict") not in {"APPROVE", "COMMENT"} or report.get("tests_failed") or report.get("secrets")
+                or severity.get("高", 0) or (report.get("verdict") != "APPROVE" and severity.get("中", 0))):
+            return False
+    return True
+
+
 def command_workflow_review_sync(args: argparse.Namespace) -> int:
     """Import cross-review results for the workflow docs PR's current head."""
     workspace = Path(args.workspace).expanduser().resolve()
@@ -3133,8 +3160,13 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
     status = cross_review_status
     human_review_reason = None
     if cross_review_status == "reviewed":
-        status = "needs_human"
-        human_review_reason = "cross-review completed with non-blocking COMMENT; human plan approval is required"
+        # S3 (2026-12-30): with automatic plan approval on, a low/medium-risk plan whose reviews are all
+        # APPROVE/COMMENT without blocking findings counts as approved. Otherwise a person decides.
+        if comment_review_counts_as_approved(workspace, root, plan, review):
+            status = "approved"
+        else:
+            status = "needs_human"
+            human_review_reason = "cross-review completed with non-blocking COMMENT; human plan approval is required"
     findings = []
     for provider, result in sorted((review.get("reviews") or {}).items()):
         if isinstance(result, dict):
@@ -3154,7 +3186,7 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
         plan_review_block = (blocked is not None and not blocked.get("no_docs_pr")
                              and is_plan_review_block(blocked))
-        resolved_review_block = cross_review_status == "approved" and plan_review_block
+        resolved_review_block = status == "approved" and plan_review_block
         if blocked and not plan_review_block and (
                 blocked.get("no_docs_pr") or blocked.get("head_sha") is None or blocked.get("head_sha") == head):
             print(json.dumps({
@@ -3195,7 +3227,7 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
                 "no_docs_pr": False, "retryable": False,
                 "blocked_at": blocked.get("blocked_at") if same_review_block and blocked.get("blocked_at") else now(),
             }
-        elif plan_review_block and cross_review_status != "approved":
+        elif plan_review_block and status != "approved":
             missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
             pending_reason = (f"cross-review incomplete; missing reviewers: {', '.join(str(value) for value in missing)}"
                               if missing else f"cross-review status requires human follow-up: {cross_review_status}")

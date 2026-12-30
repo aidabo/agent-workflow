@@ -106,6 +106,7 @@ flowchart TD
   P -->|headが変わる| P
   P -->|全reviewer APPROVE| A[ai_review.status=approved<br/>label=workflow:approved]
   P -->|全report完了・COMMENTあり| C[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人の判断待ち]
+  P -->|COMMENTあり・S3の条件を満たす| A
   P -->|CHANGES_REQUESTED| F[plan-work follow-up task<br/>label=workflow:changes-requested]
   F -->|同じPRの新HEAD| P
   P -->|review完了前にdocs PRがMERGED| H[ai_review.status=needs_human<br/>cross_review_status=pending<br/>plan.status=draft]
@@ -146,6 +147,7 @@ cross-reviewの結果labelはPRに同期される。`workflow:review-pending`は
 |---|---|---|---|---|---|---|
 | 現行HEADのreview待ち | OPEN | `draft` | `pending` | `pending` | blockなし | `workflow:review-pending`。reportを待つ |
 | 指摘対応待ち | OPEN | `draft` | `changes_requested` | `changes_requested` | blockなし | `workflow:changes-requested`。plan-workで直し同じPRの新HEADを再review |
+| COMMENTを含む全report完了・S3の条件を満たす（auto_plan_to_assign・risk low/medium・APPROVE/COMMENTだけで止める指摘なし・automation.disabledなし） | OPEN | `draft` | `approved` | `reviewed` | blockなし | 自動承認の流れへ進む（docs/workflow.md） |
 | COMMENTを含む全report完了 | OPEN | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。COMMENTを確認し、PRがOPENなら先にmerge。MERGEDを確認して`agent-status plan-review --plan-id PLAN_ID --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id PLAN_ID` |
 | review不足のままmerge | MERGED | `draft` | `needs_human` | 通常`pending` | `false` | PR labelは直前のcross-review状態を示す。`@orch summary --plan-id PLAN_ID`で不足reviewを確認、merged HEADをread-only reviewし`agent-status workflow-review-sync --plan-id PLAN_ID`。同期完了までapproveしない |
 | MERGED後にCOMMENTを含む全report完了 | MERGED | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。人がCOMMENTを確認し`agent-status plan-review --plan-id PLAN_ID --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id PLAN_ID` |

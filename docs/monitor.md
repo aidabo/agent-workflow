@@ -183,7 +183,7 @@ docs PR が MERGED で review が `needs_human` の plan は、未完了 reviewe
 flowchart TD
   D[plan.status=draft] --> P[docs PR OPEN<br/>ai_review=pending<br/>workflow:review-pending]
   P -->|all current-head APPROVE| A[ai_review=approved<br/>workflow:approved]
-  P -->|全report完了・COMMENTあり| C[ai_review=needs_human<br/>cross_review_status=reviewed<br/>workflow:reviewed<br/>人がfinding確認]
+  P -->|全report完了・COMMENTあり| C[ai_review=needs_human<br/>cross_review_status=reviewed<br/>workflow:reviewed<br/>人がfinding確認<br/>S3の条件を満たせばapproved]
   P -->|指摘あり| F[plan-work follow-up<br/>workflow:changes-requested<br/>同じdocs PRの新HEAD]
   F --> P
   P -->|未完了のままPR MERGED| H[ai_review=needs_human<br/>一覧はあなたの番]
