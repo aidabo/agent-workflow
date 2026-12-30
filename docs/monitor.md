@@ -313,6 +313,7 @@ life または next_action が欠落した非cross-reviewの設計taskは tracki
 `AGENT_WORKFLOW_ORCH_TICK_INTERVAL` 秒（既定 60、0 で止める）ごとに行う。monitor を閉じていても進む。
 
 - 同時に 2 つが走らないよう、`<state root>/orch-tick.lock` を取る。取れなければその回は飛ばす。
+- monitor が進めるときも同じ `run_tick`（同じ lock）を通る。lock が取られていればその回は飛ばす。
 - 結果は `<state root>/orch-tick.json`。controller が間隔の 3 倍以内に進めていれば、monitor は
   この 3 つを行わず表示だけにする（pipeline の欄に「controller が進めています」）。
 - tmux の pane の空きを見る割り当て（`assign-plan-work`・割り当ての通知）は、S3 まで monitor に残す。
