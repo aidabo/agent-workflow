@@ -9,7 +9,7 @@
 | workflow plan approval | approved（docs/review作業の範囲） |
 | GitHub App rollout decision | 保留。G0/G1 evidence待ち |
 | plan draft PR #242 | merged。remoteで確認済み。canonical cross-review metadataはCodex reviewer不足の`needs_human`であり、mergeをreview承認とみなさない |
-| artifact PR #284 / follow-up #285 | #284はhead `762db2397ef3d9bbd2a08cc3a3c69403919a8432`のまま2026-12-30 09:15:18 UTCにmerged。Claude/DeepSeekのchanges requestedとCodex未reviewを残してmergeされ、cross-review完了ではない。修正commitをmain上の別branchへ移し、follow-up #285で最新成果物をcross-reviewする |
+| artifact PR #284 / follow-up #286 | #284はhead `762db2397ef3d9bbd2a08cc3a3c69403919a8432`のまま2026-12-30 09:15:18 UTCにmerged。Claude/DeepSeekのchanges requestedとCodex未reviewを残してmergeされ、cross-review完了ではない。修正commitをmain上の別branchへ移し、follow-up #286で最新成果物をcross-reviewする |
 | decision owner/date | G1判断時に人が記録。現時点では未記入 |
 | measurement window / machine / repo / tenant | 先行inventoryに従って全対象を記録。t01/live設定、観測外期間等の未確認を成功扱いしない |
 | thresholds / request budget | `cost-effectiveness.md` のG0前・G1前基準。実測を始める前に必要項目を記入 |
@@ -41,7 +41,7 @@ G0/G1の正式条件は先行 [cost-effectiveness](../plan-interview-2c874345-15
 ## Artifact PR / review record
 
 - Plan draft PR #242はplan review用としてmergedだが、Codex reviewer不足のcanonical `needs_human`は未解消。mergeを承認とみなさず、#242のbranchは実成果物に再利用しない。
-- 実成果物PR #284は未解決reviewがある状態でmergeされた。最後にレビューされたHEADは`762db2397ef3d9bbd2a08cc3a3c69403919a8432`。Claude/DeepSeekのchanges requestedを修正したfollow-up PR #285をmainから分けて作り、Codexを含む必要reviewerに最新HEADを確認してもらう。
-- `workflow.json.docs_pr`はplan承認ゲート用の#242を保持し、`workflow.json.artifact_pr`は現在の修正後artifact review PR #285を保持する。#284はmerged historyとして記録する。
+- 実成果物PR #284は未解決reviewがある状態でmergeされた。最後にレビューされたHEADは`762db2397ef3d9bbd2a08cc3a3c69403919a8432`。Claude/DeepSeekのchanges requestedを修正したfollow-up PR #286をmainから分けて作り、Codexを含む必要reviewerに最新HEADを確認してもらう。
+- `workflow.json.docs_pr`はplan承認ゲート用の#242を保持し、`workflow.json.artifact_pr`は現在の修正後artifact review PR #286を保持する。#284はmerged historyとして記録する。
 - 秘密値やtokenを記録しない。human dispositionと残余riskは不足reviewの扱いを人が判断した後に追記する。
 - PRのmergeは人の操作とする。本taskはPR作成・review追跡を準備し、mergeを実行しない。

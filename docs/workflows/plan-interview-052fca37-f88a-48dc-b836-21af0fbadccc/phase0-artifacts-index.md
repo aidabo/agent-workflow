@@ -19,7 +19,7 @@
 | [先行decision record](../plan-interview-2c874345-152d-436b-9637-d59504cb8219/decision-record.md) | 現行PAT計測後のGo/no-go gateと判断logの正本 | 先行plan |
 | [先行rate-control contract](../plan-interview-2c874345-152d-436b-9637-d59504cb8219/rate-control-contract.md) | primary/secondary limit、cooldown、retry deadline、probe、cache継続の正本 | `monitor-rate-control` |
 
-`verification-matrix.md` はこのdirectory内の成果物と先行planのgateを結び付ける。`workflow.json.docs_pr`はplan草案PR #242、`workflow.json.artifact_pr`は現在のfollow-up成果物PR #285を指し、別の役割として保持する。#242はmergedだがCodex review不足の`needs_human`。#284は未解決指摘とCodex review不足のままmergeされたため、修正後の#285でcross-reviewを完了させる。
+`verification-matrix.md` はこのdirectory内の成果物と先行planのgateを結び付ける。`workflow.json.docs_pr`はplan草案PR #242、`workflow.json.artifact_pr`は現在のfollow-up成果物PR #286を指し、別の役割として保持する。#242はmergedだがCodex review不足の`needs_human`。#284は未解決指摘とCodex review不足のままmergeされたため、修正後の#286でcross-reviewを完了させる。
 
 ## Phase 0のrelease boundary
 
