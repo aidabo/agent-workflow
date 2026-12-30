@@ -1088,6 +1088,21 @@ class MonitorFrameTests(unittest.TestCase):
         deliver.assert_not_called()
         self.assertIn("確かめられない", STATUS.WORKFLOW_PIPELINE_NOTICE)
 
+    def test_agent_panes_are_only_those_inside_this_workspace(self):
+        rows = "\n".join([
+            "s1\t%1\t101\tclaude\t/work/project1\t",
+            "s1\t%2\t102\tcodex\t/work/project1/repo-wt\t",
+            "s2\t%3\t103\tclaude\t/work/project2\t",
+        ])
+        with patch.dict(os.environ, {"AGENT_WORKFLOW_WORKSPACE": "/work/project1", "AGENT_WORKFLOW_MONITOR_PANE_ID": "%9"}), \
+             patch.object(STATUS, "run", return_value=rows), \
+             patch.object(STATUS, "process_children", return_value={}), \
+             patch.object(STATUS, "agent_of", side_effect=lambda pid, _c, title: title), \
+             patch.object(STATUS, "classify", return_value="idle"):
+            panes = STATUS.agent_pane_states()
+        self.assertEqual(panes, {"claude": [("%1", "idle", "/work/project1")],
+                                 "codex": [("%2", "idle", "/work/project1/repo-wt")]})
+
     def test_kill_switch_stops_every_monitor_change(self):
         state = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, state, True)

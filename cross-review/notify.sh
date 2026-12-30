@@ -97,10 +97,15 @@ sys.exit(0)
 pick_pane() {
   local agent="$1" repo="$2" best="" src=""
   for entry in "${REPOS[@]}"; do IFS='|' read -r n _ s _ <<<"$entry"; [[ "$n" == "$repo" ]] && src="$s"; done
+  # Only panes of the repo's own workspace (the folder holding the repo and its worktrees):
+  # another project's pane of the same agent must not receive this review.
+  local scope=""
+  [[ -n "$src" ]] && scope="$(dirname "${src%/}")/"
   while read -r id pid; do
     [[ -z "$id" ]] && continue
+    cwd="$(readlink "${NOTIFY_PROC_ROOT:-/proc}/$pid/cwd" 2>/dev/null || true)"
+    if [[ -n "$scope" && -n "$cwd" && "$cwd/" != "$scope"* ]]; then continue; fi   # unknown cwd: keep (as before)
     [[ -z "$best" ]] && best="$id"
-    cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
     if [[ -n "$src" && "$cwd" == "$src"* ]]; then best="$id $pid"; break; fi
     [[ "$best" == "$id" ]] && best="$id $pid"
   done < <(panes_of "$agent")

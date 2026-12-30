@@ -83,6 +83,19 @@ class NotifyTests(unittest.TestCase):
         self.assertIn("-t %2", sent)
         self.assertNotIn("-t %1", sent)
 
+    def test_pane_of_another_project_does_not_receive_the_review(self):
+        self.add_pointer("codex")
+        root = Path(self.temp.name)
+        (self.proc_root / "422").mkdir()
+        (self.proc_root / "422" / "cwd").symlink_to("/some/other/project")
+        result = self.run_notify()
+        self.assertIn("pane が見つからない", result.stderr)
+        self.assertFalse(self.tmux_log.exists() and "-t %2" in self.tmux_log.read_text(encoding="utf-8"))
+        (self.proc_root / "422" / "cwd").unlink()
+        (root / "src-feature").mkdir()
+        (self.proc_root / "422" / "cwd").symlink_to(root / "src-feature")  # a worktree next to the repo
+        self.assertIn("codex (%2): 通知しました", self.run_notify().stderr)
+
     def test_missing_pane_is_logged_once_until_pending_count_changes(self):
         self.add_pointer("deepseek")
         self.assertIn("保留 1 件", self.run_notify().stderr)

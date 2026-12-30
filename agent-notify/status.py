@@ -379,6 +379,8 @@ def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
     """Return worker agent panes, excluding only this monitor pane and reserved roles."""
     monitor_pane = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID") or os.environ.get("TMUX_PANE", "")
     children = process_children()
+    workspace = os.environ.get("AGENT_WORKFLOW_WORKSPACE", "")
+    scope = Path(workspace).expanduser().resolve() if workspace else None
     panes: dict[str, list[tuple[str, str, str]]] = {}
     fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{pane_current_path}\t#{@aw_role}"
     for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
@@ -389,6 +391,9 @@ def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
         # Orchestrator provider panes are a persistent bot surface. Never use
         # them as worker delivery targets, even when their prompt is idle.
         if role in {"orchestrator", "provider", "monitor"}:
+            continue
+        # Only this workspace's panes: another project's monitor/agents are not ours to count or feed.
+        if scope and current_path and not (Path(current_path).resolve() == scope or scope in Path(current_path).resolve().parents):
             continue
         agent = agent_of(int(pid), children, title)
         if agent:
