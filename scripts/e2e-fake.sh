@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 通し試験（偽の agent）: 本物の tmux・controller・monitor で、計画承認のあと人の操作なしに
-# task が割り当て・送信・完了まで進むかを確かめる。AI・GitHub は使わない。
+# task が割り当て・送信・完了まで進むかを確かめる。AI は使わず、GitHub の PR 一覧も読まない（monitor の残り回数表示の gh api rate_limit だけ）。
 #   scripts/e2e-fake.sh [待つ秒数=300]
 # 終わると自分の tmux session と一時フォルダを消す。成功で exit 0。
 set -euo pipefail
