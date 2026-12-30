@@ -140,36 +140,41 @@ review-live paneは既定で画面高の20%を使い、残りをboardの状態�
 場合は既存sessionのreview-live高さも設定値へ再調整する。
 boardではcross-review行を優先し、40行以上のpaneでは最大10行分の領域を先に確保する。40行未満では画面高の約4分の1（最低3行）を先に確保し、plan操作行を残す。残りの空き行はreviewへ戻すため、task/plan詳細が少ない場合は確保数を超えてreviewが表示される。例えば30行paneではplan操作行を守りながら最大7行分を先に確保する。
 
-幅160列以上・高さ32行以上のboardは、計画・設計・taskを`Needs you`、`Active`、`Queued`、`Done`の一覧で表示する。列は`STATUS | ID | TITLE | BOT | AGENT LLM | NEXT / 実行者`で、planの親行とtask行を同時に表示する。cross-review行を先に確保し、残りを一覧に使う。`a`で完了と未承認planのtaskを含む全件表示へ切り替え、`j/k`でスクロールする。既定表示では未承認planの実装taskを割当可能なREADYとして扱わず、plan行に停止理由を示す。幅・高さが足りない場合は従来の短い表示を使う。
+幅160列以上・高さ32行以上のboardは、計画・設計・taskを1件1行の一覧「計画・設計・タスク」で表示する。見出しは`計画・設計・タスク  あなたの番 N · 進行中 N · 待ち N · 完了 N`。列は`状態 | ID | 内容 | 段階 | 次にやること`で、planの親行とtask行を同時に表示する。cross-review行を先に確保し、残りを一覧に使う。`a`で完了と未承認planのtaskを含む全件表示へ切り替え、`j/k`でスクロールする。幅・高さが足りない場合は従来の短い表示を使う。
 
-ワイド一覧では、`Needs you`の行の直下だけに確認先・操作を表示する。docs PRの`workflow.json`にGitHub URLが記録されていればそのURLを示す。docs PRがまだ作られていない場合はローカルの作成予定pathを出さず、`agent-status summary -w <workspace> -p <plan-id> -m`で現状のplan内容を端末に表示する。別のstate rootを使う場合は`-s <state-root>`も付ける。停止したplanには理由の全文を示し、再試行可能なら`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`を続ける。承認待ちには`@orch plan approve <plan-id>`、stale/blockedのtaskには`@orch task <task-id>`を示す。長いコマンドは折り返し、完全IDを維持する。警告、計画task通知、pipeline eventはこの一覧に表示しない。停止理由と確認コマンドは対応する`Needs you`行で見られる。staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`Needs you`にして`@orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`Needs you`、置換済みtaskは通常一覧から外す。色はstatusと人の次操作に限定し、titleを通常色で読めるようにする。表示用の短いIDが衝突しても、操作は完全IDで対象へ結び付ける。
+- **状態**: `あなたの番`（人の操作待ち）、`進行中`、`待ち`（依存・review・空きagent待ち）、`完了`。
+- **ID**: 短い表示ID（`I11`、`I02-P01`、`I02-P01-T001`）。`plan-interview-…`のような完全IDは行に出さない。
+- **内容**: title。agentが実際に割り当てられている場合だけ`[codex]`のように末尾へ付ける。
+- **段階**: `要件›計画›レビュー›承認›作業›PR`のうち現在地を`[ ]`で囲み強調する。幅150列未満では`③レビュー`の短縮形にする。
+- **次にやること**: `あなた: 計画を承認`、`bot: 次の作業を準備中`、`codex: 作業中`のように「誰が・何を」を短い日本語1句で示す。
 
-docs PR が MERGED で review が `needs_human` の plan は、未完了 reviewer がいる場合は不足 review、全員の review がある場合は指摘/COMMENT の確認として案内する。通常幅では確認commandと次の選択を表示し、ワイド一覧の詳細行ではpaneへ貼れる指示文も表示する。これは案内文であり、monitorはpaneへ自動送信しない。保留は現在の plan を draft / needs_human のまま維持してtaskを未割当にする指示で、専用の保留状態や再開コマンドは持たない。承認前に `--retry` や plan approve を案内しない。follow-up修正はmerge済み内容を含む最新mainから専用branchと新しいPRを作る。先行 Phase 0 の成果を前提とする high-risk plan は実測と人の Go 判断まで承認を保留する。`done` かつ `lifecycle_status=blocked` で停止理由が残る task は `Needs you` に表示し、それ以外の blocked task は停止理由を案内する。未回答 Interview は未回答 question ID の質問を表示する。`UNTRACKED` は `@orch task <task-id>` で所有者/plan を確認し、判明するまで割り当てない。
+`あなたの番`の行の直下には、打つべき操作を1行だけ`→ <command>`で表示する（`@orch plan approve <plan-id>`、`@orch task <task-id>`、`@orch assign <task-id> <agent>`、`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`など。完全IDを使うのでそのままコピーできる）。docs PRのURLは幅に収まれば同じ行に付ける。planでは詳細確認用に`詳細: @orch summary --plan-id <plan-id>`も付け、収まらなければ次の1行に出す。docs PR未作成のplanは`agent-status summary -w <workspace> -p <plan-id> -m`（別state rootなら`-s <state-root>`付き）で内容を確認する。
+
+停止理由・未完了reviewer・docs PR・判断・入力文（paneへ貼る長い指示文）は一覧に出さない。monitorはtmux内でキー操作なしに読まれる前提のため、詳細はkeyで開く画面ではなく、`→`／`詳細:`行に示すread-only command（`@orch summary --plan-id …`、`@orch task …`）で確認する。英語で記録された停止理由は短い日本語へ置き換えて表示し（例: `docs PR merged before cross-review was fully approved` → `レビュー完了前に docs PR がマージされた`）、対応表にないものは原文のまま詳細側で示す。
+
+staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`あなたの番`にして`→ @orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`あなたの番`（`→ orch paneで質問に回答`）、置換済みtaskは通常一覧から外す。所有者/planが不明なtaskは`あなた: 所有者と計画を確認`とし、判明するまで割り当てない。警告、計画task通知、pipeline eventはこの一覧に表示しない。
+
+docs PR が MERGED で review が `needs_human` の plan は、未完了 reviewer がいる場合は`あなた: 不足レビューの対応`、全員の review がある場合は`あなた: レビュー指摘を確認`とする。不足reviewの場合の`→`行は`monitorで i キー → 不足レビューを依頼`で、`i`は既存の入力文送信メニュー（後述）を開く。保留する場合は`@orch summary --plan-id …`で詳細を見て判断する。保留は現在の plan を draft / needs_human のまま維持してtaskを未割当にする指示で、専用の保留状態や再開コマンドは持たない。承認前に `--retry` や plan approve を案内しない。先行 Phase 0 の成果を前提とする high-risk plan は実測と人の Go 判断まで承認を保留する。
 
 ```text
-Needs you  ◆ NEEDS YOU  I02-P01-T001  API発生源の計測  orch/github-app  codex  人 · @orch taskで割当を確認
-Active     ● APPROVED   I02-P01       GitHub App Phase 0  orch/github-app  —  bot · ready taskを評価
-Queued     ○ READY      I02-P01-T002  Webhook設計         orch/github-app  —  bot · 空きagentへ割当
-
-Needs you  ◆ NEEDS YOU  I03-P01       GitHub Appの設計docs  orch  —  人 · dirty worktree確認→retry
-             I03-P01 停止理由: docs PR creation failed: target repository worktree is dirty
-             I03-P01 docs PR未作成・内容確認: agent-status summary -w <workspace> -p <plan-id> -m
-             I03-P01 操作: agent-status workflow-pipeline-advance --retry --plan-id <plan-id>
+計画・設計・タスク  あなたの番 2 · 進行中 1 · 待ち 0 · 完了 0
+状態        ID                内容                             段階                                次にやること
+あなたの番  I01-P01           対象repoだけに最小権限で動かす   要件›計画›レビュー›[承認]›作業›PR   あなた: 計画を承認
+    → @orch plan approve plan-interview-e6ee7a3b-…   詳細: @orch summary --plan-id plan-interview-e6ee7a3b-…
+あなたの番  I02-P01           Phase 0のdocsと計測              要件›計画›[レビュー]›承認›作業›PR   あなた: 不足レビューの対応
+    → monitorで i キー → 不足レビューを依頼（保留なら詳細を見て判断）   詳細: @orch summary --plan-id plan-interview-052fca37-…
+進行中      I02-P01-T001      Webhook 受信 [codex]             要件›計画›レビュー›承認›[作業]›PR   codex: 作業中
 ```
 
 `summary -m`を実行すると、`# Workflow summary: ...`から始まる仕様、現在のreview状態、task一覧をMarkdownで表示する。
 
-`Needs you`は要件への回答・plan承認・実装stale・割当記録の修復など人の操作、`Active`は実行中の作業と未完了taskを持つ承認済みplan、`Queued`は依存・review・空きagent待ちを表す。
-
-`Needs you` の一覧では `j/k` で下へスクロールすると、各行の直後に確認先と操作が出る。短い ID は表示用なので、コマンドには詳細行の完全な ID を使う。
-
 | 表示 | 人が次にすること |
 | --- | --- |
-| `CONFIRM`・質問待ち | 詳細行の質問を読み、orchestrator pane で自然文で答える。`@orch status` は質問本文を表示するコマンドではない。最後の発言が人なのに回答記録が未反映なら、再回答せず担当 agent に記録の照合を依頼する |
-| `NEEDS YOU`・docs PR が review 完了前に merge | 詳細行の不足 reviewer、GitHub docs、`@orch summary --plan-id <plan-id>` を確認する。詳細行の「入力文・不足review」をpaneへ貼り、merge済みHEADへのread-only reviewと結果同期を依頼するか、「入力文・保留」を貼ってdraft/needs_human・task未割当のまま止める。review結果が同期されるまで `@orch plan approve` や `--retry` を実行しない |
-| `NEEDS YOU`・全reviewerの結果があるがCOMMENTが残る | review reportとCOMMENTを確認する。承認可能ならdocs PRのmerge後にplan approveへ進み、修正が必要ならfollow-up修正・再レビューを依頼する |
+| `あなたの番`・質問に回答 | `@orch status`ではなく orchestrator pane で質問を読み、orchestrator pane で自然文で答える。`@orch status` は質問本文を表示するコマンドではない。最後の発言が人なのに回答記録が未反映なら、再回答せず担当 agent に記録の照合を依頼する |
+| `あなたの番`・不足レビューの対応 | `@orch summary --plan-id <plan-id>` で不足 reviewer と docs PR を確認する。monitorの`i`キーで「入力文・不足review」を待機paneへ送り、merge済みHEADへのread-only reviewと結果同期を依頼するか、保留を指示してdraft/needs_human・task未割当のまま止める。review結果が同期されるまで `@orch plan approve` や `--retry` を実行しない |
+| `あなたの番`・レビュー指摘を確認 | review reportとCOMMENTを確認する。承認可能ならdocs PRのmerge後にplan approveへ進み、修正が必要ならfollow-up修正・再レビューを依頼する |
 | `CHANGES_REQUESTED`・docs PRが未merge | 指摘対応のplan-workを待つ。修正後のHEADでreviewをやり直し、全reviewerの結果を確認してからmergeへ進む |
-| `UNTRACKED` | `@orch task <task-id>` で所有者と plan を確認する。正本が決まるまで割り当てない |
+| `あなた: 所有者と計画を確認` | `@orch task <task-id>` で所有者と plan を確認する。正本が決まるまで割り当てない |
 | stale task | `@orch task <task-id>` と checkpoint、担当 pane を照合し、元の task の復旧か終了を判断する。別 task へ自動再割当しない |
 
 不足 review が現行 HEAD で承認された場合は `agent-status workflow-review-sync --plan-id <plan-id>` で plan の review 状態を同期し、停止が解除されたことを再確認する。同じHEADのreview結果がCOMMENTや未完了reviewを示す場合も、同期でreviewer一覧と指摘を更新し、全員APPROVEになるまでは停止を維持する。高リスク plan は review が揃っても Phase 0 の実測と Go 判断が終わるまで承認しない。
@@ -181,7 +186,7 @@ flowchart TD
   P -->|全report完了・COMMENTあり| C[ai_review=needs_human<br/>cross_review_status=reviewed<br/>workflow:reviewed<br/>人がfinding確認]
   P -->|指摘あり| F[plan-work follow-up<br/>workflow:changes-requested<br/>同じdocs PRの新HEAD]
   F --> P
-  P -->|未完了のままPR MERGED| H[ai_review=needs_human<br/>一覧はNEEDS YOU]
+  P -->|未完了のままPR MERGED| H[ai_review=needs_human<br/>一覧はあなたの番]
   H --> S["@orch summary --plan-id plan-id"]
   S --> R[不足review promptを確認]
   R -->|1 reviewer・一意なidle pane| I[monitor iで選んで送信]
@@ -209,11 +214,11 @@ flowchart TD
 
 PRの`workflow:*` labelはcross-review結果を示す。`workflow:reviewed`はCOMMENTが残るため未承認、`workflow:approved`はreviewer全員が現行HEADを承認した状態である。labelは表示用でGitHubのmerge protectionではなく、`workflow:approved`でもhigh/unknown-risk planの人によるrisk判断・plan approvalを省略できない。review結果に応じてPR labelも更新される。状態ごとのfieldとcommandは[workflow artifact lifecycle](workflow-artifacts-lifecycle.md)の表を正本とする。
 
-`Ixx-Pnn`は表示用IDなので、`@orch summary`などには詳細行にある完全plan IDを使う。現在`@orch Ixx-Pnn review again`という直接commandはない。`@orch summary`は状態確認のみで、review起動やretryではない。`@orch review ack <event-id>`もplan-work review returnのack専用であり、docs PR reviewを再実施しない。manual merged-HEAD reviewを依頼する場合は、詳細行の「入力文・不足review」を使い、reportが同期されるまではplan approveを行わない。
+`Ixx-Pnn`は表示用IDなので、`@orch summary`などには`→`／`詳細:`行にある完全plan IDを使う。現在`@orch Ixx-Pnn review again`という直接commandはない。`@orch summary`は状態確認のみで、review起動やretryではない。`@orch review ack <event-id>`もplan-work review returnのack専用であり、docs PR reviewを再実施しない。manual merged-HEAD reviewを依頼する場合は、`i`キーの「入力文・不足review」を使い、reportが同期されるまではplan approveを行わない。
 
-通常幅の案内行は `人の操作: 確認: @orch summary --plan-id … | 次=…` の形で表示する。ワイド一覧には「入力文・不足review」「入力文・保留」などの選択肢と貼り付け文を表示する。前者は不足したproviderのreviewをmerged HEADでread-only実施し、結果をplanへ同期する依頼、後者は現在のdraft/needs_human状態を維持し、task割当・retry・approveを止める依頼とする。入力文の表示は送信・状態変更を伴わない。
+通常幅の案内行は `人の操作: 確認: @orch summary --plan-id … | 次=…` の形で表示する。ワイド一覧には入力文を表示しない。入力文（「入力文・不足review」「入力文・保留」など）は`i`キーの送信メニューと`plan_review_input_prompts`が保持し、前者は不足したproviderのreviewをmerged HEADでread-only実施し、結果をplanへ同期する依頼、後者は現在のdraft/needs_human状態を維持し、task割当・retry・approveを止める依頼とする。入力文の表示は送信・状態変更を伴わない。
 
-interactive monitorでは `i` で不足reviewerが1名のplanの送信メニューを開き、番号キーでplanと宛先reviewer paneを選ぶ。選択した文面だけを同じrepoにある一意な待機paneへ貼り付けて送信する。review metadata・task所有・pane状態を送信直前に再確認し、いずれかが変わっていれば送らない。active taskはagent indexの`current_task_id`が指すtaskが`done`または`stale`でない場合を指す。複数monitor間の送信は`monitor-pane-send.lock`で直列化し、2秒以内に取得できなければ未送信として戻る。busy・不在・複数一致のpaneも対象外。送信だけではNEEDS YOU表示は消えず、review結果のplan metadata同期後に更新される。`Esc` または `q` でメニューを閉じる。通常の `@orch` 操作や保留指示はこのキーでは送信しない。
+interactive monitorでは `i` で不足reviewerが1名のplanの送信メニューを開き、番号キーでplanと宛先reviewer paneを選ぶ。選択した文面だけを同じrepoにある一意な待機paneへ貼り付けて送信する。review metadata・task所有・pane状態を送信直前に再確認し、いずれかが変わっていれば送らない。active taskはagent indexの`current_task_id`が指すtaskが`done`または`stale`でない場合を指す。複数monitor間の送信は`monitor-pane-send.lock`で直列化し、2秒以内に取得できなければ未送信として戻る。busy・不在・複数一致のpaneも対象外。送信だけではあなたの番表示は消えず、review結果のplan metadata同期後に更新される。`Esc` または `q` でメニューを閉じる。通常の `@orch` 操作や保留指示はこのキーでは送信しない。
 
 | 状態 | 自動割当 | 次の実行者・案内 |
 | --- | --- | --- |

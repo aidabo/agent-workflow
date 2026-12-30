@@ -48,11 +48,14 @@ class MonitorFrameTests(unittest.TestCase):
         self.addCleanup(self.review_state_patch.stop)
 
     def test_needs_you_colors_only_status_and_human_action(self):
-        row = "◆ NEEDS YOU      I01-P01  Phase 0 docs  orch  —  人 · docs確認"
+        row = "あなたの番  I01-P01           Phase 0 docs  要件›計画›レビュー›[承認]›作業›PR   あなた: 計画を承認"
         colored = STATUS.color_workflow_list_line(row)
         self.assertEqual(STATUS.ANSI.sub("", colored), row)
-        self.assertIn(STATUS.RESET + "      I01-P01  Phase 0 docs", colored)
-        self.assertIn(STATUS.YELLOW + STATUS.BOLD + "人 · docs確認", colored)
+        self.assertIn(STATUS.RESET + "  I01-P01           Phase 0 docs", colored)
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD + "[承認]", colored)
+        self.assertIn(STATUS.YELLOW + STATUS.BOLD + "あなた: 計画を承認", colored)
+        command = "    → @orch plan approve plan-one"
+        self.assertEqual(STATUS.ANSI.sub("", STATUS.color_workflow_list_line(command)), command)
 
     def test_wide_frame_without_auto_assignment_keeps_manual_command_at_minimum_size(self):
         review = SimpleNamespace(render=lambda: ["Open", "PR #1"])
@@ -69,9 +72,9 @@ class MonitorFrameTests(unittest.TestCase):
                 review, [task], ["codex busy"], ["Open", "PR #1"], [plan], [],
                 32, 160, False, 0))
         self.assertIn("PR #1", rendered)
-        self.assertIn("人 · 担当を選び@orch assign", rendered)
-        self.assertIn("@orch assign task-one <agent>", rendered)
-        self.assertNotIn("bot · 空きagentへ割当", rendered)
+        self.assertIn("あなた: 担当を選んで割当", rendered)
+        self.assertIn("→ @orch assign task-one <agent>", rendered)
+        self.assertNotIn("bot: 空きagent待ち", rendered)
 
     def test_wide_frame_auto_advance_off_requires_human_for_stale_plan_work(self):
         requirement = {"requirement_id": "interview-one", "status": "clarified"}
@@ -87,9 +90,9 @@ class MonitorFrameTests(unittest.TestCase):
             rendered = STATUS.ANSI.sub("", STATUS.concurrent_workflow_frame(
                 SimpleNamespace(), [task], ["claude idle"], [], [plan], [requirement],
                 32, 160, False, 0))
-        self.assertIn("人 · @orch taskで割当を確認", rendered)
-        self.assertIn("@orch task plan-work-one", rendered)
-        self.assertNotIn("bot · stale claim解放", rendered)
+        self.assertIn("あなた: 割当を確認", rendered)
+        self.assertIn("→ @orch task plan-work-one", rendered)
+        self.assertNotIn("bot: 再割当中", rendered)
 
     def test_minimum_wide_frame_keeps_human_actions_scrollable_with_many_reviews(self):
         plans = [{"plan_id": f"plan-{index}", "status": "draft",
@@ -110,7 +113,9 @@ class MonitorFrameTests(unittest.TestCase):
                 SimpleNamespace(), [task], ["codex busy", "claude busy", "deepseek busy"],
                 review_lines, plans, [], 32, 160, False, STATUS.monitor_end_offset()))
         self.assertLessEqual(len(rendered.splitlines()), 32)
-        self.assertIn("plan-0 docs PR未作成", rendered)
+        self.assertIn("plan-0", rendered)
+        self.assertIn("docs PR未作成の理由を確認", rendered)
+        self.assertIn("--retry --plan-id plan-0", rendered)
         self.assertIn("@orch task stale-task", tail)
         self.assertNotIn("pipeline:", rendered)
 
@@ -180,14 +185,15 @@ class MonitorFrameTests(unittest.TestCase):
                  patch.object(STATUS, "PLAN_WORK_NOTICE", "割当待ち"), \
                  patch.object(STATUS, "WORKFLOW_PIPELINE_NOTICE", "plan=blocked停止"):
                 rendered = STATUS.ANSI.sub("", STATUS.frame(review))
-            self.assertIn("agent-status summary -w", rendered)
-            self.assertIn("停止理由: docs PR creation failed: target worktree is dirty", rendered)
+            self.assertIn("→ agent-status workflow-pipeline-advance --retry --plan-id blocked", rendered)
+            self.assertIn("詳細: @orch summary --plan-id blocked", rendered)
+            self.assertNotIn("停止理由:", rendered)
             self.assertIn("@orch plan approve approved-review", rendered)
             self.assertNotIn("計画task 割当待ち", rendered)
             self.assertNotIn("pipeline: plan=blocked停止", rendered)
             self.assertIn("What should change?", rendered)
             self.assertIn("質問に回答", rendered)
-            self.assertIn("orchestrator paneで質問全文を確認し自然文で回答", rendered)
+            self.assertIn("→ orch paneで質問に回答", rendered)
 
     def test_wide_frame_end_offset_includes_plan_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
