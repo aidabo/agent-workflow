@@ -2,8 +2,10 @@
 
 - plan_id: `plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc`
 - requirement_id: `interview-052fca37-f88a-48dc-b836-21af0fbadccc`
-- status: `draft`
-- review: `changes_requested`
+- status: `approved`
+- review: `approved`
+
+Phase 0成果物の索引と現時点のdecision stateは[artifact index](phase0-artifacts-index.md)と[Phase 0 decision record](phase0-decision-record.md)を参照する。approvalはdocs/reviewに限定され、GitHub App rolloutのGoを意味しない。
 
 ## 目的
 

@@ -2,8 +2,8 @@
   "workflow_id": "plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc",
   "requirement_id": "interview-052fca37-f88a-48dc-b836-21af0fbadccc",
   "plan_id": "plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc",
-  "stage": "plan_review",
-  "owner": null,
+  "stage": "implementation",
+  "owner": "codex",
   "artifacts": {
     "summary": "summary.md",
     "plan": "plan.md",
@@ -12,8 +12,8 @@
     "reviews": []
   },
   "docs_pr": {
-    "number": 242,
-    "url": "https://github.com/aidabo/agent-workflow/pull/242",
+    "number": 284,
+    "url": "https://github.com/aidabo/agent-workflow/pull/284",
     "state": "open"
   },
   "implementation_tasks": [
@@ -22,6 +22,8 @@
     "ghapp-phase0-rollout-matrix",
     "ghapp-phase0-docs-pr"
   ],
-  "next_action": "review結果を待つ",
+  "next_action": "agentのPRを待つ",
+  "next_actor": "agent",
+  "limit_hours": 24,
   "human_gate": "plan approve"
 }
