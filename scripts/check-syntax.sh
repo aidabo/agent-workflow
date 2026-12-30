@@ -10,5 +10,5 @@ for file in bin/@orch bin/agent-orchestrator-provider bin/agent-orchestrator-dee
 done
 
 node --check agent-notify/hooks/native-hook.mjs
-python3 -m py_compile $(find agent-notify cross-review src tests -type f -name '*.py' | sort) bin/agent-branch-cleanup bin/agent-orchestrator bin/agent-orchestrator-adapter bin/agent-orchestrator-command bin/agent-orchestrator-controller bin/agent-orchestrator-fanout bin/agent-provider bin/agent-workflow-config
+python3 -m py_compile $(find agent-notify cross-review scripts src tests -type f -name '*.py' | sort) bin/agent-branch-cleanup bin/agent-orchestrator bin/agent-orchestrator-adapter bin/agent-orchestrator-command bin/agent-orchestrator-controller bin/agent-orchestrator-fanout bin/agent-provider bin/agent-workflow-config
 echo '[OK] shell/node/python syntax'
