@@ -82,7 +82,8 @@ class StatusTests(unittest.TestCase):
         )
         return root, plan_path, head
 
-    def _comment_review_sync(self, *, risk="low", auto=True, reviews=None, disabled=False, missing=None):
+    def _comment_review_sync(self, *, risk="low", auto=True, reviews=None, disabled=False, missing=None,
+                             blocked_before=False, pr_state="OPEN"):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             root, plan_path, head = self._auto_plan_fixture(workspace, risk=risk)
@@ -90,11 +91,17 @@ class StatusTests(unittest.TestCase):
                 (workspace / "workflow.yaml").write_text("auto_plan_to_assign: false\n", encoding="utf-8")
             if disabled:
                 (root / "automation.disabled").touch()
+            if blocked_before:
+                plan = json.loads(plan_path.read_text())
+                plan["workflow_automation"] = {"blocked": {
+                    "reason": "cross-review status requires human follow-up: reviewed", "source": "plan_review",
+                    "head_sha": head, "no_docs_pr": False, "retryable": False, "blocked_at": "2026-12-30T00:00:00+00:00"}}
+                plan_path.write_text(json.dumps(plan))
             manifest = workspace / "product-workflow-plan-1/docs/workflows/plan-1/workflow.json"
             manifest.write_text(json.dumps({"docs_pr": {"number": 17}}))
             review = {
                 "github_repo": "owner/repo", "number": 17, "head_sha": head,
-                "status": "reviewed", "pr_state": "OPEN", "expected_reviewers": ["claude", "deepseek"],
+                "status": "reviewed", "pr_state": pr_state, "expected_reviewers": ["claude", "deepseek"],
                 "missing_reviewers": missing or [], "reviews": reviews or {
                     "claude": {"verdict": "COMMENT", "sev": {"低": 1}, "report": "reports/claude.md"},
                     "deepseek": {"verdict": "APPROVE", "sev": {}, "report": "reports/deepseek.md"},
@@ -107,12 +114,17 @@ class StatusTests(unittest.TestCase):
                     "workflow-review-sync", "--workspace", str(workspace), "--state-root", str(root),
                     "--plan-id", "plan-1",
                 ]), 0)
+            plan = json.loads(plan_path.read_text())
+            if plan["ai_review"]["status"] == "approved":
+                # review #264: an S3 approval must not keep a human plan_review block
+                self.assertNotIn("blocked", plan.get("workflow_automation", {}))
             return json.loads(output.getvalue())["review"]["status"]
 
     def test_s3_non_blocking_comment_counts_as_approved_only_under_automatic_approval(self):
         # 2026-12-30 S3: low/medium risk + auto_plan_to_assign + APPROVE/COMMENT without blocking findings
         self.assertEqual(self._comment_review_sync(), "approved")
         self.assertEqual(self._comment_review_sync(risk="medium"), "approved")
+        self.assertEqual(self._comment_review_sync(blocked_before=True), "approved")
         # everything else stays with a person
         self.assertEqual(self._comment_review_sync(auto=False), "needs_human")
         self.assertEqual(self._comment_review_sync(risk="high"), "needs_human")
@@ -126,6 +138,7 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual(self._comment_review_sync(reviews={
                     "claude": bad, "deepseek": {"verdict": "COMMENT", "sev": {}}}), "needs_human")
         self.assertEqual(self._comment_review_sync(reviews={"claude": {"verdict": "COMMENT", "sev": {}}}), "needs_human")
+        self.assertEqual(self._comment_review_sync(pr_state="MERGED"), "needs_human")
 
     def test_workflow_review_sync_accepts_clean_reviewed_state_without_approving_plan(self):
         # high risk: a clean COMMENT review still waits for a person (S3 does not apply)

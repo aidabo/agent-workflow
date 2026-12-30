@@ -3096,6 +3096,9 @@ def comment_review_counts_as_approved(workspace: Path, root: Path, plan: dict[st
         return False
     if workflow_plan_auto_risk(root, plan) not in {"low", "medium"}:
         return False
+    # A docs PR merged before its reviews finished stays a human decision.
+    if review.get("pr_state") != "OPEN":
+        return False
     reports = review.get("reviews")
     expected = review.get("expected_reviewers")
     if (not isinstance(reports, dict) or not reports or review.get("missing_reviewers")
@@ -3183,7 +3186,7 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
         blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else None
         plan_review_block = (blocked is not None and not blocked.get("no_docs_pr")
                              and is_plan_review_block(blocked))
-        resolved_review_block = cross_review_status == "approved" and plan_review_block
+        resolved_review_block = status == "approved" and plan_review_block
         if blocked and not plan_review_block and (
                 blocked.get("no_docs_pr") or blocked.get("head_sha") is None or blocked.get("head_sha") == head):
             print(json.dumps({
@@ -3224,7 +3227,7 @@ def command_workflow_review_sync(args: argparse.Namespace) -> int:
                 "no_docs_pr": False, "retryable": False,
                 "blocked_at": blocked.get("blocked_at") if same_review_block and blocked.get("blocked_at") else now(),
             }
-        elif plan_review_block and cross_review_status != "approved":
+        elif plan_review_block and status != "approved":
             missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
             pending_reason = (f"cross-review incomplete; missing reviewers: {', '.join(str(value) for value in missing)}"
                               if missing else f"cross-review status requires human follow-up: {cross_review_status}")

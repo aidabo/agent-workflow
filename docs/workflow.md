@@ -15,7 +15,7 @@ flowchart TD
   CR -->|HEAD変更| WAIT[新HEADのreport待ち<br/>古いHEADの判定は再利用しない]
   WAIT --> CR
   CR -->|全員APPROVE| GATE{自動承認gateを満たす?}
-  CR -->|全report完了・COMMENTあり| COMMENT[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人が指摘を確認]
+  CR -->|全report完了・COMMENTあり| COMMENT[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人が指摘を確認<br/>S3の条件を満たせばapproved]
   COMMENT -->|承認可能| HUMAN_REVIEW[人がCOMMENT/findingとriskを確認]
   HUMAN_REVIEW -->|PRがOPEN| RHM[人がdocs PRをmerge]
   HUMAN_REVIEW -->|PRがMERGED| HUMAN_APPROVE[agent-status plan-review<br/>--review-status approved --clear-findings]
@@ -56,7 +56,7 @@ flowchart TD
   V --> REM[Remotion runner]
 ```
 
-（2026-12-30〜）`auto_plan_to_assign: true` で、計画の risk が low・medium、全reviewerの判定が `APPROVE` か `COMMENT`、`[高]`・APPROVE でない `[中]`・`tests✗`・`secrets✗` がなく、`automation.disabled` も無いときだけは、`reviewed` を `approved` と同じに扱う（そのあとは自動承認の流れ）。それ以外は下のとおり人が確認する。`workflow:reviewed`はCOMMENTが残る状態で、`ai_review.status`は`needs_human`となる。承認可能と判断したら、PRがOPENなら先に人がmergeし、PRがMERGEDであることを確認してから`agent-status plan-review --plan-id <plan-id> --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id <plan-id>`を実行する。PRのlabelはcross-review結果の表示であり、planのrisk gateやmerge protectionを代替しない。
+（2026-12-30〜、S3）docs PR が OPEN、`auto_plan_to_assign: true`、計画の risk が low・medium、全reviewerの判定が `APPROVE` か `COMMENT`、`[高]`・APPROVE でない `[中]`・`tests✗`・`secrets✗` がなく、`automation.disabled` も無いときだけは、`reviewed` を `approved` と同じに扱う（そのあとは自動承認の流れ）。それ以外は下のとおり人が確認する。`workflow:reviewed`はCOMMENTが残る状態で、`ai_review.status`は`needs_human`となる。承認可能と判断したら、PRがOPENなら先に人がmergeし、PRがMERGEDであることを確認してから`agent-status plan-review --plan-id <plan-id> --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id <plan-id>`を実行する。PRのlabelはcross-review結果の表示であり、planのrisk gateやmerge protectionを代替しない。
 
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
 同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればfollow-up修正後のHEADを再レビューする。全員の現行HEAD reviewが揃うまでmerge・承認へ進まない。
