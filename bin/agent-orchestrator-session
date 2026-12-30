@@ -65,15 +65,35 @@ case "$provider" in
   all|claude|codex|deepseek) ;;
   *) echo "agent-orchestrator-session: --provider must be all, claude, codex, or deepseek" >&2; exit 64 ;;
 esac
-# Fail before tmux when the chosen @orch agent is not in agents.yaml (no bot pane would start).
-if [[ "$with_agents" == true && "$provider" != all ]]; then
-  check_yaml="${AGENTS_YAML:-$workspace/agents.yaml}"
-  [[ -f "$check_yaml" ]] || check_yaml="$script_dir/../agent-notify/agents.yaml"
-  if ! grep -Eq "^[[:space:]]*cli:[[:space:]]*${provider}[[:space:]]*(#.*)?$" "$check_yaml" 2>/dev/null; then
-    echo "agent-orchestrator-session: no agent in $check_yaml has cli '$provider' (orchestrator_provider); add it or choose another provider" >&2
-    exit 78
-  fi
-fi
+# agents.yaml -> name<TAB>cli<TAB>command rows (one reading for the check and for the panes)
+read_agent_rows() {
+  python3 - "$1" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+try:
+    import yaml
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    agents = data.get("agents", [])
+except ImportError:
+    agents = []
+    current = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line.startswith("- name:"):
+            if current: agents.append(current)
+            current = {"name": line.split(":", 1)[1].strip()}
+        elif current and line.startswith("cli:"):
+            current["cli"] = line.split(":", 1)[1].strip().strip("'\"")
+        elif current and line.startswith("command:"):
+            current["command"] = line.split(":", 1)[1].strip()
+    if current: agents.append(current)
+for item in agents:
+    if not isinstance(item, dict): continue
+    print("\t".join((str(item.get("name") or item.get("cli") or "agent"), str(item.get("cli") or ""), str(item.get("command") or ""))))
+PY
+}
 
 command -v tmux >/dev/null || { echo "agent-orchestrator-session: tmux is required" >&2; exit 2; }
 [[ -d "$workspace" ]] || { echo "agent-orchestrator-session: workspace does not exist: $workspace" >&2; exit 2; }
@@ -122,6 +142,16 @@ if tmux has-session -t "=$session" 2>/dev/null; then
   session="${session}-$(date +%Y%m%d%H%M%S)"
 fi
 
+if [[ "$with_agents" == true ]]; then
+  agents_yaml="${AGENTS_YAML:-$workspace/agents.yaml}"
+  [[ -f "$agents_yaml" ]] || agents_yaml="$script_dir/../agent-notify/agents.yaml"
+  agent_rows="$(read_agent_rows "$agents_yaml")"
+  # Only when creating a new session: no bot pane would start for the chosen @orch agent.
+  if [[ "$provider" != all ]] && ! awk -F'\t' -v want="$provider" '$2 == want { found = 1 } END { exit !found }' <<<"$agent_rows"; then
+    echo "agent-orchestrator-session: no agent in $agents_yaml has cli '$provider' (orchestrator_provider); add it or choose another provider" >&2
+    exit 78
+  fi
+fi
 printf -v command_line '%q ' "${command[@]}"
 pane="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -c "$workspace")"
 tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_WORKSPACE "$workspace"
@@ -138,8 +168,6 @@ if [[ "$with_agents" == true ]]; then
   state_root="${AGENT_WORKFLOW_STATE_ROOT:-$workspace/.agent-workflow/state}"
   tmux send-keys -t "$pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENTS_YAML=$(printf '%q' "${AGENTS_YAML:-}") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session"); $(printf '%q' "$workflow_root/bin/agent-orchestrator-controller") --workspace $(printf '%q' "$workspace")" C-m
 
-  agents_yaml="${AGENTS_YAML:-$workspace/agents.yaml}"
-  [[ -f "$agents_yaml" ]] || agents_yaml="$script_dir/../agent-notify/agents.yaml"
   provider_titles=""
   while IFS=$'\t' read -r name cli custom_command; do
     [[ -n "$cli" && "$cli" != "none" ]] || continue
@@ -165,33 +193,7 @@ if [[ "$with_agents" == true ]]; then
     tmux set-option -p -t "$provider_pane" @aw_role provider
     tmux set-option -p -t "$provider_pane" @aw_provider "$name — $cli"
     tmux send-keys -t "$provider_pane" "cd $(printf '%q' "$workspace"); export WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_HOME=$(printf '%q' "$workflow_root") PATH=$(printf '%q' "$workflow_root/bin:$PATH") AGENT_WORKFLOW_WORKSPACE=$(printf '%q' "$workspace") AGENT_WORKFLOW_STATE_ROOT=$(printf '%q' "$state_root") AGENT_ORCHESTRATOR_SESSION=$(printf '%q' "$session") CROSS_REVIEW_AGENT=$(printf '%q' "$cli") AGENT_WORKFLOW_PROVIDER=$(printf '%q' "$cli") AGENT_ORCHESTRATOR_INITIAL_COMMAND=$(printf '%q' "${AGENT_ORCHESTRATOR_INITIAL_COMMAND:-}"); gh(){ if [[ \"\${1:-}\" == pr && \"\${2:-}\" == create ]]; then \"\$AGENT_WORKFLOW_HOME/bin/agent-pr-create\" \"\${@:3}\"; else command gh \"\$@\"; fi; }; export -f gh; $launch_command" C-m
-  done < <(python3 - "$agents_yaml" <<'PY'
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-try:
-    import yaml
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    agents = data.get("agents", [])
-except ImportError:
-    agents = []
-    current = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if line.startswith("- name:"):
-            if current: agents.append(current)
-            current = {"name": line.split(":", 1)[1].strip()}
-        elif current and line.startswith("cli:"):
-            current["cli"] = line.split(":", 1)[1].strip()
-        elif current and line.startswith("command:"):
-            current["command"] = line.split(":", 1)[1].strip()
-    if current: agents.append(current)
-for item in agents:
-    if not isinstance(item, dict): continue
-    print("\t".join((str(item.get("name") or item.get("cli") or "agent"), str(item.get("cli") or ""), str(item.get("command") or ""))))
-PY
-  )
+  done <<< "$agent_rows"
   if [[ "$with_monitor" == true ]]; then
     monitor_pane="$(tmux split-window -v -P -F '#{pane_id}' -t "$pane" -c "$workspace")"
     tmux select-pane -t "$monitor_pane" -T monitor
