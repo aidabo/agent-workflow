@@ -832,6 +832,10 @@ class MonitorFrameTests(unittest.TestCase):
                                                               "next_action": "x", "held_from": {}}))
             (root / "tasks/go.json").write_text(json.dumps({**base, "task_id": "go", "lifecycle_status": "continue",
                                                             "next_action": "x"}))
+            (root / "tasks/adopted.json").write_text(json.dumps({**base, "task_id": "adopted", "lifecycle_status": "paused",
+                                                                 "next_action": "x", "pipeline_managed": False}))
+            (root / "tasks/old.json").write_text(json.dumps({**base, "task_id": "old", "lifecycle_status": "paused",
+                                                             "next_action": "x", "superseded_by": "new"}))
             targets = STATUS.decision_task_targets(root)
             self.assertEqual([item["task_id"] for item in targets], ["wait"])   # held by plan-hold / running: not here
             self.assertIn("A か B を選ぶ", targets[0]["question"])

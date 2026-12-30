@@ -1713,7 +1713,7 @@ class MonitorDataTests(unittest.TestCase):
         ]
         rendered = "\n".join(workflow_list_lines([], [], tasks, 180, 12)[0])
         self.assertIn("割当を確認", rendered)
-        self.assertIn("判断待ち（o キーで答える）", rendered)   # an unassigned blocked task is answered with o
+        self.assertIn("停止理由を確認", rendered)   # not pipeline-managed: the bot could not assign it after an answer
         self.assertNotIn("PR完了≠", rendered)
 
     def test_done_lifecycle_blocked_task_under_draft_plan_remains_visible(self):

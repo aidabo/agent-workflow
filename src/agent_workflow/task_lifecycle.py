@@ -73,4 +73,6 @@ def task_waits_for_decision(task: dict[str, Any]) -> bool:
             and task.get("state") not in {"done", "stale"} and task.get("task_status") != "done"
             and task.get("plan_work") is not True and not is_cross_review_task(task)
             and task.get("pr") is None                     # a PR's missing evidence is fixed in the PR, not decided
+            and task.get("pipeline_managed") is True        # only tasks the bot can assign after the answer
+            and not task.get("superseded_by")
             and not isinstance(task.get("held_from"), dict))
