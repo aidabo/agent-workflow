@@ -1021,6 +1021,29 @@ class MonitorFrameTests(unittest.TestCase):
             "/workspace", "/workspace/repo",
         ))
 
+    def test_monitor_resolves_assign_agents_from_agents_yaml_when_env_is_unset(self):
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, True)
+        Path(state, "orch-tick.json").write_text(json.dumps({"at": time.time(), "driver": "controller", "interval": 60}))
+        calls = []
+        env = {k: v for k, v in os.environ.items() if k not in {"AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "AGENTS_YAML"}}
+        env.update({"AGENT_WORKFLOW_WORKSPACE": "/workspace", "AGENT_WORKFLOW_STATE_ROOT": state,
+                    "AGENT_WORKFLOW_AUTO_ADVANCE": "1", "AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS": "0"})
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            return SimpleNamespace(returncode=0, stdout='{"assigned":[],"waiting":[]}', stderr="")
+
+        # the bundled agent-notify/agents.yaml lists codex among its CLIs
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["status.py", "--once"]), \
+             patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%1", "idle", "/workspace")]}), \
+             patch.object(STATUS, "ReviewStatus", return_value=SimpleNamespace(updated=True, lines=[])), \
+             patch.object(STATUS, "frame", return_value="ok"), \
+             patch.object(STATUS.subprocess, "run", side_effect=run):
+            self.assertEqual(STATUS.main(), 0)
+        assign = next(call for call in calls if call[1] == "assign-ready")
+        self.assertIn("codex", assign)
+
     def test_monitor_only_assigns_idle_panes_while_controller_drives(self):
         panes = {"codex": [("%1", "idle", "/workspace")]}
         calls = []

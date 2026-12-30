@@ -1501,7 +1501,15 @@ def main() -> int:
     workflow_workspace = os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())
     workflow_state_root = os.environ.get("AGENT_WORKFLOW_STATE_ROOT", "")
     auto_advance = os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
-    auto_agents = [value.strip() for value in os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
+    # Same resolution as the controller: auto-assign.disabled, env, AGENTS_YAML, workspace / bundled agents.yaml
+    from agent_workflow.orchestrator_queue import resolve_auto_assign_agents
+    from agent_workflow.status import state_root as _resolve_state_root
+    try:
+        auto_agents = resolve_auto_assign_agents(
+            _resolve_state_root(Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None),
+            workflow_workspace)
+    except (OSError, ValueError):
+        auto_agents = []
     auto_notify_assignments = os.environ.get("AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS", "1") != "0"
 
     advance_lock = threading.Lock()
