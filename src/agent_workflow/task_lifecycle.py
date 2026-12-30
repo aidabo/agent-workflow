@@ -76,3 +76,9 @@ def task_waits_for_decision(task: dict[str, Any]) -> bool:
             and task.get("pipeline_managed") is True        # only tasks the bot can assign after the answer
             and not task.get("superseded_by")
             and not isinstance(task.get("held_from"), dict))
+
+
+def shelved_now(record: dict[str, Any]) -> bool:
+    """Shelved by the bot and untouched since: any later change (an answer, a decision) unshelves it."""
+    shelved = record.get("shelved")
+    return isinstance(shelved, dict) and bool(shelved.get("since")) and shelved.get("since") == record.get("updated_at")

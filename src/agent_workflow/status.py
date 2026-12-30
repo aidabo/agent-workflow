@@ -3714,6 +3714,8 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
     results = close_plan_work_of_approved_plans(root, task_records) if not args.plan_id else []
+    if not args.plan_id:
+        results += shelve_long_waits(root, config["human_wait_shelve_days"])
     for path in sorted(plans_dir.glob("*.json")) if plans_dir.is_dir() else []:
         try:
             plan = read_object(path, "plan")
@@ -3941,6 +3943,89 @@ def close_plan_work_of_approved_plans(root: Path, task_records: list[dict[str, A
                                      "reason": "plan already approved", "source": "workflow_pipeline_advance"})
         closed.append({"task_id": task_id, "state": "cancelled", "reason": "plan already approved"})
     return closed
+
+
+SHELVE_INTERVIEW_STATES = {"awaiting_answer", "awaiting_confirmation"}
+
+
+def shelve_long_waits(root: Path, days: int, at: datetime | None = None) -> list[dict[str, Any]]:
+    """Items that waited `days` for a person are shelved: off あなたの番, nothing deleted, o key resumes them.
+
+    A task waiting for a decision and an interview waiting for an answer get `shelved` (kept only while the
+    record is unchanged, so an answer unshelves it). A plan's "merged with findings" notice is acknowledged
+    by the bot. Each one is written to <state root>/shelved/<YYYY-MM>.md so a person can check what happened.
+    `updated_at` is not touched: it still says when the person was last asked.
+    """
+    from .monitor_data import merged_with_findings
+    from .task_lifecycle import shelved_now
+    if days <= 0:
+        return []
+    current = at or datetime.now(timezone.utc)
+
+    def waited(record: dict[str, Any]) -> bool:
+        try:
+            return (current - parse_time(str(record.get("updated_at") or ""))).total_seconds() >= days * 86400
+        except (TypeError, ValueError):
+            return False
+
+    targets: list[tuple[str, Path]] = []
+    for kind, folder in (("task", "tasks"), ("plan", "plans"), ("interview", "orchestrator/runs")):
+        directory = root / folder
+        if directory.is_dir() and not directory.is_symlink():
+            targets += [(kind, path) for path in sorted(directory.glob("*.json")) if not path.is_symlink()]
+    shelved = []
+    for kind, path in targets:
+        with assignment_lock(root):
+            try:
+                record = read_object(path, kind)
+            except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
+                continue
+            if kind == "task":
+                due = task_waits_for_decision(record) and not shelved_now(record)
+                what = f"判断待ちの task {path.stem}（{record.get('summary') or ''}）"
+            elif kind == "interview":
+                due = record.get("state") in SHELVE_INTERVIEW_STATES and not shelved_now(record)
+                what = f"interview {path.stem}（{'回答待ち' if record.get('state') == 'awaiting_answer' else '要件の確認待ち'}）"
+            else:
+                due = record.get("status") == "approved" and merged_with_findings(record)
+                what = f"計画 {path.stem} の「指摘ありでマージ」の確認"
+            if not due or not waited(record):
+                continue
+            note = f"{days} 日、人の答えがなかったため bot が棚上げ"
+            if kind == "plan":
+                review = record["ai_review"]
+                review["findings_acknowledged_at"] = now()
+                review["findings_acknowledged_by"] = f"bot（{days} 日確認なし）"
+                how = "指摘の知らせを bot が確認済みにした（指摘は findings_at_merge に残る）"
+            else:
+                record["shelved"] = {"at": now(), "since": record.get("updated_at"), "reason": note}
+                how = "あなたの番から外した。monitor の o キーで答えれば再開する"
+            atomic_write(path, record)                     # updated_at stays: when the person was last asked
+        entry = {"kind": kind, "id": path.stem, "what": what, "how": how, "since": record.get("updated_at")}
+        append_shelved_record(root, entry)
+        record_pipeline_event(root, {"actor": "orchestrator", "stage": kind, "action": "shelved", "status": "shelved",
+                                     "source": "human_wait_shelve", "reason": note,
+                                     **({"task_id": path.stem} if kind == "task" else
+                                        {"plan_id": path.stem} if kind == "plan" else {})})
+        shelved.append(entry)
+    return shelved
+
+
+def append_shelved_record(root: Path, entry: dict[str, Any]) -> Path:
+    """One readable line per shelved item, by month, for the person to check later."""
+    stamp = now()
+    path = root / "shelved" / f"{stamp[:7]}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists()
+    with path.open("a", encoding="utf-8") as stream:
+        if new:
+            stream.write(f"# bot が棚上げしたもの（{stamp[:7]}）\n\n"
+                         "人の答えを待ったまま期限（workflow.yaml の human_wait_shelve_days）を過ぎたもの。"
+                         "消してはいない。monitor の o キーで答えれば再開する。\n\n"
+                         "| 日時 (UTC) | 何が | 最後に人へ聞いた日時 | どうしたか |\n|---|---|---|---|\n")
+        cells = [stamp, entry["what"], str(entry.get("since") or ""), entry["how"]]
+        stream.write("| " + " | ".join(cell.replace("|", "/").replace("\n", " ") for cell in cells) + " |\n")
+    return path
 
 
 def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: Path,

@@ -24,6 +24,8 @@ DEFAULTS: dict[str, Any] = {
     "auto_notify_assignments": True,
     "auto_plan_to_assign": False,
     "max_plan_review_rounds": 3,
+    # Days a person's answer may be waited for before the bot shelves the item (0 = never).
+    "human_wait_shelve_days": 3,
     "max_merge_waiting_prs": 30,
     # None preserves the existing auto_advance behavior until explicitly configured.
     "auto_continue_after_merge": None,
@@ -94,6 +96,9 @@ def load_workflow_config(path: Path) -> dict[str, Any]:
     rounds = values["max_plan_review_rounds"]
     if isinstance(rounds, bool) or not isinstance(rounds, int) or not 1 <= rounds <= 10:
         raise ValueError("max_plan_review_rounds must be an integer from 1 to 10")
+    shelve_days = values["human_wait_shelve_days"]
+    if isinstance(shelve_days, bool) or not isinstance(shelve_days, int) or not 0 <= shelve_days <= 60:
+        raise ValueError("human_wait_shelve_days must be an integer from 0 to 60")
     merge_waiting_limit = values["max_merge_waiting_prs"]
     if isinstance(merge_waiting_limit, bool) or not isinstance(merge_waiting_limit, int) or not 1 <= merge_waiting_limit <= 30:
         raise ValueError("max_merge_waiting_prs must be an integer from 1 to 30")

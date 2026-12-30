@@ -1779,6 +1779,42 @@ class StatusTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertNotEqual(main(["task-decide", "--workspace", tmp, "--task-id", "wait", "--answer", "B"]), 0)
 
+    def test_pipeline_shelves_what_waited_three_days_for_a_person(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            for kind in ("plans", "tasks", "orchestrator/runs"):
+                (state / kind).mkdir(parents=True)
+            from agent_workflow.status import now
+            old, fresh = "2026-01-01T00:00:00+00:00", now()
+            base = {"agent": None, "phase": "docs", "state": "idle", "task_status": "ready", "pipeline_managed": True,
+                    "lifecycle_status": "paused", "next_action": "A か B"}
+            (state / "tasks/old.json").write_text(json.dumps({**base, "task_id": "old", "updated_at": old}))
+            (state / "tasks/new.json").write_text(json.dumps({**base, "task_id": "new", "updated_at": fresh}))
+            (state / "orchestrator/runs/r1.json").write_text(json.dumps({"run_id": "r1", "state": "awaiting_answer",
+                                                                         "updated_at": old}))
+            (state / "plans/p1.json").write_text(json.dumps({"plan_id": "p1", "status": "approved", "updated_at": old,
+                "ai_review": {"approved_by": "docs_pr_merge", "findings_at_merge": {"critic_findings": ["x"]}}}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["workflow-pipeline-advance", "--workspace", tmp]), 0)
+            from agent_workflow.task_lifecycle import shelved_now
+            task = json.loads((state / "tasks/old.json").read_text())
+            self.assertTrue(shelved_now(task))
+            self.assertEqual(task["updated_at"], old)                               # when the person was asked
+            self.assertFalse(shelved_now(json.loads((state / "tasks/new.json").read_text())))   # not yet 3 days
+            self.assertTrue(shelved_now(json.loads((state / "orchestrator/runs/r1.json").read_text())))
+            review = json.loads((state / "plans/p1.json").read_text())["ai_review"]
+            self.assertIn("findings_acknowledged_at", review)
+            record = next((state / "shelved").glob("*.md")).read_text()
+            self.assertIn("判断待ちの task old", record)
+            self.assertIn("interview r1", record)
+            self.assertIn("計画 p1", record)
+            # The next pass does not shelve them again; an answer (a later change) unshelves.
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(["workflow-pipeline-advance", "--workspace", tmp])
+            self.assertEqual(record, next((state / "shelved").glob("*.md")).read_text())
+            task["updated_at"] = now()
+            self.assertFalse(shelved_now(task))
+
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

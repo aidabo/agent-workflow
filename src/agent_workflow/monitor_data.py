@@ -10,7 +10,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 from .workflow_config import load_workspace_workflow_config
-from .task_lifecycle import DESIGN_PHASES, tracking_missing, task_waits_for_decision
+from .task_lifecycle import DESIGN_PHASES, shelved_now, tracking_missing, task_waits_for_decision
 
 
 WORKFLOW_SEPARATOR = " ━━━▶ "
@@ -570,11 +570,14 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         needs_answer = status == "needs_clarification" or run.get("state") == "awaiting_answer"
         needs_confirmation = requirement.get("confirmation_status") == "pending" or run.get("state") == "awaiting_confirmation"
         group = "Needs you" if needs_answer or needs_confirmation else "Active"
+        if group == "Needs you" and shelved_now(run):
+            group = "Queued"                                  # shelved by the bot: still answerable with o
         if status in {"done", "approved"}:
             group = "Done"
         identity = compact_ids.get(requirement.get("requirement_id"), workflow_display_id(requirement.get("requirement_id"), 18))
         title = short_text(requirement.get("title") or requirement.get("desired_outcome") or requirement.get("problem"), 200)
         next_step = ("人 · 担当agentに回答記録の照合を依頼" if needs_answer and interview_answer_needs_reconciliation(run) else
+                     "人 · 棚上げ→o キー" if shelved_now(run) and (needs_answer or needs_confirmation) else
                      "人 · 質問に回答" if needs_answer else "人 · 要件summaryを確認"
                      if group == "Needs you" else "bot · 計画を作成")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW", identity, title, "orch", "—", next_step,
@@ -587,12 +590,15 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         group = "Needs you" if run.get("state") in {"awaiting_answer", "awaiting_confirmation"} else "Active"
         if interview_answer_needs_reconciliation(run) and interview_reconcile_requested(run):
             group = "Active"  # the monitor bot asked the run's agent; waiting for its reply
+        elif group == "Needs you" and shelved_now(run):
+            group = "Queued"                                  # shelved by the bot: still answerable with o
         questions = run.get("questions") if isinstance(run.get("questions"), list) else []
         first_question = questions[0].get("text") if questions and isinstance(questions[0], dict) else ""
         title = short_text(run.get("summary") or first_question or "Interview", 200)
         next_step = ("bot · 担当agentに照合を依頼済み（返答待ち）" if interview_answer_needs_reconciliation(run)
                      and interview_reconcile_requested(run) else
                      "人 · 担当agentに回答記録の照合を依頼（bot が pane へ送れたら不要）" if interview_answer_needs_reconciliation(run) else
+                     "人 · 棚上げ→o キー" if group == "Queued" else
                      "人 · 質問に回答" if run.get("state") == "awaiting_answer" else
                      "人 · 要件summaryを確認" if group == "Needs you" else "bot · 次の質問を提示")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW",
@@ -672,6 +678,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
               and recoverable_stale_plan_work(task, parent_plan,
                   requirements_by_id.get(parent_plan.get("requirement_id"), {}), auto_assign_enabled)):
             group, badge, next_step = "Queued", "○ RECOVER", "bot · stale claim解放→再割当"
+        elif task_waits_for_decision(task) and shelved_now(task):
+            group, badge, next_step = "Queued", "○ SHELVED", "人 · 棚上げ→o キー"
         elif task_waits_for_decision(task):        # before the generic stop rows: o key answers it
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 判断待ち→o キー"
         elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
@@ -877,6 +885,7 @@ WORKFLOW_NEXT_SHORT = (
     ("@orch taskで割当を確認", "割当を確認"),
     ("PRのレビュー結果を見てマージ", "PRを確認してマージ"),
     ("判断待ち→o キー", "判断待ち（o キーで答える）"),
+    ("棚上げ→o キー", "棚上げ中（o キーで再開）"),
     ("@orch taskで停止理由を確認", "停止理由を確認"),
     ("停止理由を確認", "停止理由を確認"),
     ("計画docs・review", "計画作業中"),
@@ -1096,13 +1105,16 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
         if isinstance(requirement_id, str) and (requirement.get("confirmation_status") == "pending"
                                                 or requirement.get("status") == "needs_clarification"
                                                 or run.get("state") in {"awaiting_answer", "awaiting_confirmation"}):
+            if shelved_now(run):
+                continue
             label = ids.get(requirement_id, workflow_display_id(requirement_id, 18))
             entries[("requirement", requirement_id)] = interview_attention_lines(label, run, width)
     linked_runs = {requirement.get("interview", {}).get("run_id") for requirement in requirements
                    if isinstance(requirement.get("interview"), dict)}
     for index, run in enumerate(sorted((runs or []), key=lambda row: (str(row.get("created_at") or ""), str(row.get("run_id") or ""))), len(requirements) + 1):
         run_id = run.get("run_id")
-        if not isinstance(run_id, str) or run_id in linked_runs or run.get("state") not in {"awaiting_answer", "awaiting_confirmation"}:
+        if (not isinstance(run_id, str) or run_id in linked_runs or shelved_now(run)
+                or run.get("state") not in {"awaiting_answer", "awaiting_confirmation"}):
             continue
         entries[("run", run_id)] = interview_attention_lines(f"I{index:02d}", run, width)
     for plan in plans:
@@ -1182,6 +1194,8 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             entry.extend(workflow_attention_entry(
                 label, "止まっていたら戻す", f"agent-status unassign {monitor_state_args('--workspace', '--state-root')} --task-id {copyable_id(task_id)}", width))
             entries[("task", task_id)] = entry
+        elif task_waits_for_decision(task) and shelved_now(task):
+            continue
         elif task_waits_for_decision(task):
             entries[("task", task_id)] = workflow_attention_entry(
                 label, "確認", "monitor で o キー → 止まった理由を見て判断を入力、Enter で再開（Esc で戻る）", width)
