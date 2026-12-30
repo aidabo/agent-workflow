@@ -5,6 +5,24 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 
 > 作り直しの計画（@orch の自動化と GitHub の limit、2026-12-30）: [automation-redesign.md](automation-redesign.md)
 
+## 自動化の約束（2026-12-30〜、ここが正本）
+
+人がするのは、interview で要件を答えて確かめることのほかは、**計画の承認** と **PR のマージ** の 2 つだけ。ほかは @orch（controller の tick、60 秒ごと）と agent が進める。止めるときは `<state root>/automation.disabled` を置く。
+
+| 段階 | きっかけ | 動く者 | 人の確認 | 終わり |
+|---|---|---|---|---|
+| 要件（interview） | 人の `@orch interview` | bot が質問、人が答える | 要件の確認 | 要件が clarified |
+| 計画の草案 | 要件が clarified | agent（plan-work） | なし | docs PR を出す |
+| 計画のレビュー | docs PR の新しい HEAD | cross-review（cron 2 分ごと） | なし | 全員の判定がそろう |
+| 計画の承認 | レビュー完了 | **人**（`@orch plan approve`）。自動承認オン・risk low/medium・止める指摘なしなら自動 | **あり** | plan が approved |
+| 割り当て | plan approved・依存 task が done | monitor が空いている pane の agent に | なし | task が in_progress |
+| 実装 | 割り当て | agent | なし | PR を出す |
+| 実装のレビュー | PR の新しい HEAD | cross-review | なし | 全員 APPROVE |
+| マージ | 全員 APPROVE | **人** | **あり** | MERGED → 次の task へ |
+
+段階ごとの次に動く者と待てる時間は `src/agent_workflow/next_actor.py`、monitor の見方は [monitor.md](monitor.md)。
+次の文書は設計の歴史で、今の動きと違うところはこの表を正とする: orchestrator-interview-workflow-plan・orchestrator-ai-phase-plan・orchestrator-next-instruction-plan・orchestrator-improvement-plan。
+
 ## workflow全体
 
 ```mermaid
