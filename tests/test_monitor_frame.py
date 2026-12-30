@@ -194,7 +194,7 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertNotIn("pipeline: plan=blocked停止", rendered)
             self.assertIn("What should change?", rendered)
             self.assertIn("質問に回答", rendered)
-            self.assertIn("→ orch paneで質問に回答", rendered)
+            self.assertIn("→ o キーで回答する orch pane へ移動", rendered)
 
     def test_wide_frame_end_offset_includes_plan_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -816,6 +816,40 @@ class MonitorFrameTests(unittest.TestCase):
                     patch.object(STATUS, "send_prompt_to_pane") as send:
                 self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), [])
                 send.assert_not_called()
+
+    def test_o_key_jumps_to_the_pane_where_the_question_waits(self):
+        self.assertEqual(STATUS.decode_monitor_key("o"), "open_answer_pane")
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "orchestrator/runs"
+            runs.mkdir(parents=True)
+            (runs / "r1.json").write_text(json.dumps({"run_id": "r1", "actor": "deepseek", "state": "awaiting_answer",
+                                                      "questions": [{"question_id": "q-1", "text": "最初の質問"},
+                                                                    {"question_id": "q-2", "text": "後の質問"}],
+                                                      "answers": [{"question_id": "q-2", "value": "x"}]}))
+            (runs / "r2.json").write_text(json.dumps({"run_id": "r2", "actor": "codex", "state": "completed"}))
+            with patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t")]):
+                targets = STATUS.answer_pane_targets(Path(tmp), tmp)
+            self.assertEqual([(t["run_id"], t["pane_id"]) for t in targets], [("r1", "%1")])
+            self.assertEqual(targets[0]["label"], "最初の質問")  # same rule as the list: first unanswered
+            calls = []
+            ok, _ = STATUS.jump_to_pane("%1", runner=lambda cmd, **kw: (calls.append(cmd), SimpleNamespace(returncode=0, stdout="", stderr=""))[1])
+            self.assertTrue(ok)
+            self.assertEqual([c[1] for c in calls if c[1] != "display-message" or "-p" not in c],
+                             ["switch-client", "select-window", "select-pane", "display-message"])
+            same = lambda cmd, **kw: SimpleNamespace(returncode=0, stdout="$1 @1\n", stderr="")
+            with patch.dict(os.environ, {"AGENT_WORKFLOW_MONITOR_PANE_ID": "%4"}):
+                self.assertIn("prefix+;", STATUS.return_key_hint("%1", runner=same))
+                other = iter(["$1 @1\n", "$2 @5\n"])
+                self.assertIn("prefix+L", STATUS.return_key_hint(
+                    "%1", runner=lambda cmd, **kw: SimpleNamespace(returncode=0, stdout=next(other), stderr="")))
+            with patch.object(STATUS, "state_root", return_value=Path(tmp)), \
+                    patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t")]), \
+                    patch.object(STATUS, "jump_to_pane", return_value=(True, "moved")) as jump:
+                self.assertIn("%1", STATUS.choose_and_jump_to_answer_pane(0, tmp))  # one target: no menu
+                jump.assert_called_once_with("%1")
+            with patch.object(STATUS, "state_root", return_value=Path(tmp)), \
+                    patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t"), ("%2", "t")]):
+                self.assertIn("決まらない", STATUS.choose_and_jump_to_answer_pane(0, tmp))
 
     def test_idle_delivery_target_requires_one_matching_idle_pane(self):
         self.assertEqual(

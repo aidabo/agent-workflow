@@ -995,6 +995,19 @@ def interview_reconcile_requested(run: dict) -> bool:
     return bool(at) and run.get("reconcile_requested_for") == at
 
 
+def first_unanswered_question(run: dict) -> str:
+    """The question the person should answer now: the first one without an answer, else the last."""
+    questions = run.get("questions") if isinstance(run.get("questions"), list) else []
+    if not questions:
+        return ""
+    answers = run.get("answers") if isinstance(run.get("answers"), list) else []
+    answered = {item.get("question_id") for item in answers if isinstance(item, dict)}
+    question = next((item for item in questions
+                     if isinstance(item, dict) and item.get("question_id") not in answered), questions[-1])
+    text = question.get("text") if isinstance(question, dict) else ""
+    return text if isinstance(text, str) else ""
+
+
 def interview_answer_needs_reconciliation(run: dict) -> bool:
     """A human's last message is evidence to reconcile, not a new answer request."""
     messages = run.get("messages")
@@ -1026,14 +1039,9 @@ def workflow_attention_entry(label: str, kind: str, value: str, width: int) -> l
 def interview_attention_lines(label: str, run: dict, width: int) -> list[str]:
     if interview_answer_needs_reconciliation(run):
         return workflow_attention_entry(label, "回答履歴あり", "再回答せず担当agentに回答記録の照合を依頼", width)
-    questions = run.get("questions") if isinstance(run.get("questions"), list) else []
-    if run.get("state") == "awaiting_answer" and questions:
-        answers = run.get("answers") if isinstance(run.get("answers"), list) else []
-        answered = {item.get("question_id") for item in answers if isinstance(item, dict)}
-        question = next((item for item in questions
-                         if isinstance(item, dict) and item.get("question_id") not in answered), questions[-1])
-        text = question.get("text") if isinstance(question, dict) else ""
-        if isinstance(text, str) and text.strip():
+    if run.get("state") == "awaiting_answer":
+        text = first_unanswered_question(run)
+        if text.strip():
             entry = workflow_attention_entry(label, "質問", short_text(text, 90), width)
             entry.extend(workflow_attention_entry(label, "回答", "orchestrator paneで質問全文を確認し自然文で回答", width))
             return entry
@@ -1216,9 +1224,9 @@ def workflow_attention_actions(requirements: list[dict], plans: list[dict], task
         elif "docs PR未作成・内容確認" in fields:
             command = fields["docs PR未作成・内容確認"]
         elif "回答履歴あり" in fields:
-            command = "orch paneで担当agentに回答記録の照合を依頼"
+            command = "o キーで担当の orch pane へ移動し、回答記録の照合を依頼"
         elif "質問" in fields:
-            command = "orch paneで質問に回答"
+            command = "o キーで回答する orch pane へ移動（戻り方は移動先に表示）"
         elif "確認" in fields:
             command = fields["確認"]
         elif "操作" in fields:

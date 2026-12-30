@@ -1731,7 +1731,7 @@ class MonitorDataTests(unittest.TestCase):
         rendered = "\n".join(workflow_list_lines([], [], [task], 180, 15, runs=[run],
                                                  human_details=details)[0])
         self.assertIn("どちらの案ですか？", rendered)
-        self.assertIn("→ orch paneで質問に回答", rendered)
+        self.assertIn("→ o キーで回答する orch pane へ移動", rendered)
         self.assertIn("所有者と計画を確認", rendered)
         self.assertIn("→ @orch task orphan", rendered)
         self.assertIn("I01 質問: どちらの案ですか？", "\n".join(details[("run", "run-one")]))
