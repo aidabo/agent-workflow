@@ -1473,6 +1473,25 @@ class MonitorDataTests(unittest.TestCase):
         stopped = [{"task_id": "stuck", "state": "waiting_user", "task_status": "in_progress", "summary": "Stuck"}]
         self.assertIn("停止理由を確認", "\n".join(workflow_list_lines([], [], stopped, 170, 10)[0]))
 
+    def test_overdue_human_items_show_hours_waited(self):
+        from agent_workflow.monitor_data import workflow_waited_hours
+        tasks = [{"task_id": "old-pr", "state": "waiting_user", "task_status": "ready_for_review", "pr": 3,
+                  "summary": "Old PR", "agent": "claude", "updated_at": "2020-01-01T00:00:00+00:00"},
+                 {"task_id": "new-pr", "state": "waiting_user", "task_status": "ready_for_review", "pr": 4,
+                  "summary": "New PR", "agent": "claude", "updated_at": "2999-01-01T00:00:00+00:00"}]
+        rendered = "\n".join(workflow_list_lines([], [], tasks, 200, 10)[0])
+        old = next(line for line in rendered.splitlines() if "Old PR" in line)
+        new = next(line for line in rendered.splitlines() if "New PR" in line)
+        self.assertIn("日待ち", old)
+        self.assertNotIn("日待ち", new)
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 30, 12, tzinfo=timezone.utc)
+        self.assertEqual(workflow_waited_hours({"updated_at": "2026-12-27T12:00:00+00:00"}, now), 72)
+        self.assertIsNone(workflow_waited_hours({"updated_at": "2026-12-30T00:00:00+00:00"}, now))
+        self.assertEqual(workflow_waited_hours({"updated_at": "2026-12-30T11:00:00+00:00", "workflow_automation": {
+            "blocked": {"blocked_at": "2026-12-27T12:00:00+00:00"}}}, now), 72)
+        self.assertIsNone(workflow_waited_hours({"updated_at": "bad"}, now))
+
     def test_concurrent_workflow_list_preserves_legacy_task_without_plan_record(self):
         tasks = [{"task_id": "legacy-task", "state": "idle", "task_status": "ready",
                   "summary": "Legacy work"}]
