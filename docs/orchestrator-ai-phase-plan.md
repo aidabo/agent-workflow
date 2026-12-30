@@ -1,5 +1,7 @@
 # AI orchestrator phase計画
 
+> **設計の歴史:** 今の動き（人の確認は計画の承認と PR のマージだけ、@orch の tick、自動承認の条件）は [workflow.md](workflow.md) の「自動化の約束」 を正本とする。
+
 この文書は既存の`orchestrator-interview-workflow-plan.md`と`requirement-task-assignment-pipeline-plan.md`を置き換えず、AI sessionとprovider adapterの追加契約を定義する。既存のtask/plan CLI契約は後者、利用者向け手順はrunbookを正本とする。
 
 ## 目的

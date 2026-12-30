@@ -1,5 +1,7 @@
 # Orchestrator improvement plan
 
+> **設計の歴史:** 今の動き（人の確認は計画の承認と PR のマージだけ、@orch の tick、自動承認の条件）は [workflow.md](workflow.md) の「自動化の約束」 を正本とする。
+
 ## Goal
 
 Make `@orch` the dependable front door for work across configured repositories: it should show current work and evidence, track approved tasks without losing their source plan, and make queued operations and ownership visible. It coordinates; workers implement; humans retain plan approval, merge, deployment, and publishing authority.
