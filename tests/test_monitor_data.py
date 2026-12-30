@@ -1762,6 +1762,14 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("@orch assign t1", text)
         self.assertNotIn("plan-findings-ack", text)
 
+    def test_task_waiting_for_a_decision_points_to_o_key(self):
+        plan = {"plan_id": "p1", "status": "approved"}
+        task = {"task_id": "t1", "plan_id": "p1", "phase": "docs", "state": "idle", "task_status": "ready", "agent": None,
+                "pipeline_managed": True, "lifecycle_status": "paused", "next_action": "A か B"}
+        text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0])
+        self.assertIn("判断待ち（o キーで答える）", text)
+        self.assertIn("monitor で o キー", text)
+
     def test_plan_merged_with_open_findings_tells_the_person(self):
         plan = {"plan_id": "p1", "status": "approved", "ai_review": {
             "approved_by": "docs_pr_merge", "findings_at_merge": {"critic_findings": ["x"]}}}

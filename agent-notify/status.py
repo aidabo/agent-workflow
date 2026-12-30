@@ -851,6 +851,41 @@ def answer_pane_targets(root: Path, workspace: str) -> list[dict]:
         targets.append({"run_id": record["run_id"], "provider": provider,
                         "pane_id": panes[0][0] if len(panes) == 1 else None,
                         "question": label, "label": short_text(label or record["run_id"], 60)})
+    targets += decision_task_targets(root)
+    return targets
+
+
+def decision_task_targets(root: Path) -> list[dict]:
+    """Tasks stopped for a person's decision: answered here, recorded straight into the task (no pane)."""
+    from agent_workflow.task_lifecycle import task_waits_for_decision
+    from agent_workflow.status import SAFE_ID, read_object
+    targets = []
+    for path in sorted((root / "tasks").glob("*.json")) if (root / "tasks").is_dir() else []:
+        try:
+            task = read_object(path, "task")
+        except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
+            continue
+        task_id = task.get("task_id")
+        if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id) or not task_waits_for_decision(task):
+            continue
+        lines = [f"作業: {task.get('summary') or task_id}", ""]
+        if task.get("blocked_reason"):
+            lines += ["止まった理由:", str(task["blocked_reason"]), ""]
+        lines += ["agent が残した次にやること（決めることがここに書かれています）:", str(task.get("next_action") or "（なし）"), ""]
+        for dep_id in task.get("depends_on") if isinstance(task.get("depends_on"), list) else []:
+            # The decision is often written by the task this one waits on (e.g. an audit's residual).
+            if not isinstance(dep_id, str) or not SAFE_ID.fullmatch(dep_id):
+                continue
+            try:
+                dep = read_object(root / "tasks" / f"{dep_id}.json", "task")
+            except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
+                continue
+            if dep.get("next_action"):
+                lines += [f"前の task（{dep_id}）が残したこと:", str(dep["next_action"]), ""]
+        lines += [
+                  "判断を入力すると task に記録され、止めた印が外れて bot が agent に割り当てます。"]
+        targets.append({"task_id": task_id, "provider": "判断待ち", "pane_id": None,
+                        "question": "\n".join(lines), "label": short_text(task.get("summary") or task_id, 60)})
     return targets
 
 
@@ -942,12 +977,14 @@ def answer_question_in_monitor(fd: int, workspace: str) -> str:
         if len(key) != 1 or key not in "123456789" or int(key) > len(targets[:9]):
             return "回答を取消"
         selected = targets[int(key) - 1]
-    if not selected["pane_id"]:
+    if not selected.get("task_id") and not selected["pane_id"]:
         return f"{selected['provider']} の @orch bot pane が 1 つに決まらないため回答できません（tmux の pane を確認）"
     from agent_workflow.monitor_data import CONTROL_CHARS
     columns = shutil.get_terminal_size((120, 24)).columns
     width = max(20, columns - 2)
-    header = [f"{selected['provider']} の @orch bot からの質問（Enter で送信、Esc で monitor に戻る、貼り付け可）", ""]
+    header = ([f"判断待ちの task: {selected['task_id']}（Enter で記録して再開、Esc で monitor に戻る、貼り付け可）", ""]
+              if selected.get("task_id") else
+              [f"{selected['provider']} の @orch bot からの質問（Enter で送信、Esc で monitor に戻る、貼り付け可）", ""])
     for raw_line in str(selected.get("question") or selected["label"]).splitlines():
         line = CONTROL_CHARS.sub("", raw_line)               # the question comes from a record: no terminal control
         header += [line[i:i + width] for i in range(0, len(line), width)] or [""]
@@ -957,6 +994,13 @@ def answer_question_in_monitor(fd: int, workspace: str) -> str:
     answer = read_answer_line(fd, header)
     if not answer:
         return "回答を取消（何も送っていません）"
+    if selected.get("task_id"):
+        from agent_workflow.status import decide_waiting_task
+        try:
+            decide_waiting_task(state_root(), selected["task_id"], answer)
+        except (OSError, ValueError, TimeoutError) as exc:
+            return f"記録できませんでした: {short_text(str(exc), 120)}（入力: {short_text(answer, 60)}）"
+        return f"判断を記録しました。{selected['task_id']} は bot が agent に割り当てます"
     try:
         with pane_send_lock(timeout=2.0):
             pane_id = orch_provider_pane(selected["provider"], workspace)   # only an idle, unique pane

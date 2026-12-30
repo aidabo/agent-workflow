@@ -1757,6 +1757,27 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(record["active_task_ids"], ["badcode", "legacy", "mine", "unknown"])  # unreadable/legacy: kept
             self.assertEqual(record["current_task_id"], "unknown")
 
+    def test_task_decide_records_the_decision_and_lets_the_bot_assign_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            (state / "tasks").mkdir(parents=True)
+            task = {"task_id": "wait", "agent": None, "phase": "docs", "state": "idle", "task_status": "ready",
+                    "pipeline_managed": True, "lifecycle_status": "paused", "next_action": "A か B を選ぶ",
+                    "blocked_reason": "人の判断待ち"}
+            (state / "tasks/wait.json").write_text(json.dumps(task))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["task-decide", "--workspace", tmp, "--task-id", "wait", "--answer", "A にする"]), 0)
+            saved = json.loads((state / "tasks/wait.json").read_text())
+            self.assertEqual(saved["lifecycle_status"], "continue")
+            self.assertTrue(saved["next_action"].startswith("人の判断"))
+            self.assertIn("A にする", saved["next_action"])
+            self.assertNotIn("blocked_reason", saved)
+            self.assertEqual(saved["human_decisions"][0]["previous_next_action"], "A か B を選ぶ")
+            from agent_workflow.task_lifecycle import assignment_error
+            self.assertIsNone(assignment_error(saved))                           # assignable again
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertNotEqual(main(["task-decide", "--workspace", tmp, "--task-id", "wait", "--answer", "B"]), 0)
+
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

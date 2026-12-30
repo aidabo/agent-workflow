@@ -156,6 +156,8 @@ staleなplan-work taskは、draft planとreviewが実際の自動再割当条件
 
 **o キー（質問に回答）**: interview の質問があなたの番のとき、monitor で `o` を押すと、monitor の画面に質問の全文と入力欄が出る。回答を打って Enter で、担当の @orch bot の pane へ送る（画面は切り替わらない）。Esc でそのまま monitor に戻り、何も送らない。回答待ちが複数なら番号で選ぶ。bot が作業中やお知らせ画面のときは送らずに理由を出すので、少し待って `o` で再送する。（bot の pane で直接答えるときは、Esc を押すと Claude Code の作業が中断されるので注意。）
 
+**o キー（判断待ちの task）**: agent が人の判断を待って止めた task（担当なし・`lifecycle_status` が paused/blocked・PR なし。`plan-hold` で止めたものは除く）は、行に `あなた: 判断待ち（o キーで答える）` と出る。`o` で、止まった理由・agent が残した次にやること・前の task（依存先）が残したことが出る。判断を打って Enter で、task に記録して（`human_decisions` に前の記録も残す）止めた印を外し、bot が空いた agent に割り当てる。agent は `next_action` の先頭の「人の判断」に従って進める。コマンドでは `agent-status task-decide --task-id <id> --answer <判断>`。
+
 docs PR が MERGED の draft plan は、人の merge を承認として次の見回り（60 秒以内）で bot が plan approve する。それまでの短い間は「あなた: 不足レビューの対応 / レビュー指摘を確認」が見えることがあるが、人の操作は不要。bot の承認が失敗したときだけ止まり、原因を直して `agent-status workflow-pipeline-advance --retry --plan-id <id>`。
 
 ```text

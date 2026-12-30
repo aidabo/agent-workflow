@@ -10,7 +10,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 from .workflow_config import load_workspace_workflow_config
-from .task_lifecycle import DESIGN_PHASES, tracking_missing
+from .task_lifecycle import DESIGN_PHASES, tracking_missing, task_waits_for_decision
 
 
 WORKFLOW_SEPARATOR = " ━━━▶ "
@@ -678,6 +678,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
                          # PR を出してレビュー・マージを待っている task は止まっていない
                          "人 · PRのレビュー結果を見てマージ" if status == "waiting_user" and progress == "ready_for_review" and task.get("pr") else
                          "人 · @orch taskで停止理由を確認")
+        elif task_waits_for_decision(task):
+            group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 判断待ち→o キー"
         elif task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"):
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 停止理由を確認"
         elif task.get("agent") or status == "busy" or progress == "in_progress":
@@ -874,6 +876,7 @@ WORKFLOW_NEXT_SHORT = (
     ("stale claim解放", "再割当中"),
     ("@orch taskで割当を確認", "割当を確認"),
     ("PRのレビュー結果を見てマージ", "PRを確認してマージ"),
+    ("判断待ち→o キー", "判断待ち（o キーで答える）"),
     ("@orch taskで停止理由を確認", "停止理由を確認"),
     ("停止理由を確認", "停止理由を確認"),
     ("計画docs・review", "計画作業中"),
@@ -1179,6 +1182,9 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             entry.extend(workflow_attention_entry(
                 label, "止まっていたら戻す", f"agent-status unassign {monitor_state_args('--workspace', '--state-root')} --task-id {copyable_id(task_id)}", width))
             entries[("task", task_id)] = entry
+        elif task_waits_for_decision(task):
+            entries[("task", task_id)] = workflow_attention_entry(
+                label, "確認", "monitor で o キー → 止まった理由を見て判断を入力、Enter で再開（Esc で戻る）", width)
         elif task.get("task_status") == "needs_human":
             entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
         elif task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"):

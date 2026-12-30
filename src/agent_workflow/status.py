@@ -23,7 +23,8 @@ from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
 from .workflow_config import load_workspace_workflow_config
 from .next_actor import stage_actor
-from .task_lifecycle import DESIGN_PHASES, LIFECYCLE_STATUSES, assignment_error, is_cross_review_task, lifecycle_error
+from .task_lifecycle import (DESIGN_PHASES, LIFECYCLE_STATUSES, assignment_error, is_cross_review_task, lifecycle_error,
+                             task_waits_for_decision)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -2196,6 +2197,45 @@ def command_plan_findings_ack(args: argparse.Namespace) -> int:
     return 0
 
 
+def decide_waiting_task(root: Path, task_id: str, answer: str) -> dict[str, Any]:
+    """Record a person's decision on a task stopped for it, and let the bot assign it again.
+
+    The decision goes first in next_action (the agent reads it when it starts); the earlier
+    next_action and blocked_reason stay in human_decisions so nothing is lost.
+    """
+    task_id = safe_id(task_id, "task_id")
+    answer = answer.strip()
+    if not answer:
+        raise ValueError("the decision must not be empty")
+    reject_secret(answer, "decision")
+    path = path_for(root, "tasks", task_id)
+    with assignment_lock(root):
+        task = read_object(path, "task")
+        if not task_waits_for_decision(task):
+            raise ValueError(f"task {task_id} is not waiting for a person's decision")
+        decision = {"at": now(), "answer": answer, "lifecycle_status": task.get("lifecycle_status"),
+                    "previous_next_action": task.get("next_action"), "blocked_reason": task.get("blocked_reason")}
+        history = task.get("human_decisions") if isinstance(task.get("human_decisions"), list) else []
+        task["human_decisions"] = [*history, decision]
+        task["lifecycle_status"] = "continue"
+        task["next_action"] = (f"人の判断（{decision['at']}）: {answer}"
+                               f" ／ この判断に従って進める。前の記録: {task.get('next_action') or ''}")
+        task.pop("blocked_reason", None)
+        task["updated_at"] = now()
+        write_assignment_record(path, task)
+    record_pipeline_event(root, {"actor": "human", "stage": "task", "action": "decision_recorded",
+                                 "status": "continue", "task_id": task_id, "source": "monitor_o_key"})
+    return task
+
+
+def command_task_decide(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).expanduser().resolve()
+    task = decide_waiting_task(state_root(workspace, args.state_root), args.task_id, args.answer)
+    print(json.dumps({"task_id": task.get("task_id"), "lifecycle_status": task.get("lifecycle_status"),
+                      "next_action": task.get("next_action")}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def command_unassign(args: argparse.Namespace) -> int:
     task_id = safe_id(args.task_id, "task_id")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -4146,6 +4186,11 @@ def main(argv: list[str] | None = None) -> int:
     plan_hold.add_argument("--plan-id", required=True)
     plan_hold.add_argument("--reason", default="")
     plan_hold.add_argument("--resume", action="store_true")
+    task_decide = sub.add_parser("task-decide")
+    task_decide.add_argument("--workspace", default=".")
+    task_decide.add_argument("--state-root")
+    task_decide.add_argument("--task-id", required=True)
+    task_decide.add_argument("--answer", required=True)
     findings_ack = sub.add_parser("plan-findings-ack")
     findings_ack.add_argument("--workspace", default=".")
     findings_ack.add_argument("--state-root")
@@ -4230,6 +4275,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_task_track(args)
         if args.command == "plan-hold":
             return command_plan_hold(args)
+        if args.command == "task-decide":
+            return command_task_decide(args)
         if args.command == "plan-findings-ack":
             return command_plan_findings_ack(args)
         if args.command == "reconcile":
