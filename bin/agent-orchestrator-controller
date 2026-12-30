@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,13 +18,20 @@ def main() -> int:
     parser.add_argument("--state-root")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--interval", type=float, default=0.5)
+    parser.add_argument("--tick-interval", type=float, default=None,
+                        help="@orch tick seconds (default AGENT_WORKFLOW_ORCH_TICK_INTERVAL or 60; 0 = off)")
+    parser.add_argument("--assign-agent", action="append", default=[],
+                        help="agent the tick's advance may assign to (default AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS)")
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     if args.once:
         print(json.dumps({"processed": process_once(root, expected_workspace=workspace)}, ensure_ascii=False, indent=2))
     else:
-        run_controller(root, expected_workspace=workspace, interval=args.interval)
+        agents = args.assign_agent or [value.strip() for value in
+                                       os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").split(",") if value.strip()]
+        run_controller(root, expected_workspace=workspace, interval=args.interval,
+                       tick_interval=args.tick_interval, agents=agents)
     return 0
 
 

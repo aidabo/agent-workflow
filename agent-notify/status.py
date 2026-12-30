@@ -1518,7 +1518,19 @@ def main() -> int:
                 WORKFLOW_PIPELINE_NOTICE = ""
                 panes = agent_pane_states() if auto_advance else {}
                 assignment_agents = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
+                controller_drives = False
                 if auto_advance:
+                    try:
+                        from agent_workflow import orch_tick
+                        from agent_workflow.status import state_root as resolve_state_root
+                        controller_drives = orch_tick.controller_ticking(
+                            resolve_state_root(Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None))
+                    except (OSError, ValueError):
+                        controller_drives = False
+                    if controller_drives:
+                        # S2: the @orch controller already runs sweep/advance/pipeline-advance; only show
+                        WORKFLOW_PIPELINE_NOTICE = "controller が進めています"
+                if auto_advance and not controller_drives:
                     # Recover abandoned assignments before looking for the next plan-work task.
                     try:
                         subprocess.run(
@@ -1545,6 +1557,7 @@ def main() -> int:
                         WORKFLOW_PIPELINE_NOTICE = workflow_pipeline_notice(pipeline_result)
                     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
                         WORKFLOW_PIPELINE_NOTICE = "pipeline sync unavailable"
+                if auto_advance:
                     # Planning/review work is a separate task. Only a unique idle pane
                     # in this workspace may receive it; implementation tasks keep
                     # their existing plan-approval gate.
