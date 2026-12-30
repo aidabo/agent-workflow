@@ -154,7 +154,7 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`あなたの番`にして`→ @orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`あなたの番`（`→ orch paneで質問に回答`）、置換済みtaskは通常一覧から外す。所有者/planが不明なtaskは`あなた: 所有者と計画を確認`とし、判明するまで割り当てない。警告、計画task通知、pipeline eventはこの一覧に表示しない。
 
-docs PR が MERGED で review が `needs_human` の plan は、未完了 reviewer がいる場合は`あなた: 不足レビューの対応`、全員の review がある場合は`あなた: レビュー指摘を確認`とする。未完了reviewerがちょうど1名のときだけ、`→`行は`monitorで i キー → 不足レビューを依頼`となる。これはread-only確認ではなく、既存の入力文送信メニュー（後述、人がキーで選んだときだけpaneへ送信）を指す。未完了reviewerが2名以上なら`i`は使えないため、`→`行は「不足レビューN件は人が手配（詳細: @orch summary --plan-id …）」となる。保留する場合は`@orch summary --plan-id …`で詳細を見て判断する。保留は現在の plan を draft / needs_human のまま維持してtaskを未割当にする指示で、専用の保留状態や再開コマンドは持たない。承認前に `--retry` や plan approve を案内しない。先行 Phase 0 の成果を前提とする high-risk plan は実測と人の Go 判断まで承認を保留する。
+docs PR が MERGED の draft plan は、人の merge を承認として次の見回り（60 秒以内）で bot が plan approve する。それまでの短い間は「あなた: 不足レビューの対応 / レビュー指摘を確認」が見えることがあるが、人の操作は不要。bot の承認が失敗したときだけ止まり、原因を直して `agent-status workflow-pipeline-advance --retry --plan-id <id>`。
 
 ```text
 計画・設計・タスク  あなたの番 2 · 進行中 1 · 待ち 0 · 完了 0
@@ -187,23 +187,11 @@ flowchart TD
   P -->|全report完了・COMMENTあり| C[ai_review=needs_human<br/>cross_review_status=reviewed<br/>workflow:reviewed<br/>人がfinding確認<br/>S3の条件を満たせばapproved]
   P -->|指摘あり| F[plan-work follow-up<br/>workflow:changes-requested<br/>同じdocs PRの新HEAD]
   F --> P
-  P -->|未完了のままPR MERGED| H[ai_review=needs_human<br/>一覧はあなたの番]
-  H --> S["@orch summary --plan-id plan-id"]
-  S --> R[不足review promptを確認]
-  R -->|1 reviewer・一意なidle pane| I[monitor iで選んで送信]
-  R -->|その他| COPY[promptをreviewer paneへ貼る]
-  I --> RO[merged HEADのread-only review]
-  COPY --> RO
-  RO --> SYNC[review metadata同期]
-  SYNC -->|all APPROVE・HEAD一致| A
-  SYNC -->|不足/指摘| H
-  SYNC -->|全report完了・COMMENTあり| C
-  C -->|人が承認可能と判断| PR[agent-status plan-review --review-status approved --clear-findings]
-  PR -->|docs PRがOPEN| M[人がdocs PRをmerge]
-  M --> PA[agent-status plan-approve --plan-id &lt;id&gt;]
-  PR -->|docs PRがMERGED| PA
+  P -->|人がPRをMERGE（review途中でも）| A2[botがmergeを承認とみなしplan approve]
+  C -->|人がdocs PRをmerge| A2
+  A2 -->|失敗| H[NEEDS YOU: 原因を直して --retry]
   A --> G{auto_plan_to_assign=true?}
-  G -->|no| HM[人がdocs PRをmerge後にplan-approve]
+  G -->|no| HM[人がdocs PRをmerge → botがplan-approve]
   G -->|yes| RISK{risk low/medium?}
   RISK -->|yes| AP[controller plan approve]
   RISK -->|no: high/unknown| HH[NEEDS_HUMAN<br/>blocked.retryable=false<br/>label=workflow:approvedはreviewのみ]

@@ -9,14 +9,14 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 
 人の通常の確認は、interview で要件を答えて確かめることのほかは、**計画の承認** と **PR のマージ** の 2 つ。ほかは @orch（controller の tick、60 秒ごと）と agent が進める。
 
-ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、docs PR がレビュー完了前にマージされた、止まった理由が出ている（monitor の「あなたの番」）。止めるときは `<state root>/automation.disabled` を置く（controller の tick、monitor の自動の割り当て・pane への自動送信、COMMENT の自動承認が止まる。スイッチを確かめられないときも止まる。人が monitor の `i` で送る入力文は止まらない）。
+ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、止まった理由が出ている（monitor の「あなたの番」）。**人が計画の docs PR をマージしたら、それを人の承認とみなし、bot が plan approve して割り当てへ進める**（レビューが途中でも。そのときのレビューの状態と指摘は `ai_review.status_at_merge`・`findings_at_merge` に残る。2026-12-30〜）。止めたい計画は docs PR をマージしない。止めるときは `<state root>/automation.disabled` を置く（controller の tick、monitor の自動の割り当て・pane への自動送信、COMMENT の自動承認が止まる。スイッチを確かめられないときも止まる。人が monitor の `i` で送る入力文は止まらない）。
 
 | 段階 | きっかけ | 動く者 | 人の確認 | 終わり |
 |---|---|---|---|---|
 | 要件（interview） | 人の `@orch interview` | bot が質問、人が答える | 要件の確認 | 要件が clarified で summary を人が confirm 済み |
 | 計画の草案 | 要件が clarified・confirm 済み | agent（plan-work） | なし | docs PR を出す |
 | 計画のレビュー | docs PR の新しい HEAD | cross-review（cron 2 分ごと） | なし | 全員の判定がそろう |
-| 計画の承認 | レビュー完了 | **人**（docs PR をマージ → `@orch plan approve`）。自動承認オン・risk low/medium・止める指摘なしなら自動（マージ前でも） | **あり** | plan が approved |
+| 計画の承認 | レビュー完了 | **人**が docs PR をマージ（それが承認。bot が plan approve する。レビュー途中・risk high でも）。自動承認オン・risk low/medium・止める指摘なしならマージ前に自動 | **あり** | plan が approved |
 | 割り当て | plan approved・依存 task が done | monitor が空いている pane の agent に | なし | task が in_progress |
 | 実装 | 割り当て | agent | なし | PR を出す |
 | 実装のレビュー | PR の新しい HEAD | cross-review | なし | レビューが終端（APPROVED・REVIEWED・NEEDS YOU・follow-up 付き CHANGES REQUESTED）で agent を解放。依存の無い次の task はマージを待たずに割り当て |
@@ -40,21 +40,23 @@ flowchart TD
   CR -->|全report完了・COMMENTあり| COMMENT[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人が指摘を確認<br/>S3の条件を満たせばapproved]
   COMMENT -->|承認可能| HUMAN_REVIEW[人がCOMMENT/findingとriskを確認]
   HUMAN_REVIEW -->|PRがOPEN| RHM[人がdocs PRをmerge]
-  HUMAN_REVIEW -->|PRがMERGED| HUMAN_APPROVE[agent-status plan-review<br/>--review-status approved --clear-findings]
+  HUMAN_REVIEW -->|PRがMERGED| HUMAN_APPROVE[bot: mergeを承認とみなす]
   RHM -->|PRがMERGED| HUMAN_APPROVE
-  HUMAN_APPROVE --> PA[agent-status plan-approve]
+  HUMAN_APPROVE --> PA[botがplan approve]
   COMMENT -->|修正が必要| FIX[plan-work follow-up<br/>同じdocs PRを更新]
   CR -->|CHANGES_REQUESTED| FIX
   FIX -->|新HEAD| CR
   GATE -->|auto=false| DH[人がdocs PRをmerge<br>PR label=workflow:approved<br>cross-reviewのみ完了; plan gateは別]
-  DH --> PA[人がplan approve]
+  DH --> PA
   GATE -->|auto=true| RISK{risk low/medium?}
   RISK -->|yes| AP[controller plan approve]
   RISK -->|no: high/unknown| RH[NEEDS_HUMAN<br/>retryable=false<br/>PR label=workflow:approvedはcross-reviewのみ<br/>risk/Phase 0 Goを人が確認]
   RH --> HUMAN_REVIEW
   PA --> TL[approved planのtaskがready]
   AP --> TL
-  CR -->|未完了reviewのままPRをmerge| H[ai_review.status=needs_human<br/>cross_review_status=pending<br/>plan.status=draft / NEEDS YOU]
+  CR -->|人がPRをmerge（review途中でも）| MA[mergeを人の承認とみなす<br/>bot が plan approve<br/>status_at_merge・findings_at_merge を記録]
+  MA --> TL
+  CR -->|bot の承認が失敗| H[plan.status=draft / NEEDS YOU<br/>原因を直して --retry]
   H -->|summary確認・merged HEADをread-only review| RR[不足review reportを受け取る]
   RR --> SYNC[review metadataを同期]
   SYNC -->|全員APPROVE・現行HEAD一致| GATE
@@ -78,14 +80,14 @@ flowchart TD
   V --> REM[Remotion runner]
 ```
 
-（2026-12-30〜、S3）docs PR が OPEN、`auto_plan_to_assign: true`、計画の risk が low・medium、全reviewerの判定が `APPROVE` か `COMMENT`、`[高]`・APPROVE でない `[中]`・`tests✗`・`secrets✗` がなく、`automation.disabled` も無いときだけは、`reviewed` を `approved` と同じに扱う（そのあとは自動承認の流れ）。それ以外は下のとおり人が確認する。`workflow:reviewed`はCOMMENTが残る状態で、`ai_review.status`は`needs_human`となる。承認可能と判断したら、PRがOPENなら先に人がmergeし、PRがMERGEDであることを確認してから`agent-status plan-review --plan-id <plan-id> --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id <plan-id>`を実行する。PRのlabelはcross-review結果の表示であり、planのrisk gateやmerge protectionを代替しない。
+（2026-12-30〜、S3）docs PR が OPEN、`auto_plan_to_assign: true`、計画の risk が low・medium、全reviewerの判定が `APPROVE` か `COMMENT`、`[高]`・APPROVE でない `[中]`・`tests✗`・`secrets✗` がなく、`automation.disabled` も無いときだけは、`reviewed` を `approved` と同じに扱う（そのあとは自動承認の流れ）。それ以外は人の判断で、人がdocs PRをmergeすればそれが承認になりbotがplan approveする。PRのlabelはcross-review結果の表示であり、planのrisk gateやmerge protectionを代替しない。
 
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
 同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればfollow-up修正後のHEADを再レビューする。全員の現行HEAD reviewが揃うまでmerge・承認へ進まない。
-既定では人がdocs PRをmergeし、cross-review後にplanをapproveする。`workflow:approved` labelは現HEADのcross-review完了だけを示し、docs PRをmergeできる状態の案内であって、plan approveやrisk gate通過を示さない。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADの全員APPROVE・findingsなしのplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
+既定では人がdocs PRをmergeし、それを承認としてbotがplanをapproveする。`workflow:approved` labelは現HEADのcross-review完了だけを示し、docs PRをmergeできる状態の案内であって、plan approveやrisk gate通過を示さない。`auto_plan_to_assign: true`では、low/medium riskかつ現HEADの全員APPROVE・findingsなしのplanだけcontrollerがapproveしてassign-readyへ進める。high/unknown riskとreview上限で未解決の指摘が残る場合は人が判断する。
 この図は別々のstatus欄を一つのenumとして扱わない。requirement confirmation、`plan.status`、`plan.ai_review.status`、docs PR state、task statusはそれぞれ独立する。`NEEDS YOU`はmonitorの表示ラベルであり、plan statusそのものではない。状態の詳細な組み合わせと復旧手順は[workflow artifact lifecycle](workflow-artifacts-lifecycle.md)を参照する。
 
-レビュー完了前にdocs PRがmergeされた場合、mergeを承認とみなさず`plan.ai_review.status=needs_human`で停止する。`@orch summary --plan-id <plan-id>`は状態を確認する読み取りcommandである。現在、`@orch Ixx-Pnn review again`のような直接再レビューcommandは実装していない。monitorが示す不足review promptを使い、`i`で安全条件を満たすreviewer paneへ送るか、指示を一意なidle reviewer paneへ貼り付ける。現行merged HEADのread-only report後にreview metadataを同期する。`--retry`ではこのblockを解除できず、review同期で全員APPROVE・現行HEAD一致を確認できるまでplan approveへ進まない。保留時はplanをdraft、実装taskを未割当のまま維持する。
+人がdocs PRをmergeした場合（レビュー完了前でも、COMMENTが残っていても、risk highでも）、mergeを人の承認とみなし、次の見回りでbotがplan approveして割り当てへ進める（2026-12-30〜）。そのときのreviewの状態と指摘は`ai_review.status_at_merge`・`findings_at_merge`に残り、pipeline eventは`source=docs_pr_merge`。承認できない理由（要件未確認・task不正・GitHubでMERGEDでない等）があれば`blocked.source=docs_pr_merge`で止め、毎分は再試行しない。原因を直してから`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`。止めたい計画はdocs PRをmergeしない。`@orch summary --plan-id <plan-id>`は状態を確認する読み取りcommandである。
 
 仕様説明用の動画は、interviewとplanが確定した後に`@orch explain-video`で明示的に作成する。動画生成はtask実行の代替ではなく、spec／plan／taskを説明する成果物である。
 図の動画線は、実線を「承認済みplanから生成開始」、点線を「spec／plan／taskを説明材料として参照」とする。
@@ -123,9 +125,9 @@ max_plan_review_rounds: 3
 
 これら3項目の既定値は`continue_after_review: true`、`review_followup_mode: blocking`、`max_merge_waiting_prs: 30`。workspaceに`workflow.yaml`がない場合もこの既定値を使う。以前の逐次動作を維持するには、`continue_after_review: false`と`review_followup_mode: none`を明示する。
 
-`auto_plan_to_assign`は既定でfalse、`max_plan_review_rounds`は3。`auto_plan_to_assign: true`の場合、controllerはworkflow docs PRの現HEADが全reviewerに承認され、findingsがなく、PRがOPENまたはMERGEDであることを確認した後にplanを承認して`assign-ready`へ進める。OPENのdocs PRはcross-review済みならmerge待ちにせずplan workの根拠として使うため、docs PR自体は未mergeで残る場合がある。承認時点のdocs PR headをplanの根拠として固定する。後からdocs PRをpush/closeしても既に割り当てたtaskは書き換えず、仕様変更はrevisionとして扱う。自動承認はlow/medium riskだけを対象にし、high/unknown riskや不完全なreviewは`needs_human`で止める。high riskを人が引き受ける場合は、riskを確認し、docs PRがOPENなら先にmergeする。MERGEDを確認した後に`agent-status plan-review --plan-id <id> --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id <id>`で承認する。設定・worker stateの問題は`needs_human`へ記録し、修正後に`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開できる。`auto_plan_to_assign: false`では従来どおり人がplanを承認し、workflow docs PRのmergeも必要である。実装taskのPR mergeは引き続き人が行う。
+`auto_plan_to_assign`は既定でfalse、`max_plan_review_rounds`は3。`auto_plan_to_assign: true`の場合、controllerはworkflow docs PRの現HEADが全reviewerに承認され、findingsがなく、PRがOPENまたはMERGEDであることを確認した後にplanを承認して`assign-ready`へ進める。OPENのdocs PRはcross-review済みならmerge待ちにせずplan workの根拠として使うため、docs PR自体は未mergeで残る場合がある。承認時点のdocs PR headをplanの根拠として固定する。後からdocs PRをpush/closeしても既に割り当てたtaskは書き換えず、仕様変更はrevisionとして扱う。自動承認はlow/medium riskだけを対象にし、high/unknown riskや不完全なreviewは`needs_human`で止める。high riskを人が引き受ける場合は、riskを確認してdocs PRをmergeする（mergeが承認。botがplan approveする）。設定・worker stateの問題は`needs_human`へ記録し、修正後に`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開できる。`auto_plan_to_assign: false`では人がworkflow docs PRをmergeし、それを承認としてbotがplan approveする。実装taskのPR mergeは引き続き人が行う。
 
-docs PRの全reviewerがblocking指摘なしのCOMMENTを返した場合、cross-review状態は`reviewed`になる。上の条件を満たさない限り、planは自動承認せず`needs_human`として表示する。reportと指摘を確認後、docs PRがOPENなら先にmergeする。MERGEDを確認してから`agent-status plan-review --plan-id <id> --review-status approved --clear-findings`、続けて`agent-status plan-approve --plan-id <id>`を実行する。
+docs PRの全reviewerがblocking指摘なしのCOMMENTを返した場合、cross-review状態は`reviewed`になる。上の条件を満たさない限り、planは自動承認せず`needs_human`として表示する。人が指摘を確認してdocs PRをmergeすれば、それが承認になりbotがplan approveする（追加のcommandは不要）。
 
 `max_plan_review_rounds`はplan docs PRのcross-review/revision往復の上限である。上限で指摘が残ると`needs_human`になり、自動再割当を止める。人が追加roundを許可する場合はworkflow.yamlの上限を増やし、対象planだけを`agent-status workflow-pipeline-advance --retry --plan-id <id>`で再開する。`auto_continue_after_merge`は現時点では設定値の読み込みだけで、merge後dispatchへの実行時効果はない。
 現HEADの全reviewerがAPPROVEし、テスト失敗・秘密・高指摘が無ければ、review同期時にreview由来の停止を解除する。たとえば、cross-reviewやplan reviewの上限で停止した場合や、docs PRがmergeされた後に承認が揃った場合に自動で復旧する。これは`--retry`の可否とは別の復旧条件である。docs PRのmerge後も、承認済みHEADとplanの`reviewed_head`を一致させてからplan承認へ進む。
@@ -160,9 +162,9 @@ monitor / advance / resume が再読込
 | `head_sha=<sha>` | true | PR headが変わる、またはartifact修正後に対象planを明示して再試行 |
 | `head_sha=null` | true | 原因を解決し、対象planを明示して再試行 |
 | plan reviewの上限到達 | true | 指摘が残る場合は人が上限を変更して対象planを明示して再試行。現HEADが全員APPROVEになればreview同期で自動解除 |
-| cross-reviewの回数上限 | false | `--retry`では解除できない。現HEADが全員APPROVEになればreview同期で自動解除。それ以外は人がPR状況を確認 |
-| docs PR merge時にreview未承認 | false | `--retry`では解除できない。現HEADが全員APPROVEになればreview同期で自動解除。それ以外は人がPR状況を確認 |
-- `auto_plan_to_assign: false`では全員APPROVE後のdocs PR mergeとplan approveを人が行う。`true`では条件を満たすlow/medium risk planをcontrollerが自動承認できるが、docs PRのmergeは人が行う。実装taskはPRの現行head reviewを`task.review`へ反映し、merge後はmonitorがmerge commitをtaskとfinal checkpointへ記録する。
+| cross-reviewの回数上限 | false | mergeは人の承認。botがplan approveする。失敗時は`blocked.source=docs_pr_merge`で止まり、原因を直して`--retry`で再開 |
+| docs PR merge時にreview未承認 | false | mergeは人の承認。botがplan approveする。失敗時は`blocked.source=docs_pr_merge`で止まり、原因を直して`--retry`で再開 |
+- `auto_plan_to_assign: false`では人がdocs PRをmergeし、botがそれを承認としてplan approveする。`true`では条件を満たすlow/medium risk planをcontrollerが自動承認できるが、docs PRのmergeは人が行う。実装taskはPRの現行head reviewを`task.review`へ反映し、merge後はmonitorがmerge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄
 

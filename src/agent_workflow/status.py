@@ -1790,6 +1790,7 @@ def command_plan_approve(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     automatic = getattr(args, "automatic", False) is True
+    merged_by_human = getattr(args, "merged_by_human", False) is True
     path = plan_path(root, plan_id)
     with assignment_lock(root):
         plan = read_object(path, "plan")
@@ -1827,7 +1828,8 @@ def command_plan_approve(args: argparse.Namespace) -> int:
                     or not isinstance(missing_reviewers, list) or missing_reviewers
                     or ai_review.get("pr_state") not in {"OPEN", "MERGED"}):
                 raise ValueError("automatic plan approval requires complete current-head cross-review")
-        _verify_workflow_docs_pr(workspace, root, plan, args.target_workspace, allow_unmerged=automatic)
+        _verify_workflow_docs_pr(workspace, root, plan, args.target_workspace, allow_unmerged=automatic,
+                                 merged_by_human=merged_by_human)
         requirement_id = plan.get("requirement_id")
         if requirement_id is not None:
             if not isinstance(requirement_id, str) or not SAFE_ID.fullmatch(requirement_id):
@@ -1859,17 +1861,17 @@ def command_plan_approve(args: argparse.Namespace) -> int:
         plan["updated_at"] = now()
         write_assignment_record(path, plan)
     append_pipeline_event(root, {
-        "actor": "orchestrator" if automatic else os.environ.get("CROSS_REVIEW_AGENT") or "operator",
+        "actor": "orchestrator" if automatic or merged_by_human else os.environ.get("CROSS_REVIEW_AGENT") or "operator",
         "stage": "assign", "action": "plan_approved", "status": "approved",
         "plan_id": plan_id, "requirement_id": plan.get("requirement_id"),
-        "source": "auto_plan_to_assign" if automatic else "status",
+        "source": "auto_plan_to_assign" if automatic else "docs_pr_merge" if merged_by_human else "status",
     })
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
 
 
 def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], explicit_target: str | None,
-                             allow_unmerged: bool = False) -> None:
+                             allow_unmerged: bool = False, merged_by_human: bool = False) -> None:
     """Require the generated docs PR to be merged before approving a workflow plan."""
     plan_id = safe_id(str(plan.get("plan_id") or ""), "plan_id")
     contract_required = plan.get("workflow_contract") == "v1"
@@ -1970,7 +1972,9 @@ def _verify_workflow_docs_pr(workspace: Path, root: Path, plan: dict[str, Any], 
         if not valid_state or status.get("url") != pr_url:
             requirement = "open with a reviewed head or merged" if allow_unmerged else "merged"
             raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} must be {requirement} before approval")
-        if contract_required:
+        if merged_by_human and status.get("state") != "MERGED":
+            raise ValueError(f"plan {plan_id} docs PR #{docs_pr['number']} is not merged")
+        if contract_required and not merged_by_human:  # a human merge approves the merged head itself
             review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
             reviewed_head = review.get("reviewed_head")
             merged_head = status.get("headRefOid")
@@ -3462,6 +3466,10 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         plan_id = safe_id(str(plan.get("plan_id") or path.stem), "plan_id")
         if args.plan_id and args.plan_id != plan_id:
             continue
+        merged = approve_plan_merged_by_human(workspace, root, path, plan_id, retry=bool(getattr(args, "retry", False)))
+        if merged is not None:
+            results.append(merged)
+            continue
         plan_tasks = [task for task in task_records if task.get("plan_id") == plan_id]
         plan_work = [task for task in plan_tasks if task.get("plan_work") is True]
         draft_done = max((task for task in plan_work
@@ -3614,6 +3622,59 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
     task_reviews = sync_workflow_task_reviews(workspace, root, task_records)
     print(json.dumps({"task_reviews": task_reviews, "workflows": results}, ensure_ascii=False, indent=2))
     return 0
+
+
+def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: Path,
+                                 plan_id: str, retry: bool = False) -> dict[str, Any] | None:
+    """A person merged the plan's docs PR: that merge is the human approval (2026-12-30).
+
+    The bot then runs plan approve so the tasks are assigned, instead of leaving the plan draft
+    waiting for a second human command. Review findings at merge time are kept for the record.
+    """
+    plan = read_object(plan_path_value, "plan")
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    if plan.get("status") != "draft" or review.get("pr_state") != "MERGED":
+        return None
+    with assignment_lock(root):
+        plan = read_object(plan_path_value, "plan")
+        review = dict(plan.get("ai_review")) if isinstance(plan.get("ai_review"), dict) else {}
+        if plan.get("status") != "draft" or review.get("pr_state") != "MERGED":
+            return None
+        automation = dict(plan.get("workflow_automation")) if isinstance(plan.get("workflow_automation"), dict) else {}
+        blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
+        if blocked.get("source") == "docs_pr_merge" and not retry:
+            # A failed approval waits for a person (fix the cause, then --retry); do not retry every tick.
+            return {"plan_id": plan_id, "state": "needs_human", "reason": blocked.get("reason")}
+        # Keep what the review said at the first merge-approval attempt; later attempts never overwrite it.
+        review.setdefault("status_at_merge", review.get("status"))
+        kept = review.setdefault("findings_at_merge", {})
+        for key in ("critic_findings", "verifier_findings"):
+            if review.get(key):
+                kept.setdefault(key, review[key])
+            review[key] = []
+        if not kept:
+            review.pop("findings_at_merge")
+        review["status"] = "approved"
+        review["approved_by"] = "docs_pr_merge"
+        plan["ai_review"] = review
+        automation.pop("blocked", None)
+        plan["workflow_automation"] = automation
+        plan["updated_at"] = now()
+        atomic_write(plan_path_value, plan)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            command_plan_approve(argparse.Namespace(
+                workspace=str(workspace), state_root=str(root), plan_id=plan_id,
+                target_workspace=None, automatic=False, merged_by_human=True,
+            ))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        reason = str(exc).splitlines()[0][:300] or type(exc).__name__
+        if SECRET_VALUE.search(reason):
+            reason = "approval after docs PR merge failed safely"
+        mark_workflow_plan_needs_human(root, plan_path_value, f"docs PR merged but approval failed: {reason}",
+                                       head_sha=None, retryable=True, source="docs_pr_merge")
+        return {"plan_id": plan_id, "state": "needs_human", "reason": reason}
+    return {"plan_id": plan_id, "state": "approved", "approved_by": "docs_pr_merge"}
 
 
 def auto_approve_and_assign_plan(workspace: Path, root: Path, plan_path_value: Path,
