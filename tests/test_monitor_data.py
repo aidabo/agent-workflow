@@ -1713,7 +1713,7 @@ class MonitorDataTests(unittest.TestCase):
         ]
         rendered = "\n".join(workflow_list_lines([], [], tasks, 180, 12)[0])
         self.assertIn("割当を確認", rendered)
-        self.assertIn("停止理由を確認", rendered)
+        self.assertIn("停止理由を確認", rendered)   # not pipeline-managed: the bot could not assign it after an answer
         self.assertNotIn("PR完了≠", rendered)
 
     def test_done_lifecycle_blocked_task_under_draft_plan_remains_visible(self):
@@ -1761,6 +1761,17 @@ class MonitorDataTests(unittest.TestCase):
         text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10, auto_assign_enabled=False)[0])
         self.assertIn("@orch assign t1", text)
         self.assertNotIn("plan-findings-ack", text)
+
+    def test_task_waiting_for_a_decision_points_to_o_key(self):
+        plan = {"plan_id": "p1", "status": "approved"}
+        task = {"task_id": "t1", "plan_id": "p1", "phase": "docs", "state": "idle", "task_status": "ready", "agent": None,
+                "pipeline_managed": True, "lifecycle_status": "paused", "next_action": "A か B"}
+        text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0])
+        self.assertIn("判断待ち（o キーで答える）", text)
+        self.assertIn("monitor で o キー", text)
+        task.update({"state": "blocked", "task_status": "needs_human"})      # stopped with a blocked state too
+        text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0])
+        self.assertIn("判断待ち（o キーで答える）", text)
 
     def test_plan_merged_with_open_findings_tells_the_person(self):
         plan = {"plan_id": "p1", "status": "approved", "ai_review": {

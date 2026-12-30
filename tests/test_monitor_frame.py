@@ -818,6 +818,29 @@ class MonitorFrameTests(unittest.TestCase):
                 self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), [])
                 send.assert_not_called()
 
+    def test_o_key_lists_tasks_waiting_for_a_decision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tasks").mkdir()
+            base = {"agent": None, "phase": "docs", "state": "idle", "task_status": "ready", "pipeline_managed": True}
+            (root / "tasks/wait.json").write_text(json.dumps({**base, "task_id": "wait", "summary": "ボタンの扱い",
+                                                              "lifecycle_status": "paused", "next_action": "A か B を選ぶ",
+                                                              "depends_on": ["audit"]}))
+            (root / "tasks/audit.json").write_text(json.dumps({"task_id": "audit", "state": "done", "task_status": "done",
+                                                               "agent": "codex", "next_action": "隠すか説明付きで無効か"}))
+            (root / "tasks/held.json").write_text(json.dumps({**base, "task_id": "held", "lifecycle_status": "paused",
+                                                              "next_action": "x", "held_from": {}}))
+            (root / "tasks/go.json").write_text(json.dumps({**base, "task_id": "go", "lifecycle_status": "continue",
+                                                            "next_action": "x"}))
+            (root / "tasks/adopted.json").write_text(json.dumps({**base, "task_id": "adopted", "lifecycle_status": "paused",
+                                                                 "next_action": "x", "pipeline_managed": False}))
+            (root / "tasks/old.json").write_text(json.dumps({**base, "task_id": "old", "lifecycle_status": "paused",
+                                                             "next_action": "x", "superseded_by": "new"}))
+            targets = STATUS.decision_task_targets(root)
+            self.assertEqual([item["task_id"] for item in targets], ["wait"])   # held by plan-hold / running: not here
+            self.assertIn("A か B を選ぶ", targets[0]["question"])
+            self.assertIn("隠すか説明付きで無効か", targets[0]["question"])   # what the audit left for the person
+
     def test_o_key_shows_the_whole_requirement_summary_for_confirmation(self):
         text = STATUS.requirement_summary_text({"desired_outcome": "v2 で確定", "scope": ["左パネル", "右パネル"],
                                                 "acceptance_criteria": ["表示できる"], "risk_level": "low"})
