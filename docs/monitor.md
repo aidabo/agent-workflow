@@ -152,7 +152,9 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 停止理由・未完了reviewer・判断・入力文（paneへ貼る長い指示文）は一覧に出さない（docs PR URLだけは上記のとおり幅に収まれば`→`行に付く）。monitorはtmux内でキー操作なしに読まれる前提のため、これらはread-onlyの`@orch summary --plan-id …`（停止理由を日本語訳＋原文、未完了review、docs PRを表示）や`@orch task …`で確認する。英語の停止理由は短い日本語に置き換え（例: `docs PR merged before cross-review was fully approved` → `レビュー完了前に docs PR がマージされた`）、対応表にないものは原文のまま示す。narrow幅の案内行も同じ日本語訳を使う。
 
-staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`あなたの番`にして`→ @orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`あなたの番`（`→ orch paneで質問に回答`）、置換済みtaskは通常一覧から外す。所有者/planが不明なtaskは`あなた: 所有者と計画を確認`とし、判明するまで割り当てない。警告、計画task通知、pipeline eventはこの一覧に表示しない。
+staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`あなたの番`にして`→ @orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`あなたの番`（`→ o キーで回答する orch pane へ移動`）、置換済みtaskは通常一覧から外す。所有者/planが不明なtaskは`あなた: 所有者と計画を確認`とし、判明するまで割り当てない。警告、計画task通知、pipeline eventはこの一覧に表示しない。
+
+**o キー（回答 pane へ移動）**: interview の質問があなたの番のとき、monitor で `o` を押すと、その interview を担当する @orch bot の pane へ移動する（別の tmux session でも、同じ画面のまま切り替わる）。そこで回答を入力して Enter。monitor に戻るときは tmux の `prefix+L`。回答待ちが複数あるときは番号のメニューが出る。担当の pane が 1 つに決まらないときは移動せず、理由を出す。
 
 docs PR が MERGED の draft plan は、人の merge を承認として次の見回り（60 秒以内）で bot が plan approve する。それまでの短い間は「あなた: 不足レビューの対応 / レビュー指摘を確認」が見えることがあるが、人の操作は不要。bot の承認が失敗したときだけ止まり、原因を直して `agent-status workflow-pipeline-advance --retry --plan-id <id>`。
 
