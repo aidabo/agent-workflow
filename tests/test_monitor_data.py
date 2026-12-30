@@ -1521,6 +1521,17 @@ class MonitorDataTests(unittest.TestCase):
                 self.assertIn(expected, rendered)
                 self.assertNotIn("bot: 計画担当を割当中", rendered)
 
+    def test_paused_design_task_is_not_shown_as_waiting_for_an_agent(self):
+        requirement = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
+        plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "approved"}
+        task = {"task_id": "paused", "plan_id": "plan-one", "pipeline_managed": True, "state": "idle",
+                "task_status": "ready", "phase": "docs", "summary": "Paused design",
+                "lifecycle_status": "paused", "next_action": "来月に再開"}
+        rendered = "\n".join(workflow_list_lines(requirement, [plan], [task], 180, 20)[0])
+        self.assertIn("Paused design", rendered)
+        self.assertNotIn("空きagent", rendered)
+        self.assertNotIn("@orch assign", rendered)
+
     def test_concurrent_workflow_list_omits_superseded_task_and_checks_assignment_blocks(self):
         requirement = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
         plan = {"plan_id": "plan-one", "requirement_id": "interview-one", "status": "approved"}

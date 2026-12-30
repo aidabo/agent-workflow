@@ -2144,12 +2144,18 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-1",
                                    "--lifecycle-status", "continue", "--next-action", " "]), 2)
             self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-1",
+                                   "--lifecycle-status", "continue", "--next-action", "token=sk-" + "a" * 40]), 2)
+            self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-1",
                                    "--lifecycle-status", "continue", "--next-action", "設計を続ける"]), 0)
             tracked = json.loads(path.read_text())
             self.assertEqual((tracked["lifecycle_status"], tracked["next_action"]), ("continue", "設計を続ける"))
             self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-1", "--agent", "codex"]), 0)
             self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-1",
                                    "--lifecycle-status", "paused", "--next-action", "x"]), 2)
+            (path.parent / "task-2.json").write_text(json.dumps({"task_id": "task-2", "plan_id": "plan-1",
+                                                                  "phase": "coding", "state": "idle", "task_status": "ready"}))
+            self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-2",
+                                   "--lifecycle-status", "paused", "--next-action", "x"]), 2)  # not a design task
 
     def test_unassign_clears_current_task_but_does_not_unassign_active_work(self):
         with tempfile.TemporaryDirectory() as tmp:
