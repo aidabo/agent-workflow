@@ -1,3 +1,4 @@
+import shutil
 import importlib.util
 import json
 import os
@@ -1028,8 +1029,11 @@ class MonitorFrameTests(unittest.TestCase):
             calls.append(command)
             return SimpleNamespace(returncode=0, stdout='{"assigned":[],"waiting":[]}', stderr="")
 
+        # S2: the monitor's tick takes orch-tick.lock in the state root, so it must be writable
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, True)
         with patch.dict(os.environ, {
-            "AGENT_WORKFLOW_WORKSPACE": "/workspace", "AGENT_WORKFLOW_STATE_ROOT": "/state",
+            "AGENT_WORKFLOW_WORKSPACE": "/workspace", "AGENT_WORKFLOW_STATE_ROOT": state,
             "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "codex", "AGENT_WORKFLOW_AUTO_ADVANCE": "1",
             "AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS": "0",
         }), patch.object(sys, "argv", ["status.py", "--once"]), \
