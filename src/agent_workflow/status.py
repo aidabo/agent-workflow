@@ -920,17 +920,20 @@ def _close_unmerged_pr_task(root: Path, task_path: Path, task_id: str, pr: int,
         if not already_done:
             # An unassigned task outside any plan whose PR was closed unmerged has nothing left to do:
             # the bot ends it with the reason instead of leaving it on the person's list (2026-12-30).
-            if current.get("plan_id") or current.get("agent") or current.get("lifecycle_status") == "cancelled":
+            # Only design tasks, which task-track can resume; once per PR, so a person's resume sticks.
+            if (current.get("plan_id") or current.get("agent") or current.get("phase") not in DESIGN_PHASES
+                    or current.get("lifecycle_status") == "cancelled" or current.get("closed_pr_cancelled") == pr):
                 return None
             current.update({
                 "lifecycle_status": "cancelled",
-                "next_action": f"PR #{pr} がマージされずに閉じられ、計画にも属していないため bot が終了。再開は agent-status task-track --lifecycle-status continue",
+                "next_action": (f"PR #{pr} がマージされずに閉じられ、計画にも属していないため bot が終了。再開: agent-status task-track "
+                                f"--task-id {task_id} --lifecycle-status continue --next-action <次にやること>"),
                 "closed_at": pr_data.get("closedAt") or now(),
-                "pr_outcome": "closed_unmerged",
+                "closed_pr_cancelled": pr,
                 "updated_at": now(),
             })
             write_assignment_record(task_path, current)
-            return {"task_id": task_id, "pr": pr, "pr_outcome": "closed_unmerged", "lifecycle_status": "cancelled"}
+            return {"task_id": task_id, "pr": pr, "lifecycle_status": "cancelled"}
         current.update({
             "merge_waiting": False,
             "closed_at": pr_data.get("closedAt") or now(),
@@ -966,8 +969,8 @@ def command_advance(args: argparse.Namespace) -> int:
             continue
         pr = task.get("pr")
         repo = task.get("repo")
-        if not isinstance(repo, str) or not repo:
-            continue
+        if not isinstance(repo, str) or not repo or (pr is not None and task.get("closed_pr_cancelled") == pr):
+            continue  # the bot already ended this task for this closed PR
         if not isinstance(pr, int):
             if task.get("phase") not in {"code_human_review", "code_review"} and task.get("task_status") != "ready_for_review":
                 continue
@@ -1086,7 +1089,9 @@ def command_advance(args: argparse.Namespace) -> int:
             "actor": "monitor", "stage": "done", "action": "task_pr_closed_unmerged",
             "status": "closed", "plan_id": task.get("plan_id") if isinstance(task, dict) else None,
             "task_id": task_id, "pr": closed_task.get("pr"),
-            "reason": "PR closed without merge; merge-waiting slot released", "source": "advance",
+            "reason": ("PR closed without merge; unplanned design task cancelled"
+                       if closed_task.get("lifecycle_status") == "cancelled"
+                       else "PR closed without merge; merge-waiting slot released"), "source": "advance",
         })
     print(json.dumps({"advanced": advanced, "released": released, "closed": closed, "linked": linked, "assigned": assigned,
                       "assignments": assignments, "waiting": waiting, "warnings": warnings},

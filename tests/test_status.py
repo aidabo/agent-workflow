@@ -2234,6 +2234,7 @@ class StatusTests(unittest.TestCase):
             (state / "tasks/loose.json").write_text(json.dumps({**base, "task_id": "loose", "agent": None}))
             (state / "tasks/planned.json").write_text(json.dumps({**base, "task_id": "planned", "agent": None, "plan_id": "p"}))
             (state / "tasks/owned.json").write_text(json.dumps({**base, "task_id": "owned", "agent": "codex"}))
+            (state / "tasks/coding.json").write_text(json.dumps({**base, "task_id": "coding", "agent": None, "phase": "coding"}))
             fake_bin = Path(tmp) / "fake-bin"
             fake_bin.mkdir()
             gh = fake_bin / "gh"
@@ -2249,8 +2250,20 @@ class StatusTests(unittest.TestCase):
             loose = json.loads((state / "tasks/loose.json").read_text())
             self.assertEqual(loose["lifecycle_status"], "cancelled")
             self.assertIn("PR #7", loose["next_action"])
-            self.assertEqual(loose["pr_outcome"], "closed_unmerged")
-            for name in ("planned", "owned"):  # a plan or an agent still owns it: a person decides
+            self.assertEqual(loose["closed_pr_cancelled"], 7)
+            self.assertNotIn("pr_outcome", loose)  # dependencies still see it as not done, not as a closed PR
+            # a person resumes it: later passes must not cancel it again
+            self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "loose", "--lifecycle-status", "continue",
+                                   "--next-action", "新しい PR を作る"]), 0)
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                for _tick in range(2):
+                    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        main(["advance", "--workspace", tmp])
+            finally:
+                os.environ["PATH"] = previous_path
+            self.assertEqual(json.loads((state / "tasks/loose.json").read_text())["lifecycle_status"], "continue")
+            for name in ("planned", "owned", "coding"):  # a plan/agent owns it, or not a design task: a person decides
                 self.assertEqual(json.loads((state / f"tasks/{name}.json").read_text())["lifecycle_status"], "continue")
 
     def test_revision_create_can_replace_task_whose_pr_closed_without_merge(self):
