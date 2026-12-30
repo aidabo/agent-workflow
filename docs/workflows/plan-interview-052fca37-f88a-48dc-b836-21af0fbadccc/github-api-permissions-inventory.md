@@ -20,6 +20,8 @@
 | `src/agent_workflow/status.py` branch/PR lookup | `GET /repos/{owner}/{repo}/pulls?state=all&head=...`、`GET /pulls/{number}` | task branch または workflow docs PR | `Pull requests: read` + `Metadata: read` | guard 経由の既存 `gh` 認証。timeout/cooldown/API error は確認失敗として扱い、PR状態を推測しない |
 | `src/agent_workflow/status.py` docs PR gate、`bin/agent-merge-gate` | `GET /pulls/{number}`、`GET /pulls/{number}/files` | 対象 workflow docs PR の state と変更ファイル | `Pull requests: read` + `Metadata: read` | GET 失敗、cooldown、invalid response は gate error/blocked。merge gate は eligibility の読取判定だけで、merge APIを呼ばない |
 | `cross-review/gh_api_guard.py` | `GET /rate_limit`（cooldown設定時の補助照会） | credential の `core` / `graphql` / `search` quota表示 | repo permissionを追加する根拠にしない。利用可能なinstallation rate-limit取得方法は実装時に検証 | raw `gh api`。reset epochが読めると primary quota cooldown を延長。APIが使えない場合は指数backoffへフォールバック |
+| `agent-notify/status.py:gh_limit_line` | `GET /rate_limit` を既定900秒間隔で照会しmonitor 1行目にquotaを表示 | `gh`が実際に選んだcredential principalのcore/graphql quota。repository scope外 | repo permissionを追加する根拠にしない。quota表示はInstallation単位に必要な場合だけbroker/auth principalを明示して取得する | `gh api`を直接実行し、`gh_api_guard`を通らない。process-local cacheを使い失敗時は `gh: unavailable` と表示 |
+| `scripts/gh-usage-sample.sh` | `GET /rate_limit` を既定300秒間隔でsampleしusage CSVへ記録 | sampler実行環境の`gh` credential principalのcore/graphql usage/reset | repo permissionを追加する根拠にしない。human credentialの計測としてApp quotaと混同しない | `gh api`を直接実行しguard外。失敗時はstderrへ失敗行を出し該当CSV sampleを欠測にする |
 | `cross-review/merge_gate.py` | GitHub APIなし。取得済み metadata、review report、local markerを評価 | ローカルのPR/review evidence | なし | evidence不足・base/label/review条件不一致なら blocked。mergeは行わない |
 | `bin/agent-workflow check` / `cross-review/install.sh` | `gh auth status` | ローカルの `gh` credential診断 | App repository permissionの根拠にしない | 既存の人の `gh` 認証を確認。App token brokerの認証主体確認には使わない |
 
@@ -36,6 +38,17 @@
 | `Contents: write` / `Pull requests: write` によるmerge・release・auto-merge | 拒否 | merge gateはread-only eligibility check。人がGitHub UIでmergeする。release・auto-merge・repository administration・webhook受信はPhase 0外 |
 
 GitHubのREST permission表では、PR list/detail/filesには `Pull requests: read`、PR conversation commentのPOSTには `Issues: write` または `Pull requests: write`、PR label endpointsにはIssues/Pull requests permissionが記載される。ここではPR writeを避け、label/comment writeを `Issues: write` にまとめる案とする。実装時は実際に使用するendpointとInstallation tokenで再検証する。[Pull requests endpoints](https://docs.github.com/en/rest/pulls/pulls) · [Issue comments](https://docs.github.com/en/rest/issues/comments) · [Labels](https://docs.github.com/en/rest/issues/labels) · [GitHub App permission reference](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps)
+
+### Guard / credential境界
+
+| 呼出し | 現行guard | 将来Appへの注意 |
+|---|---|---|
+| `cross-review/gh_api_guard.py` 内の補助 `gh api rate_limit` | guard処理の中で直接呼ぶ。rate-limit検出後のcore/graphql/search reset確認に限る | principal/resourceを明示し、別principal quotaをcooldown解除根拠に混ぜない |
+| `agent-notify/status.py` のquota表示 | guard外。process-local 900秒cache | human `gh` credentialのquotaをApp Installation quotaと表示しない。どのprincipalのquotaか表示/監査する |
+| `scripts/gh-usage-sample.sh` | guard外。既定300秒毎の独立sampler | 現行human credential baselineと将来App計測を列で分離する |
+| `cross-review` PR/review/comment/label操作 | 主要APIは`gh_api_guard.run_gh`経由。直接 `gh auth status` はcredential診断のみ | broker導入対象はallowlist caller/APIに限り、既存PR create/push/fetchは人の認証経路を保つ |
+
+`gh api rate_limit` はrepository endpointではなくcredential principalのquotaを返す。monitorとsamplerは現行 `gh` 認証を使う独立経路で、App brokerに移行した扱いではない。`GET /rate_limit` の表示元を残す場合はauth principalを明示し、quota/cache/cooldownのsourceを混同しない。
 
 ## App tokenを使わないGit/PR経路
 
@@ -89,8 +102,9 @@ GitHub App installationでは個人accountとorganizationのいずれかへinsta
 
 - `cross-review/gh_api_guard.py` はmachine-local `flock`、`gh-rate-limit.json` cooldown、API rate-limit error時の指数backoff（既定60秒から、上限1800秒）、timeout時の指数backoff（既定30秒から、上限300秒）を持つ。cooldown中は送信せず、timeout/rate-limitの理由を記録する。複数machine間の共有lock/quotaではない。
 - guardは失敗応答のHTTP headerを読み取らない。rate-limit判定後に別の `gh api rate_limit` を呼び、`core/graphql/search` の `remaining == 0` と `reset` epochを読めた場合にprimary limitの待機時間を延ばす（最大3600秒、5秒余裕）。secondary rate limitの `Retry-After` とresponseの `x-ratelimit-reset` は未対応で、固定指数backoffのみ。従って「reset対応なし」ではなく、「response header対応なし、rate_limit endpointのprimary reset補助あり」と区別する。
+- `agent-notify/status.py` は`gh api rate_limit`を既定900秒間隔で直接呼び、quota表示をprocess-localにcacheする。guard/cooldownとは独立し、取得失敗は`gh: unavailable`。`scripts/gh-usage-sample.sh` は既定300秒毎に同じendpointを直接呼ぶ独立計測で、失敗sampleは欠測となる。どちらも現在は人の`gh` credentialから読む値でApp Installation quotaではない。
 - `cross-review/status.py` のPR一覧snapshot/cacheは成功データの再利用と、取得不能時のage付き表示に使う。cacheは現行PR headの根拠にせず、label変更やreview判断の書込みにはfresh dataを要求する。GitHub API停止中もローカルtask/plan状態とcache表示は継続する。
-- guard外の既存 `gh`/Git呼び出しは同じcooldownを自動共有しない。特に `gh auth status` はlocal credential status check、`agent-pr-create` の既存gh API操作、Git fetch/pushは別経路として識別する。
+- guard外の既存 `gh`/Git呼び出しは同じcooldownを自動共有しない。特に `agent-notify/status.py` と `scripts/gh-usage-sample.sh` の `gh api rate_limit`、`gh auth status`、`agent-pr-create` の既存gh API操作、Git fetch/pushは別経路として識別する。
 - 実装タスクの検証候補: primary remaining=0/reset epoch、secondary 429 + Retry-After、secondary 403 + Retry-After、header欠落/不正、timeout、guard外呼び出し、cache stale表示、token/repo permission不足、allowlist外repo、org Installation grant変更。header対応は後続実装で行い、Phase 0ではfixture/evidence設計だけにする。
 
 GitHubはprimary rate limitで `x-ratelimit-remaining: 0` とreset時刻、secondary limitで `Retry-After` 等を案内する。現行guardはheaderそのものを消費しないため、上記をPhase 0の未実装項目として維持する。[REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [REST API best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
