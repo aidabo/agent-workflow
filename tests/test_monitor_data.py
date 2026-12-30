@@ -1753,6 +1753,15 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("依頼済み", rendered)
         self.assertIn("あなたの番 0", rendered)
 
+    def test_plan_merged_with_open_findings_tells_the_person(self):
+        plan = {"plan_id": "p1", "status": "approved", "ai_review": {
+            "approved_by": "docs_pr_merge", "findings_at_merge": {"critic_findings": ["x"]}}}
+        task = {"task_id": "t1", "plan_id": "p1", "state": "idle", "task_status": "ready"}
+        text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0])
+        self.assertIn("指摘が残ったままマージ", text)
+        plan["ai_review"]["findings_at_merge"] = {}
+        self.assertNotIn("指摘が残ったままマージ", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
+
     def test_confirmation_waiting_interview_points_to_o_key(self):
         run = {"run_id": "run-one", "state": "awaiting_confirmation", "questions": [], "answers": [],
                "messages": [{"role": "agent", "text": "この内容で確定してよいですか"}]}
