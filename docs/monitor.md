@@ -195,10 +195,8 @@ flowchart TD
   G -->|yes| RISK{risk low/medium?}
   RISK -->|yes| AP[controller plan approve]
   RISK -->|no: high/unknown| HH[NEEDS_HUMAN<br/>blocked.retryable=false<br/>label=workflow:approvedはreviewのみ]
-  HH --> HR[人がrisk/必要なGo判断を確認・plan-review approved]
-  HR -->|docs PRがOPEN| HM
-  HR -->|docs PRがMERGED| PA
-  HM --> PA
+  HH --> HR[人がrisk/必要なGo判断を確認]
+  HR -->|引き受ける| HM
 ```
 
 PRの`workflow:*` labelはcross-review結果を示す。`workflow:reviewed`はCOMMENTが残るため未承認、`workflow:approved`はreviewer全員が現行HEADを承認した状態である。labelは表示用でGitHubのmerge protectionではなく、`workflow:approved`でもhigh/unknown-risk planの人によるrisk判断・plan approvalを省略できない。review結果に応じてPR labelも更新される。状態ごとのfieldとcommandは[workflow artifact lifecycle](workflow-artifacts-lifecycle.md)の表を正本とする。

@@ -1440,6 +1440,13 @@ class MonitorDataTests(unittest.TestCase):
         self.assertTrue(all(display_width(line) <= 180 for line in lines))
         self.assertIn("I02-P01-T003", "\n".join(workflow_list_lines(requirements, plans, tasks, 180, 20, show_all=True)[0]))
 
+    def test_task_the_bot_ended_for_a_closed_pr_is_shown_as_finished(self):
+        task = {"task_id": "loose", "phase": "docs", "state": "idle", "task_status": "ready", "agent": None,
+                "repo": "o/r", "lifecycle_status": "cancelled", "closed_pr_cancelled": 7, "next_action": "x"}
+        rendered = "\n".join(workflow_list_lines([], [], [task], 180, 10, show_all=True)[0])
+        self.assertIn("あなたの番 0", rendered)
+        self.assertIn("PR #7", rendered)
+
     def test_concurrent_workflow_list_scrolls_without_losing_rows(self):
         requirements = [{"requirement_id": "interview-one", "created_at": "2026-01-01"}]
         plans = [{"plan_id": "plan-one", "requirement_id": "interview-one", "status": "approved"}]

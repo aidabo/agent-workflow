@@ -9,7 +9,7 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 
 人の通常の確認は、interview で要件を答えて確かめることのほかは、**計画の承認** と **PR のマージ** の 2 つ。ほかは @orch（controller の tick、60 秒ごと）と agent が進める。
 
-ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、止まった理由が出ている（monitor の「あなたの番」）。**人が計画の docs PR をマージしたら、それを人の承認とみなし、bot が plan approve して割り当てへ進める**（レビューが途中でも。そのときのレビューの状態と指摘は `ai_review.status_at_merge`・`findings_at_merge` に残る。2026-12-30〜）。止めたい計画は docs PR をマージしない。interview で人の最後のメッセージに bot がまだ応えていないときは、monitor が担当の @orch bot の pane（同じ provider・同じ workspace に 1 つだけ、入力待ちのとき）へ「回答記録を照合して summary か次の質問を」と 1 回だけ送る（`reconcile_requested_for` に人のメッセージの `command_id`（無い古い記録は `created_at`）を記録。pane が作業中・お知らせ画面・1 つに決まらないときは送らず、「あなたの番」に残したまま次の見回りで再び試す）。止めるときは `<state root>/automation.disabled` を置く（controller の tick、monitor の自動の割り当て・pane への自動送信、COMMENT の自動承認が止まる。スイッチを確かめられないときも止まる。人が monitor の `i` で送る入力文は止まらない）。
+ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、止まった理由が出ている（monitor の「あなたの番」）。計画に属さず担当 agent もいない設計段階の task の PR が、マージされずに閉じられたら、bot が `lifecycle_status=cancelled` にして理由を `next_action` に残し、monitor では完了に移す（PR ごとに 1 回。再開は `agent-status task-track --task-id <id> --lifecycle-status continue --next-action <次にやること>`）。**人が計画の docs PR をマージしたら、それを人の承認とみなし、bot が plan approve して割り当てへ進める**（レビューが途中でも。そのときのレビューの状態と指摘は `ai_review.status_at_merge`・`findings_at_merge` に残る。2026-12-30〜）。止めたい計画は docs PR をマージしない。interview で人の最後のメッセージに bot がまだ応えていないときは、monitor が担当の @orch bot の pane（同じ provider・同じ workspace に 1 つだけ、入力待ちのとき）へ「回答記録を照合して summary か次の質問を」と 1 回だけ送る（`reconcile_requested_for` に人のメッセージの `command_id`（無い古い記録は `created_at`）を記録。pane が作業中・お知らせ画面・1 つに決まらないときは送らず、「あなたの番」に残したまま次の見回りで再び試す）。止めるときは `<state root>/automation.disabled` を置く（controller の tick、monitor の自動の割り当て・pane への自動送信、COMMENT の自動承認が止まる。スイッチを確かめられないときも止まる。人が monitor の `i` で送る入力文は止まらない）。
 
 | 段階 | きっかけ | 動く者 | 人の確認 | 終わり |
 |---|---|---|---|---|
@@ -162,8 +162,8 @@ monitor / advance / resume が再読込
 | `head_sha=<sha>` | true | PR headが変わる、またはartifact修正後に対象planを明示して再試行 |
 | `head_sha=null` | true | 原因を解決し、対象planを明示して再試行 |
 | plan reviewの上限到達 | true | 指摘が残る場合は人が上限を変更して対象planを明示して再試行。現HEADが全員APPROVEになればreview同期で自動解除 |
-| cross-reviewの回数上限 | false | mergeは人の承認。botがplan approveする。失敗時は`blocked.source=docs_pr_merge`で止まり、原因を直して`--retry`で再開 |
-| docs PR merge時にreview未承認 | false | mergeは人の承認。botがplan approveする。失敗時は`blocked.source=docs_pr_merge`で止まり、原因を直して`--retry`で再開 |
+| cross-reviewの回数上限 | false | `--retry`では解除できない。現HEADが全員APPROVEになればreview同期で自動解除。それ以外は人がPR状況を確認（docs PRをmergeすればそれが承認） |
+| docs PR merge後のbot承認の失敗（`source=docs_pr_merge`） | true | mergeは人の承認。botがplan approveする。失敗時は`blocked.source=docs_pr_merge`で止まり、原因を直して`--retry`で再開 |
 - `auto_plan_to_assign: false`では人がdocs PRをmergeし、botがそれを承認としてplan approveする。`true`では条件を満たすlow/medium risk planをcontrollerが自動承認できるが、docs PRのmergeは人が行う。実装taskはPRの現行head reviewを`task.review`へ反映し、merge後はmonitorがmerge commitをtaskとfinal checkpointへ記録する。
 
 ## monitorの計画・設計欄
