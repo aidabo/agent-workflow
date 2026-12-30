@@ -2157,6 +2157,30 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-2",
                                    "--lifecycle-status", "paused", "--next-action", "x"]), 2)  # not a design task
 
+    def test_stale_coding_task_can_be_released_and_reassigned_with_its_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "plan-1",
+                                   "--title", "Test", "--requirement", "Do thing"]), 0)
+            self.assertEqual(main(["task-create", "--workspace", tmp, "--task-id", "task-1",
+                                   "--plan-id", "plan-1", "--summary", "Summary", "--goal", "Goal"]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-1", "--agent", "codex"]), 0)
+            root = Path(tmp) / ".agent-workflow/state"
+            path = root / "tasks/task-1.json"
+            task = json.loads(path.read_text())
+            task.update({"phase": "coding", "state": "stale", "branch": "feat/x", "stale_at": "2026-12-30T00:00:00+00:00"})
+            path.write_text(json.dumps(task))
+            self.assertEqual(main(["unassign", "--workspace", tmp, "--task-id", "task-1"]), 0)
+            released = json.loads(path.read_text())
+            self.assertIsNone(released["agent"])
+            self.assertEqual((released["state"], released["task_status"]), ("idle", "ready"))
+            self.assertEqual(released["branch"], "feat/x")
+            self.assertEqual(released["released_from"]["phase"], "coding")
+            self.assertNotIn("stale_at", released)
+            self.assertEqual(json.loads((root / "agents/codex.json").read_text())["active_task_ids"], [])
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-1", "--agent", "claude"]), 0)
+            self.assertEqual(json.loads(path.read_text())["branch"], "feat/x")
+
     def test_unassign_clears_current_task_but_does_not_unassign_active_work(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([
