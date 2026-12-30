@@ -584,10 +584,14 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         if run.get("run_id") in linked_runs or run.get("state") not in {"interactive", "awaiting_answer", "answered", "awaiting_confirmation"}:
             continue
         group = "Needs you" if run.get("state") in {"awaiting_answer", "awaiting_confirmation"} else "Active"
+        if interview_answer_needs_reconciliation(run):
+            group = "Active"  # the monitor bot asks the run's agent itself
         questions = run.get("questions") if isinstance(run.get("questions"), list) else []
         first_question = questions[0].get("text") if questions and isinstance(questions[0], dict) else ""
         title = short_text(run.get("summary") or first_question or "Interview", 200)
-        next_step = ("人 · 担当agentに回答記録の照合を依頼" if interview_answer_needs_reconciliation(run) else
+        next_step = ("bot · 担当agentに照合を依頼済み（返答待ち）" if interview_answer_needs_reconciliation(run)
+                     and interview_reconcile_requested(run) else
+                     "bot · 担当agentへ照合を依頼（pane が空いたら送る）" if interview_answer_needs_reconciliation(run) else
                      "人 · 質問に回答" if run.get("state") == "awaiting_answer" else
                      "人 · 要件summaryを確認" if group == "Needs you" else "bot · 次の質問を提示")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW",
@@ -966,6 +970,18 @@ def stop_reason_ja(reason: object) -> str | None:
     if "dirty" in text.lower() or "uncommitted" in text.lower():
         return "作業ツリーに未コミットの変更がある"
     return None
+
+
+def last_human_message_at(run: dict) -> str:
+    messages = run.get("messages") if isinstance(run.get("messages"), list) else []
+    last = messages[-1] if messages and isinstance(messages[-1], dict) else {}
+    return str(last.get("at") or "") if last.get("role") == "human" else ""
+
+
+def interview_reconcile_requested(run: dict) -> bool:
+    """The bot already asked the run's agent to reconcile this exact human message."""
+    at = last_human_message_at(run)
+    return bool(at) and run.get("reconcile_requested_for") == at
 
 
 def interview_answer_needs_reconciliation(run: dict) -> bool:

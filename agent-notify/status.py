@@ -783,6 +783,67 @@ def advance_status_command(workspace: str, state_root: str, agents: list[str]) -
 DELIVERED_ASSIGNMENT_IDS: set[str] = set()
 
 
+def orch_provider_pane(provider: str, workspace: str) -> str | None:
+    """The one idle @orch bot pane of this provider in this workspace (None if busy, dialog open, or unclear)."""
+    scope = Path(workspace).expanduser().resolve()
+    fmt = "#{pane_id}\t#{@aw_role}\t#{@aw_provider}\t#{pane_current_path}\t#{pane_title}"
+    found = []
+    for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
+        parts = line.split("\t", 4)
+        if len(parts) != 5 or parts[1] != "provider":
+            continue
+        pane_id, _role, label, current_path, title = parts
+        if label.split()[-1:] != [provider] or not current_path:
+            continue
+        path = Path(current_path).resolve()
+        if path != scope and scope not in path.parents:
+            continue
+        found.append((pane_id, title))
+    if len(found) != 1 or classify(*found[0]) != "idle":
+        return None
+    return found[0][0]
+
+
+def interview_reconcile_prompt(run_id: str, at: str) -> str:
+    return (f"@orch interview run {run_id} の最後の人のメッセージ（{at}）は、まだ回答記録に照合されていません。"
+            "回答記録と照合し、要件が足りていれば summary を出し、足りなければ次の質問を 1 つだけ出してください。"
+            "（monitor の bot が自動で送りました）")
+
+
+def deliver_interview_reconciliation(workspace: str, state_root: str) -> list[str]:
+    """Ask the run's @orch bot to reconcile a human message left unanswered, once per message."""
+    from agent_workflow import orch_tick
+    from agent_workflow.monitor_data import interview_answer_needs_reconciliation, last_human_message_at
+    from agent_workflow.status import atomic_write
+    root = Path(state_root)
+    if orch_tick.automation_disabled(root):
+        return []
+    sent = []
+    for path in sorted((root / "orchestrator/runs").glob("*.json")):
+        try:
+            run_record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(run_record, dict) or not interview_answer_needs_reconciliation(run_record):
+            continue
+        at = last_human_message_at(run_record)
+        provider = run_record.get("actor")
+        run_id = str(run_record.get("run_id") or "")
+        if not at or run_record.get("reconcile_requested_for") == at or not isinstance(provider, str) or not run_id:
+            continue
+        with pane_send_lock(timeout=2.0):
+            pane_id = orch_provider_pane(provider, workspace)
+            if not pane_id:
+                continue  # busy or a dialog is open: try again next pass
+            ok, _detail = send_prompt_to_pane(pane_id, interview_reconcile_prompt(run_id, at))
+        if ok:
+            run_record["reconcile_requested_for"] = at
+            run_record["reconcile_requested_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            atomic_write(path, run_record)
+            sent.append(run_id)
+    return sent
+
+
 def deliver_assignment_events(workspace: str, state_root: str, agents: list[str],
                               panes: dict[str, list[tuple[str, str, str]]] | None = None) -> None:
     if not agents:
@@ -1626,6 +1687,10 @@ def main() -> int:
                     try:
                         deliver_assignment_events(workflow_workspace, workflow_state_root, auto_agents, panes)
                     except (OSError, subprocess.TimeoutExpired):
+                        pass
+                    try:
+                        deliver_interview_reconciliation(workflow_workspace, workflow_state_root)
+                    except (OSError, subprocess.TimeoutExpired, TimeoutError):
                         pass
             finally:
                 advance_lock.release()
