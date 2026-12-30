@@ -2046,7 +2046,8 @@ def command_unassign(args: argparse.Namespace) -> int:
         agent = task.get("agent")
         if not isinstance(agent, str) or not agent:
             raise ValueError(f"task {task_id} is not assigned")
-        if task.get("phase") != "assigned":
+        stale = task.get("state") == "stale"
+        if task.get("phase") != "assigned" and not stale:
             raise ValueError(f"cannot unassign active task {task_id}; phase is {task.get('phase')}")
         agent_path = path_for(root, "agents", agent)
         agent_record = read_json(agent_path)
@@ -2055,6 +2056,11 @@ def command_unassign(args: argparse.Namespace) -> int:
         ids = [value for value in active_ids(agent_record) if value != task_id]
         task["agent"] = None
         task.pop("assignment_id", None)
+        if stale:
+            # The agent stopped mid-work: keep branch/worktree/checkpoint so the next agent resumes from them.
+            task["released_from"] = {"agent": agent, "phase": task.get("phase"), "at": now()}
+            task.pop("stale_at", None)
+            task.pop("previous_state", None)
         task["phase"] = "docs"
         task["state"] = "idle"
         task["task_status"] = "ready"

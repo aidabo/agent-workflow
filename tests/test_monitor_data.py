@@ -1611,6 +1611,7 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("agent-status summary -w", rendered)
         self.assertIn("workflow-pipeline-advance --retry --plan-id plan-one", rendered)
         self.assertIn("@orch task task-one", rendered)
+        self.assertIn("unassign --workspace . --task-id task-one", rendered)
 
     def test_merged_docs_before_review_gives_decision_not_retry_or_approval(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1107,7 +1107,13 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             requirement = requirements_by_id.get(plan.get("requirement_id"), {})
             if recoverable_stale_plan_work(task, plan, requirement, auto_assign_enabled):
                 continue
-        if task.get("state") == "stale" or task.get("task_status") == "needs_human":
+        if task.get("state") == "stale":
+            entry = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
+            # agent が止まったまま: branch・checkpoint を残して割り当て待ちへ戻す
+            entry.extend(workflow_attention_entry(
+                label, "止まっていたら戻す", f"agent-workflow status unassign --workspace . --task-id {copyable_id(task_id)}", width))
+            entries[("task", task_id)] = entry
+        elif task.get("task_status") == "needs_human":
             entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
         elif task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"):
             entry = workflow_attention_entry(label, "未達理由", str(task["blocked_reason"]), width)
