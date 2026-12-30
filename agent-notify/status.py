@@ -849,7 +849,8 @@ def parse_answer_keys(data: str, text: str) -> tuple[str, str | None, str]:
             end = data.find("\x1b[201~", i + 6)
             if end < 0:
                 return text, None, data[i:]
-            text += "".join(ch for ch in data[i + 6:end] if ch == "\n" or ch.isprintable()).replace("\r", "\n")
+            pasted = data[i + 6:end].replace("\r\n", "\n").replace("\r", "\n")   # terminals paste lines with \r
+            text += "".join(ch for ch in pasted if ch == "\n" or ch.isprintable())
             i = end + 6
             continue
         char = data[i]
@@ -884,10 +885,9 @@ def read_answer_line(fd: int, header: list[str], *, timeout: float = ANSWER_TIME
             shown = text.replace("\n", " ⏎ ")
             sys.stdout.write("\033[H\033[J" + "\n".join(header) + "\n\n回答> " + shown)
             sys.stdout.flush()
-            ready, _, _ = select.select([fd], [], [], 0.1 if rest == "\x1b" else timeout)
+            # An unfinished sequence that gets no more bytes soon is the person's Esc: cancel.
+            ready, _, _ = select.select([fd], [], [], 0.1 if rest else timeout)
             if not ready:
-                if rest == "\x1b":
-                    return None                              # Esc alone
                 return None
             data = rest + os.read(fd, 4096).decode(errors="ignore")
             text, result, rest = parse_answer_keys(data, text)

@@ -844,6 +844,8 @@ class MonitorFrameTests(unittest.TestCase):
                 os.close(write_fd)
             parse = STATUS.parse_answer_keys
             self.assertEqual(parse("\x1b[200~一行目\n二行目\x1b[201~\r", ""), ("一行目\n二行目", "send", ""))  # paste keeps lines
+            self.assertEqual(parse("\x1b[200~一行目\r二行目\r\n三行目\x1b[201~\r", ""),
+                             ("一行目\n二行目\n三行目", "send", ""))                     # \r and \r\n pastes
             self.assertEqual(parse("\x1b[Aはい", ""), ("はい", None, ""))     # arrow key skipped, text kept
             self.assertEqual(parse("\x1b[", "あ"), ("あ", None, "\x1b["))     # split sequence carried over
             self.assertEqual(parse("\x1b[200~途中", ""), ("", None, "\x1b[200~途中"))
