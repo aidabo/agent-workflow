@@ -37,7 +37,8 @@ Phase 0の権限inventory・token状態機械・monitor/@orch表示契約・rate
 - status: `approved`
 - 未完了review: codex
 - 計画草案PR #242: merged（canonical cross-review metadataはCodex reviewer不足のneeds_human）
-- 実成果物PR #284: open（別branch `docs/ghapp-phase0-artifacts-010a7091`、cross-review未完了）
+- 実成果物PR #284: merged before review completion（Claude/DeepSeek changes requested、Codex不足）
+- 修正follow-up PR #285: 別branchでcross-review中。これが全reviewerに承認されるまでPhase 0未完了
 
 ### 制約
 
