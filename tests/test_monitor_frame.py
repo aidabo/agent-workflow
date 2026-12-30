@@ -1065,6 +1065,29 @@ class MonitorFrameTests(unittest.TestCase):
         assign = next(call for call in calls if call[1] == "assign-ready")
         self.assertIn("codex", assign)
 
+    def test_unreadable_kill_switch_fails_closed(self):
+        calls = []
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            return SimpleNamespace(returncode=0, stdout='{"assigned":[],"waiting":[]}', stderr="")
+
+        with patch.dict(os.environ, {
+            "AGENT_WORKFLOW_WORKSPACE": "/workspace", "AGENT_WORKFLOW_STATE_ROOT": "/state",
+            "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "codex", "AGENT_WORKFLOW_AUTO_ADVANCE": "1",
+            "AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS": "1",
+        }), patch.object(sys, "argv", ["status.py", "--once"]), \
+             patch("agent_workflow.orch_tick.automation_disabled", side_effect=PermissionError("denied")), \
+             patch.object(STATUS, "agent_pane_states", return_value={"codex": [("%1", "idle", "/workspace")]}), \
+             patch.object(STATUS, "ReviewStatus", return_value=SimpleNamespace(updated=True, lines=[])), \
+             patch.object(STATUS, "frame", return_value="ok"), \
+             patch.object(STATUS, "deliver_assignment_events") as deliver, \
+             patch.object(STATUS.subprocess, "run", side_effect=run):
+            self.assertEqual(STATUS.main(), 0)
+        self.assertEqual(calls, [])
+        deliver.assert_not_called()
+        self.assertIn("確かめられない", STATUS.WORKFLOW_PIPELINE_NOTICE)
+
     def test_kill_switch_stops_every_monitor_change(self):
         state = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, state, True)
