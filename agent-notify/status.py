@@ -1525,11 +1525,21 @@ def main() -> int:
                         from agent_workflow.status import state_root as resolve_state_root
                         controller_drives = orch_tick.controller_ticking(
                             resolve_state_root(Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None))
-                    except (OSError, ValueError):
+                    except (OSError, ValueError, TypeError):
                         controller_drives = False
                     if controller_drives:
-                        # S2: the @orch controller already runs sweep/advance/pipeline-advance; only show
+                        # S2: the @orch controller runs sweep/advance/pipeline-advance without agents.
+                        # Assigning ready tasks needs a free tmux pane, which only the monitor can see.
                         WORKFLOW_PIPELINE_NOTICE = "controller が進めています"
+                        if assignment_agents and not orch_tick.automation_disabled(resolve_state_root(
+                                Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None)):
+                            command = workflow_status_command(workflow_workspace, workflow_state_root, "assign-ready")
+                            for agent in assignment_agents:
+                                command.extend(("--agent", agent))
+                            try:
+                                subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+                            except (OSError, subprocess.TimeoutExpired):
+                                pass
                 if auto_advance and not controller_drives:
                     # Same lock as the controller's @orch tick (orch_tick.run_tick), so the
                     # two never run sweep/advance/pipeline-advance at the same time.
@@ -1548,7 +1558,7 @@ def main() -> int:
                         else:
                             step = tick.get("steps", {}).get("workflow-pipeline-advance", {})
                             WORKFLOW_PIPELINE_NOTICE = workflow_pipeline_notice(subprocess.CompletedProcess(
-                                [], step.get("returncode", 1), stdout=step.get("stdout", ""), stderr=""))
+                                [], step.get("returncode", 1), stdout=tick.get("pipeline_stdout", ""), stderr=""))
                     except (OSError, ValueError, TypeError):
                         WORKFLOW_PIPELINE_NOTICE = "pipeline sync unavailable"
                 if auto_advance:

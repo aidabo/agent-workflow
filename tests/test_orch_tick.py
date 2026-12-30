@@ -82,6 +82,23 @@ class OrchTickTest(unittest.TestCase):
         (self.root / "orch-tick.json").write_text(json.dumps({"at": now, "driver": "monitor", "interval": 60}))
         self.assertFalse(orch_tick.controller_ticking(self.root, now=now))
 
+    def test_malformed_stamp_does_not_raise(self):
+        self.root.mkdir(parents=True)
+        for bad in ({"at": time.time(), "driver": "controller", "interval": {"x": 1}},
+                    {"at": "nan", "driver": "controller", "interval": 60},
+                    {"at": [], "driver": "controller"}):
+            (self.root / "orch-tick.json").write_text(json.dumps(bad))
+            self.assertFalse(orch_tick.controller_ticking(self.root))
+
+    def test_full_pipeline_output_is_returned_but_not_stored(self):
+        long_json = json.dumps({"plans": ["x" * 100] * 80}, indent=2)
+        self.assertGreater(len(long_json), 4000)
+        def runner(command, **kwargs):
+            return subprocess.CompletedProcess([], 0, stdout=long_json if command[1] == "workflow-pipeline-advance" else "", stderr="")
+        value = orch_tick.run_tick(self.workspace, self.root, runner=runner)
+        self.assertEqual(json.loads(value["pipeline_stdout"]), json.loads(long_json))
+        self.assertNotIn("pipeline_stdout", (self.root / "orch-tick.json").read_text())
+
     def test_interval_env(self):
         with patch.dict("os.environ", {"AGENT_WORKFLOW_ORCH_TICK_INTERVAL": "0"}):
             self.assertEqual(orch_tick.tick_interval(), 0.0)
@@ -91,9 +108,11 @@ class OrchTickTest(unittest.TestCase):
     def test_controller_once_runs_one_tick(self):
         with patch("agent_workflow.orchestrator_queue.process_once", return_value=[]), \
                 patch.object(orch_tick.subprocess, "run", side_effect=ok) as run:
-            run_controller(self.root, expected_workspace=self.workspace, once=True, tick_interval=60, agents=["codex"])
+            run_controller(self.root, expected_workspace=self.workspace, once=True, tick_interval=60)
         self.assertEqual(run.call_count, 3)
         self.assertTrue((self.root / "orch-tick.json").exists())
+        # review #262: the controller cannot see tmux panes, so it never assigns agents
+        self.assertFalse(any("--assign-agent" in call.args[0] for call in run.call_args_list))
 
     def test_controller_tick_off(self):
         with patch("agent_workflow.orchestrator_queue.process_once", return_value=[]), \

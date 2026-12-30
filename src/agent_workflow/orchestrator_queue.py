@@ -1149,7 +1149,7 @@ def process_once(root: Path, expected_workspace: Path | None = None) -> list[dic
 
 
 def run_controller(root: Path, expected_workspace: Path | None = None, once: bool = False, interval: float = 0.5,
-                   tick_interval: float | None = None, agents: list[str] | None = None) -> None:
+                   tick_interval: float | None = None) -> None:
     """Process queued commands, and every tick_interval seconds run the @orch tick in the background.
 
     The tick (orch_tick.run_tick) moves plans and tasks forward even when no monitor is open.
@@ -1171,7 +1171,7 @@ def run_controller(root: Path, expected_workspace: Path | None = None, once: boo
             worker = threading.Thread(
                 target=orch_tick.run_tick, name="orch-tick", daemon=True,
                 kwargs={"workspace": workspace, "root": root, "state_root": str(root),
-                        "agents": list(agents or ()), "interval": period},
+                        "interval": period},
             )
             worker.start()
         if once:

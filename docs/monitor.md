@@ -318,4 +318,5 @@ life または next_action が欠落した非cross-reviewの設計taskは tracki
   この 3 つを行わず表示だけにする（pipeline の欄に「controller が進めています」）。
 - tmux の pane の空きを見る割り当て（`assign-plan-work`・割り当ての通知）は、S3 まで monitor に残す。
 - `<state root>/automation.disabled` を置くと、tick はすべて止まる。
-- `advance` の割り当て先は `--assign-agent`、なければ `AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`。
+- controller の `advance` には割り当て先を渡さない（pane が空いているかは tmux を見る monitor にしか分からない）。controller が進めている間、monitor は空いている pane の agent だけで `assign-ready` を行う。
+- `automation.disabled` を置くと、monitor の `assign-ready`・自分で進める tick も止まる。

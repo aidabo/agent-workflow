@@ -1021,6 +1021,33 @@ class MonitorFrameTests(unittest.TestCase):
             "/workspace", "/workspace/repo",
         ))
 
+    def test_monitor_only_assigns_idle_panes_while_controller_drives(self):
+        panes = {"codex": [("%1", "idle", "/workspace")]}
+        calls = []
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, True)
+        Path(state, "orch-tick.json").write_text(json.dumps({"at": time.time(), "driver": "controller", "interval": 60}))
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            return SimpleNamespace(returncode=0, stdout='{"assigned":[],"waiting":[]}', stderr="")
+
+        with patch.dict(os.environ, {
+            "AGENT_WORKFLOW_WORKSPACE": "/workspace", "AGENT_WORKFLOW_STATE_ROOT": state,
+            "AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS": "codex", "AGENT_WORKFLOW_AUTO_ADVANCE": "1",
+            "AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS": "0",
+        }), patch.object(sys, "argv", ["status.py", "--once"]), \
+             patch.object(STATUS, "agent_pane_states", return_value=panes), \
+             patch.object(STATUS, "ReviewStatus", return_value=SimpleNamespace(updated=True, lines=[])), \
+             patch.object(STATUS, "frame", return_value="ok"), \
+             patch.object(STATUS.subprocess, "run", side_effect=run):
+            self.assertEqual(STATUS.main(), 0)
+        names = [call[1] for call in calls]
+        self.assertNotIn("sweep", names)
+        self.assertNotIn("workflow-pipeline-advance", names)
+        assign = next(call for call in calls if call[1] == "assign-ready")
+        self.assertEqual(assign[assign.index("--agent") + 1], "codex")
+
     def test_monitor_assigns_with_idle_pane_even_when_auto_delivery_is_disabled(self):
         panes = {"codex": [("%1", "idle", "/workspace")]}
         calls = []
