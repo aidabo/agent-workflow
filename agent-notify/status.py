@@ -813,6 +813,26 @@ def orch_provider_panes(provider: str, workspace: str) -> list[tuple[str, str]]:
     return found
 
 
+SUMMARY_FIELDS = (("background", "背景"), ("problem", "課題"), ("desired_outcome", "ねらい"), ("users", "利用者"),
+                  ("scope", "範囲"), ("non_goals", "やらないこと"), ("constraints", "制約"),
+                  ("acceptance_criteria", "完了条件"), ("assumptions", "前提"), ("risk_level", "risk"))
+
+
+def requirement_summary_text(spec: dict) -> str:
+    """The requirement summary the person confirms, as readable lines (lists become bullets)."""
+    lines = ["要件のまとめ（この内容で確定してよいか）"]
+    for key, name in SUMMARY_FIELDS:
+        value = spec.get(key)
+        if not value:
+            continue
+        if isinstance(value, list):
+            lines.append(f"■ {name}")
+            lines += [f"  - {item}" for item in value if str(item).strip()]
+        else:
+            lines.append(f"■ {name}: {value}")
+    return "\n".join(lines) if len(lines) > 1 else "要件の確認（まとめが空です。@orch status で確認）"
+
+
 def answer_pane_targets(root: Path, workspace: str) -> list[dict]:
     """Interviews waiting for the person, each with the one @orch bot pane to answer in."""
     from agent_workflow.monitor_data import interview_run_records
@@ -827,7 +847,7 @@ def answer_pane_targets(root: Path, workspace: str) -> list[dict]:
         from agent_workflow.monitor_data import first_unanswered_question
         spec = record.get("spec") if isinstance(record.get("spec"), dict) else {}
         label = (first_unanswered_question(record) if record.get("state") == "awaiting_answer"
-                 else f"要件の確認: {spec.get('desired_outcome') or ''}")
+                 else requirement_summary_text(spec))
         targets.append({"run_id": record["run_id"], "provider": provider,
                         "pane_id": panes[0][0] if len(panes) == 1 else None,
                         "question": label, "label": short_text(label or record["run_id"], 60)})
@@ -931,6 +951,9 @@ def answer_question_in_monitor(fd: int, workspace: str) -> str:
     for raw_line in str(selected.get("question") or selected["label"]).splitlines():
         line = CONTROL_CHARS.sub("", raw_line)               # the question comes from a record: no terminal control
         header += [line[i:i + width] for i in range(0, len(line), width)] or [""]
+    rows = shutil.get_terminal_size((120, 24)).lines
+    if len(header) > rows - 4:                               # keep the input line on screen
+        header = header[:max(3, rows - 5)] + [f"…（あと {len(header) - max(3, rows - 5)} 行。pane を大きくすると全部見えます）"]
     answer = read_answer_line(fd, header)
     if not answer:
         return "回答を取消（何も送っていません）"

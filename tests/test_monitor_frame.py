@@ -818,6 +818,12 @@ class MonitorFrameTests(unittest.TestCase):
                 self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), [])
                 send.assert_not_called()
 
+    def test_o_key_shows_the_whole_requirement_summary_for_confirmation(self):
+        text = STATUS.requirement_summary_text({"desired_outcome": "v2 で確定", "scope": ["左パネル", "右パネル"],
+                                                "acceptance_criteria": ["表示できる"], "risk_level": "low"})
+        for part in ("■ ねらい: v2 で確定", "■ 範囲", "  - 左パネル", "■ 完了条件", "  - 表示できる", "■ risk: low"):
+            self.assertIn(part, text)
+
     def test_o_key_answers_the_waiting_question_inside_the_monitor(self):
         self.assertEqual(STATUS.decode_monitor_key("o"), "open_answer_pane")
         with tempfile.TemporaryDirectory() as tmp:

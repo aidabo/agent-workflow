@@ -1043,8 +1043,10 @@ def interview_attention_lines(label: str, run: dict, width: int) -> list[str]:
         text = first_unanswered_question(run)
         if text.strip():
             entry = workflow_attention_entry(label, "質問", short_text(text, 90), width)
-            entry.extend(workflow_attention_entry(label, "回答", "orchestrator paneで質問全文を確認し自然文で回答", width))
+            entry.extend(workflow_attention_entry(label, "回答", "monitor で o キー → 質問全文を見て回答を入力", width))
             return entry
+    if run.get("state") == "awaiting_confirmation":
+        return workflow_attention_entry(label, "確認", "monitor で o キー → 要件のまとめを見て「確定」か直す点を入力", width)
     return workflow_attention_entry(label, "確認", "@orch status", width)
 
 
