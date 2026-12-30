@@ -208,6 +208,16 @@ orchestrator_provider: codex   # all（既定。agents.yaml の CLI agent 全員
 - 違う agent で起動中の session には attach しない（`--force` で新しい session）。
 - その bot が出す PR は、今までどおり `provider:<agent>` label で区別できる。新しい label は足さない（GitHub の呼び出しを増やさないため）。
 
+## bot の通し試験（偽の agent）
+
+```bash
+scripts/e2e-fake.sh          # 2〜3 分。OK なら exit 0
+KEEP=1 scripts/e2e-fake.sh   # 一時フォルダを残して中を見る
+```
+
+本物の tmux・controller・monitor を、一時フォルダの workspace で動かす。作業する agent は偽物（`scripts/e2e/fake_worker.py`。送られた文から task_id を読み、begin・end を書くだけ）で、AI は使わない。monitor の cross-review は空の設定と一時フォルダで動かすので、PR 一覧を GitHub から読まず、共有キャッシュにも書かない（gh の残り回数の表示だけは `gh api rate_limit` を呼ぶ。これは回数に数えられない）。
+計画の作成と承認（人の操作）のあと、3 task（c は a の後）が人の操作なしで割り当て・送信・完了するかを見る。終わると自分の tmux session と一時フォルダを消す。
+
 ## GitHub API の使用量を測る（S7）
 
 ```bash
