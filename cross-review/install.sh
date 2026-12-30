@@ -38,7 +38,14 @@ fi
 # cron does not read .profile/.bashrc. Use a login shell so user-scoped
 # provider credentials and PATH configuration are available without copying
 # secrets into crontab.
-cron_line="* * * * * bash -lic '${here/#$HOME/\$HOME}/watch.sh >> \$HOME/.cache/agent-workflow/cross-review/watch.log 2>&1' $cron_marker"
+# 巡回の間隔（分）。毎分だと 10 repo の PR 一覧で 1 時間 600 回になるので、既定は 2 分（docs/automation-redesign.md S1）
+watch_minutes="${CR_WATCH_CRON_MINUTES:-2}"
+if ! [[ "$watch_minutes" =~ ^[1-9][0-9]?$ ]] || (( watch_minutes > 59 )); then
+  bad "CR_WATCH_CRON_MINUTES must be 1-59 (got: $watch_minutes)"
+  exit 1
+fi
+if (( watch_minutes == 1 )); then cron_minute="*"; else cron_minute="*/$watch_minutes"; fi
+cron_line="$cron_minute * * * * bash -lic '${here/#$HOME/\$HOME}/watch.sh >> \$HOME/.cache/agent-workflow/cross-review/watch.log 2>&1' $cron_marker"
 
 # ── cron ─────────────────────────────────────────────────────
 current_crontab() { crontab -l 2>/dev/null || true; }

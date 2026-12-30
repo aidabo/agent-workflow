@@ -25,7 +25,7 @@ workspaceは`AGENT_WORKFLOW_WORKSPACE`で渡し、未指定時だけ現在のcwd
 3. GitHub PR: PR、review、merge state
 4. tmux pane: busy/attention/typing/idleの補助情報
 
-更新間隔の初期値は、tmux/statusを3秒、GitHub/cross-reviewを通常30秒、レビュー実行中10秒とする。
+更新間隔の初期値は、tmux/statusを3秒、GitHub/cross-reviewを通常60秒、レビュー実行中30秒とする（2026-12-30にGitHubのrate limit対策で30秒・10秒から延ばした。docs/automation-redesign.md S1）。
 `AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL`と`AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL`で秒数を上書きできる。
 例えば`AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL=45`、`AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL=15`と設定する。
 GitHub APIが遅い間も
@@ -85,7 +85,7 @@ monitorのヘッダーは短縮表示する。`a`は表示切替、`j/k`また�
 `Ctrl-b`なので、`Ctrl-b`を押してから`Shift-l`を押す。prefixは環境により変更できる。
 
 monitorの1行目にはGitHub Core APIの使用量を
-`gh: used/limit remaining N reset YYYY-MM-DD HH:MM:SS TZ`形式で表示する。取得は既定5分間隔で
+`gh: used/limit graphql used/limit remaining N reset YYYY-MM-DD HH:MM:SS TZ`形式で表示する（core と graphql。remaining・reset は残りの少ないほう）。取得は既定15分間隔で
 キャッシュし、`AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL`（秒）で変更できる。取得失敗時は
 `gh: unavailable`と表示し、monitorの描画は継続する。
 

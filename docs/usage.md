@@ -167,7 +167,7 @@ cross-reviewの自動レビューを有効にする場合は、configを編集�
 "$WORKFLOW_HOME/cross-review/install.sh"
 ```
 
-このコマンドはcross-reviewのwatchを毎分登録し、既存crontabのバックアップを`$HOME/.cache/agent-workflow/cross-review/`へ保存する。10-agent-toolsのcron行は変更しない。解除は次で行う。
+このコマンドはcross-reviewのwatchを2分ごと（`CR_WATCH_CRON_MINUTES`で1〜59分）に登録し、既存crontabのバックアップを`$HOME/.cache/agent-workflow/cross-review/`へ保存する。10-agent-toolsのcron行は変更しない。解除は次で行う。
 
 ```bash
 "$WORKFLOW_HOME/cross-review/install.sh" --uninstall

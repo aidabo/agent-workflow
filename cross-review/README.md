@@ -217,7 +217,7 @@ label値は `claude`、`codex`、`deepseek` のいずれかに限定されます
 ## インストール（cron の巡回）
 
 ```bash
-./install.sh              # 毎分の巡回（watch.sh）を cron に入れ、足りないものを確認して表示する
+./install.sh              # 2 分ごと（CR_WATCH_CRON_MINUTES）の巡回（watch.sh）を cron に入れ、足りないものを確認して表示する
 ./install.sh --check      # 確認だけ（何も変えない）
 ./install.sh --uninstall  # 巡回を外す（レビュー結果・設定は残す）
 # jibunsee-react などの package.json からは: yarn cross-review:install
