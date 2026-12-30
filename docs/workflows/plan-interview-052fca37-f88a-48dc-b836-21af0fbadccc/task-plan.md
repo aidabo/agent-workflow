@@ -5,6 +5,7 @@
 - summary: Phase 0: 認証経路・API操作・最小権限の棚卸し
 - goal: 現行のgh/cross-review/monitor/orch/merge-gate等のGitHub認証経路とAPI操作を棚卸しし、repo scope・必須/拒否権限・個人/組織Installation境界・rate_limit/cache/cooldownの現状をdocs/diagramで確定する。
 - next_action: リポジトリ内のgh呼び出し・gh_api_guard・cross-review/watch/monitor・orch/status・merge-gateの実装を確認し、API操作ごとの必要権限、対象repo/scope、認証主体、失敗時挙動、既存cooldown/cache/rate_limit対策、個人repoから組織repoのInstallation境界と禁止権限を一覧表とdiagramにまとめる。コードは実装せず、秘密値は記載しない。 現行 gh_api_guard.py が固定の指数backoffのみで Retry-After / x-ratelimit-reset を読まないこと、PR作成・git push・git fetch は App token の対象外とすることも棚卸しに含める。
+- evidence artifact: [github-api-permissions-inventory.md](github-api-permissions-inventory.md)
 - depends_on: なし
 - status: docs / idle / ready
 ## ghapp-phase0-state-contract

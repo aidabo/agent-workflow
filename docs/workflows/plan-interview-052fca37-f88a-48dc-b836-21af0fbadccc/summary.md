@@ -67,6 +67,7 @@
 - 個人Installationと組織Installationの責任境界・repo allowlist・組織承認/secret保管の前提がdiagram化される
 - 現行のrate limit・cache・cooldown・固定指数backoff・secondary limit対策の実装箇所と検証観点、および Retry-After / x-ratelimit-reset のヘッダー対応が未実装であること・PR作成/git push/git fetch の認証境界が棚卸しされている
 - Phase 0ではコード変更・GitHub App作成/installation・secret/token発行/切替・本番認証変更を行わないことが明記される
+- evidence artifact: [GitHub API 認証経路・権限棚卸し](github-api-permissions-inventory.md)（現行操作、将来の最小権限、個人/組織Installation境界、rate-limit/cache、Phase 0 boundary）
 
 ### 2. `ghapp-phase0-state-contract` — Phase 0: 認証・token・停止・復旧状態機械とmonitor/@orch契約
 

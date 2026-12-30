@@ -2,7 +2,7 @@
 
 | ID | Acceptance criterion | Test ID | Fixture | Expected result | Evidence path | Owner | Release gate |
 |---|---|---|---|---|---|---|---|
-| AC-01 | 現行API操作と必要権限の一覧がdocsにある | TBD | TBD | TBD | TBD | TBD | TBD |
+| AC-01 | 現行API操作と必要権限の一覧がdocsにある | GHAPP-INV-01 | GitHub API呼出し元一覧、endpoint、将来のApp permission、scope、失敗時挙動を照合 | 各現行API経路が表にあり、Checks API未使用とPR作成/push/fetchの既存認証境界も区別される | [github-api-permissions-inventory.md](github-api-permissions-inventory.md) | ghapp-phase0-inventory | Phase 0 docs cross-review。App作成/Installation/secret/token発行・切替・本番認証変更なし |
 | AC-02 | 認証・token・停止・復旧の状態機械diagramがある | TBD | TBD | TBD | TBD | TBD | TBD |
 | AC-03 | monitor/@orchの表示契約とnext_actionが定義される | TBD | TBD | TBD | TBD | TBD | TBD |
 | AC-04 | rate limit・cache・cooldownの検証手順がある | TBD | TBD | TBD | TBD | TBD | TBD |
