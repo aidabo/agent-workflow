@@ -824,25 +824,51 @@ def answer_pane_targets(root: Path, workspace: str) -> list[dict]:
         if not isinstance(provider, str) or not SAFE_PROVIDER.fullmatch(provider):
             continue
         panes = orch_provider_panes(provider, workspace)
-        questions = record.get("questions") if isinstance(record.get("questions"), list) else []
-        last = questions[-1].get("text") if questions and isinstance(questions[-1], dict) else ""
+        from agent_workflow.monitor_data import first_unanswered_question
+        spec = record.get("spec") if isinstance(record.get("spec"), dict) else {}
+        label = (first_unanswered_question(record) if record.get("state") == "awaiting_answer"
+                 else f"要件の確認: {spec.get('desired_outcome') or ''}")
         targets.append({"run_id": record["run_id"], "provider": provider,
                         "pane_id": panes[0][0] if len(panes) == 1 else None,
-                        "label": short_text(str(record.get("summary") or last or record["run_id"]), 60)})
+                        "label": short_text(label or record["run_id"], 60)})
     return targets
 
 
+def return_key_hint(pane_id: str, *, runner=subprocess.run) -> str:
+    """How to come back to the monitor from pane_id: depends on whether they share a session/window."""
+    monitor = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID") or os.environ.get("TMUX_PANE", "")
+
+    def where(target: str) -> str:
+        try:
+            result = runner(["tmux", "display-message", "-p", "-t", target, "#{session_id} #{window_id}"],
+                            capture_output=True, text=True, timeout=5, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        return result.stdout.strip() if result.returncode == 0 else ""
+
+    here, there = where(monitor) if monitor else "", where(pane_id)
+    if not here or not there:
+        return "prefix+L（前の session）"
+    if here == there:
+        return "prefix+;（前の pane）"
+    if here.split()[0] == there.split()[0]:
+        return "prefix+l（前の window）"
+    return "prefix+L（前の session）"
+
+
 def jump_to_pane(pane_id: str, *, runner=subprocess.run) -> tuple[bool, str]:
-    """Show pane_id in this tmux client (other session too). prefix+L comes back to the monitor."""
+    """Show pane_id in this tmux client (other session too) and tell, there, how to come back."""
+    hint = return_key_hint(pane_id, runner=runner)
     for command in (["tmux", "switch-client", "-t", pane_id], ["tmux", "select-window", "-t", pane_id],
-                    ["tmux", "select-pane", "-t", pane_id]):
+                    ["tmux", "select-pane", "-t", pane_id],
+                    ["tmux", "display-message", "-d", "5000", f"回答して Enter。monitor に戻る: {hint}"]):
         try:
             result = runner(command, capture_output=True, text=True, timeout=5, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return False, str(exc)
         if result.returncode != 0:
             return False, (result.stderr or "").strip() or "tmux failed"
-    return True, "moved"
+    return True, hint
 
 
 def choose_and_jump_to_answer_pane(fd: int, workspace: str) -> str:
@@ -856,7 +882,7 @@ def choose_and_jump_to_answer_pane(fd: int, workspace: str) -> str:
     if len(usable) == 1:
         selected = usable[0]
     else:
-        lines = ["回答する pane へ移動", "番号で移動、ほかのキーで取消。戻るときは tmux prefix+L。"]
+        lines = ["回答する pane へ移動", "番号で移動、ほかのキーで取消。戻り方は移動先に表示します。"]
         lines += [f" {index}. {item['label']} → {item['provider']} pane {item['pane_id']}"
                   for index, item in enumerate(usable[:9], 1)]
         sys.stdout.write("\033[H\033[J" + "\n".join(lines) + "\n")
@@ -867,7 +893,7 @@ def choose_and_jump_to_answer_pane(fd: int, workspace: str) -> str:
             return "移動を取消"
         selected = usable[int(key) - 1]
     ok, detail = jump_to_pane(selected["pane_id"])
-    return (f"{selected['provider']} pane {selected['pane_id']} へ移動（戻るときは prefix+L）"
+    return (f"{selected['provider']} pane {selected['pane_id']} へ移動（戻る: {detail}）"
             if ok else f"移動に失敗: {short_text(detail, 120)}")
 
 
@@ -1473,7 +1499,7 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
         *provider_lines,
         *([f"{BOLD}{MAGENTA}PR・コードレビュー{RESET}"] if review_lines else []),
         *review_lines[:review_count], "", section_rule(columns),
-        *([truncate_display(f"  入力文送信: {PROMPT_SEND_NOTICE}", columns)] if PROMPT_SEND_NOTICE else []), *styled,
+        *([truncate_display(f"  {PROMPT_SEND_NOTICE}", columns)] if PROMPT_SEND_NOTICE else []), *styled,
     )[:rows])
 
 
@@ -1630,7 +1656,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         "",
         *([section_rule(terminal_columns)] if show_section_rules else []),
         f"{BOLD}{MAGENTA}{plan_heading}{RESET}",
-        *([truncate_display(f"  入力文送信: {PROMPT_SEND_NOTICE}", terminal_columns)] if PROMPT_SEND_NOTICE else []),
+        *([truncate_display(f"  {PROMPT_SEND_NOTICE}", terminal_columns)] if PROMPT_SEND_NOTICE else []),
         *orchestrator[:1],
         *([truncate_display(f"  計画task {notice}", terminal_columns)] if notice else []),
         *plan_details,
@@ -1828,12 +1854,12 @@ def main() -> int:
                         key_buffer = keys
                         continue
                     if action == "open_answer_pane":
-                        PROMPT_SEND_NOTICE = choose_and_jump_to_answer_pane(fd, workflow_workspace)
+                        PROMPT_SEND_NOTICE = "移動: " + choose_and_jump_to_answer_pane(fd, workflow_workspace)
                         PROMPT_SEND_NOTICE_AT = time.time()
                         break
                     if action == "send_review_prompt":
                         base = state_root()
-                        PROMPT_SEND_NOTICE = choose_and_send_review_prompt(
+                        PROMPT_SEND_NOTICE = "入力文送信: " + choose_and_send_review_prompt(
                             fd, state_records("plans", base), state_records("requirements", base),
                             task_records(base), workflow_workspace, agent_pane_states(),
                         )

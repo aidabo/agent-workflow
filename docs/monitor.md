@@ -154,7 +154,7 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 
 staleなplan-work taskは、draft planとreviewが実際の自動再割当条件を満たす場合だけbot待ちにし、その他は人の確認対象とする。自動割当が無効ならready実装taskを`あなたの番`にして`→ @orch assign <task-id> <agent>`を表示し、有効ならbot待ちとして表示する。未回答のInterviewは`あなたの番`（`→ o キーで回答する orch pane へ移動`）、置換済みtaskは通常一覧から外す。所有者/planが不明なtaskは`あなた: 所有者と計画を確認`とし、判明するまで割り当てない。警告、計画task通知、pipeline eventはこの一覧に表示しない。
 
-**o キー（回答 pane へ移動）**: interview の質問があなたの番のとき、monitor で `o` を押すと、その interview を担当する @orch bot の pane へ移動する（別の tmux session でも、同じ画面のまま切り替わる）。そこで回答を入力して Enter。monitor に戻るときは tmux の `prefix+L`。回答待ちが複数あるときは番号のメニューが出る。担当の pane が 1 つに決まらないときは移動せず、理由を出す。
+**o キー（回答 pane へ移動）**: interview の質問があなたの番のとき、monitor で `o` を押すと、その interview を担当する @orch bot の pane へ移動する（別の tmux session でも、同じ画面のまま切り替わる）。そこで回答を入力して Enter。monitor への戻り方は、移動先の画面下に 5 秒出る（別 session なら `prefix+L`、同じ session の別 window なら `prefix+l`、同じ window の別 pane なら `prefix+;`）。回答待ちが複数あるときは番号のメニューが出る。担当の pane が 1 つに決まらないときは移動せず、理由を出す。
 
 docs PR が MERGED の draft plan は、人の merge を承認として次の見回り（60 秒以内）で bot が plan approve する。それまでの短い間は「あなた: 不足レビューの対応 / レビュー指摘を確認」が見えることがあるが、人の操作は不要。bot の承認が失敗したときだけ止まり、原因を直して `agent-status workflow-pipeline-advance --retry --plan-id <id>`。
 
