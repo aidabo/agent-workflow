@@ -47,12 +47,12 @@ class OrchestratorProviderTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_workflow_config(path)
 
-    def _start(self, workspace_config: str | None, *extra: str) -> tuple[int, str, str]:
+    def _start(self, workspace_config: str | None, *extra: str, agents_yaml: str = AGENTS_YAML) -> tuple[int, str, str]:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             workspace = tmp / "project1"
             workspace.mkdir()
-            (workspace / "agents.yaml").write_text(AGENTS_YAML)
+            (workspace / "agents.yaml").write_text(agents_yaml)
             if workspace_config is not None:
                 (workspace / "workflow.yaml").write_text(workspace_config)
             bindir = tmp / "bin"
@@ -90,6 +90,12 @@ class OrchestratorProviderTest(unittest.TestCase):
         code, calls, _ = self._start("orchestrator_provider: codex\n", "--provider", "deepseek")
         self.assertEqual(code, 0)
         self.assertEqual(self.providers(calls), ["deepseek"])
+
+    def test_provider_missing_from_agents_yaml_fails_before_tmux(self):
+        code, calls, err = self._start("orchestrator_provider: codex\n", agents_yaml="agents:\n  - name: claude\n    cli: claude\n")
+        self.assertEqual(code, 78)
+        self.assertEqual(calls, "")
+        self.assertIn("no agent", err)
 
     def test_invalid_values_stop_before_tmux(self):
         code, calls, _ = self._start(None, "--provider", "gemini")

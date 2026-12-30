@@ -1491,6 +1491,13 @@ class MonitorDataTests(unittest.TestCase):
         self.assertEqual(workflow_waited_hours({"updated_at": "2026-12-30T11:00:00+00:00", "workflow_automation": {
             "blocked": {"blocked_at": "2026-12-27T12:00:00+00:00"}}}, now), 72)
         self.assertIsNone(workflow_waited_hours({"updated_at": "bad"}, now))
+        # requirement rows (person must answer) get it too
+        requirements = [{"requirement_id": "req-old", "status": "needs_clarification",
+                         "title": "Old question", "updated_at": "2020-01-01T00:00:00+00:00"}]
+        rendered = "\n".join(workflow_list_lines(requirements, [], [], 200, 10)[0])
+        line = next(l for l in rendered.splitlines() if "Old question" in l)
+        self.assertTrue(line.startswith("あなたの番"))
+        self.assertIn("日待ち", line)
 
     def test_concurrent_workflow_list_preserves_legacy_task_without_plan_record(self):
         tasks = [{"task_id": "legacy-task", "state": "idle", "task_status": "ready",

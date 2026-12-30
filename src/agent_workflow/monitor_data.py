@@ -700,6 +700,10 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
               f" · 待ち {counts['Queued']} · 完了 {counts['Done']}")
     records = {("plan", key): value for key, value in plans_by_id.items()}
     records.update({("task", key): value for key, value in tasks_by_id.items()})
+    # For "N日待ち" only: requirement and interview-run rows wait on a person too
+    waited_records = {**records,
+                      **{("requirement", str(key)): value for key, value in requirements_by_id.items() if key},
+                      **{("run", key): value for key, value in runs_by_id.items()}}
     compact_stage = width < 150
     stage_width = 12 if compact_stage else 34
     next_width = max(26, min(40, width // 4))
@@ -719,7 +723,7 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
                 title = f"{title} [{agent}]"
             next_label = workflow_next_label(next_step, agent)
             if name == "Needs you":
-                waited = workflow_waited_hours(records.get(source, {}))
+                waited = workflow_waited_hours(waited_records.get(source, {}))
                 if waited is not None:
                     # past the human limit (48 h): short form so it survives truncation
                     next_label = f"{waited // 24}日待ち · {next_label}"

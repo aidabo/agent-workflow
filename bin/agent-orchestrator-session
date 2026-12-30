@@ -65,6 +65,15 @@ case "$provider" in
   all|claude|codex|deepseek) ;;
   *) echo "agent-orchestrator-session: --provider must be all, claude, codex, or deepseek" >&2; exit 64 ;;
 esac
+# Fail before tmux when the chosen @orch agent is not in agents.yaml (no bot pane would start).
+if [[ "$with_agents" == true && "$provider" != all ]]; then
+  check_yaml="${AGENTS_YAML:-$workspace/agents.yaml}"
+  [[ -f "$check_yaml" ]] || check_yaml="$script_dir/../agent-notify/agents.yaml"
+  if ! grep -Eq "^[[:space:]]*cli:[[:space:]]*${provider}[[:space:]]*(#.*)?$" "$check_yaml" 2>/dev/null; then
+    echo "agent-orchestrator-session: no agent in $check_yaml has cli '$provider' (orchestrator_provider); add it or choose another provider" >&2
+    exit 78
+  fi
+fi
 
 command -v tmux >/dev/null || { echo "agent-orchestrator-session: tmux is required" >&2; exit 2; }
 [[ -d "$workspace" ]] || { echo "agent-orchestrator-session: workspace does not exist: $workspace" >&2; exit 2; }
@@ -192,9 +201,6 @@ PY
   tmux select-layout -t "$session" tiled >/dev/null 2>&1 || true
   pane_count="$(tmux list-panes -t "=$session" 2>/dev/null | wc -l | tr -d ' ')"
   tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_PANE_COUNT "$pane_count"
-  if [[ -z "$provider_titles" ]]; then
-    echo "agent-orchestrator-session: no agent in $agents_yaml has cli '$provider' (orchestrator_provider)" >&2
-  fi
   tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_PROVIDER_TITLES "$provider_titles"
 else
   tmux send-keys -t "$pane" "$command_line" C-m
