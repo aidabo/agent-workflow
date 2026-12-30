@@ -208,7 +208,10 @@ class RateLimitResetTest(unittest.TestCase):
         import gh_api_guard
         with patch("gh_api_guard.subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="1767060000\n", stderr="")) as run:
             self.assertEqual(gh_api_guard.rate_limit_reset_at(), 1767060000.0)
-        self.assertIn("select(.remaining == 0)", run.call_args.args[0][-1])
+        query = run.call_args.args[0][-1]
+        self.assertIn(".remaining == 0", query)
+        self.assertIn("(.core, .graphql, .search)", query)
+        self.assertNotIn(".resources[]", query)
         with patch("gh_api_guard.subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")):
             self.assertIsNone(gh_api_guard.rate_limit_reset_at())
 

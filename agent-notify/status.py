@@ -2,8 +2,8 @@
 """Review status board for the monitor session (monitor.sh).
 
 Main part: cross-review (../cross-review/status.sh) — a GitHub-like PR list, one line
-per PR with its review state, author → reviewers and verdicts. Refreshed every 20 s
-because it calls the GitHub API. It refreshes every 30 s normally and every 10 s
+per PR with its review state, author → reviewers and verdicts. It calls the GitHub API,
+so it refreshes every 60 s normally and every 30 s
 while a review is running; environment variables can override either interval.
 
 Below it, one short line per tmux session with what each AI pane is doing, read from

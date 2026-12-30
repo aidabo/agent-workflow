@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh — cross-review をこのマシンで動かす準備をする。何度実行してもよい。
 #
-#   install.sh              cron の巡回（毎分 watch.sh）を入れ、足りないものを確認して表示する
+#   install.sh              cron の巡回（2 分ごとに watch.sh、CR_WATCH_CRON_MINUTES）を入れ、足りないものを確認して表示する
 #   install.sh --check      確認だけ（何も変えない）
 #   install.sh --uninstall  cron の巡回を外す（レビュー結果・設定は残す）
 #
@@ -87,7 +87,7 @@ elif [[ "$mode" == "check" ]]; then
 else
   mkdir -p "$cache"
   { without_own_cron; echo "$cron_line"; } | write_crontab \
-    && ok "巡回を入れました（毎分）: $cron_line" || bad "crontab に書けませんでした"
+    && ok "巡回を入れました（${watch_minutes} 分ごと）: $cron_line" || bad "crontab に書けませんでした"
 fi
 if pgrep -x cron >/dev/null 2>&1 || pgrep -x crond >/dev/null 2>&1; then
   ok "cron は動いています"

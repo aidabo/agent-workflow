@@ -75,13 +75,13 @@ def rate_limit_reset_at(timeout: float = 5.0) -> float | None:
     """Return when an exhausted GitHub quota resets (epoch seconds), or None.
 
     `gh` does not print the Retry-After / x-ratelimit-reset headers on failure, so after a rate
-    limit we ask the rate_limit endpoint, which does not count against the quota. Only resources
-    with remaining == 0 matter; a secondary (abuse) limit leaves them non-zero and returns None.
+    limit we ask the rate_limit endpoint, which does not count against the quota. Only core, graphql
+    and search (what cross-review uses) with remaining == 0 matter; a secondary (abuse) limit leaves them non-zero and returns None.
     """
     try:
         result = subprocess.run(
             ["gh", "api", "rate_limit", "--jq",
-             "[.resources[] | select(.remaining == 0) | .reset] | max // empty"],
+             "[.resources | (.core, .graphql, .search) | select(. != null and .remaining == 0) | .reset] | max // empty"],
             capture_output=True, text=True, timeout=timeout, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):

@@ -112,7 +112,7 @@ workflow_env+=" AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS=$(printf '%q' "$workflow_auto_
 workflow_env+=" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS=$(printf '%q' "$workflow_auto_notify_assignments")"
 workflow_env+=" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY=$(printf '%q' "$workflow_assignment_send_delay")"
 workflow_env+=" CROSS_REVIEW_STATE_DIR=$(printf '%q' "$CROSS_REVIEW_STATE_DIR")"
-for variable in CR_GH_RATE_LIMIT_BACKOFF_SECONDS CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS; do
+for variable in CR_GH_RATE_LIMIT_BACKOFF_SECONDS CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS CR_GH_RATE_LIMIT_RESET_MAX_SECONDS; do
   value="${!variable:-}"
   [[ -z "$value" ]] || workflow_env+=" $variable=$(printf '%q' "$value")"
 done
@@ -145,7 +145,7 @@ else
   tmux set-environment -t "$session" AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS "$workflow_auto_notify_assignments"
   tmux set-environment -t "$session" AGENT_WORKFLOW_ASSIGNMENT_SEND_DELAY "$workflow_assignment_send_delay"
   tmux set-environment -t "$session" CROSS_REVIEW_STATE_DIR "$CROSS_REVIEW_STATE_DIR"
-  for variable in CR_GH_RATE_LIMIT_BACKOFF_SECONDS CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS; do
+  for variable in CR_GH_RATE_LIMIT_BACKOFF_SECONDS CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS CR_GH_RATE_LIMIT_RESET_MAX_SECONDS; do
     value="${!variable:-}"
     [[ -z "$value" ]] || tmux set-environment -t "$session" "$variable" "$value"
   done
