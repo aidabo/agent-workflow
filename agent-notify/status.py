@@ -65,7 +65,7 @@ from agent_workflow.monitor_data import (
     truncate_display,
     workflow_artifact_lines,
     workflow_artifact_tasks,
-    workflow_attention_entries,
+    workflow_attention_actions,
     workflow_compact_ids,
     workflow_docs_location,
     workflow_display_id,
@@ -1274,24 +1274,21 @@ def section_rule(width: int) -> str:
 
 
 def color_workflow_list_line(line: str) -> str:
-    """Emphasize status and the human actor while leaving titles readable."""
-    if line.startswith("Needs you"):
-        return f"{YELLOW}{BOLD}{line}{RESET}"
-    if line.startswith("Active"):
-        return f"{CYAN}{line}{RESET}"
-    if line.startswith(("Queued", "Done")):
-        return f"{DIM}{line}{RESET}"
-    color = (YELLOW + BOLD if line.startswith("◆") else CYAN if line.startswith("●")
-             else MAGENTA if line.startswith("◇") else GREEN if line.startswith("✓")
-             else DIM if line.startswith("○") else "")
+    """Emphasize the badge, current stage, and the human's next action/command."""
+    if line.startswith("    → ") or line.startswith("      詳細:"):
+        return color_human_command_tail(f"{YELLOW}{BOLD}{line}{RESET}" if line.startswith("    → ") else line)
+    color = (YELLOW + BOLD if line.startswith("あなたの番") else CYAN if line.startswith("進行中")
+             else GREEN if line.startswith("完了") else DIM if line.startswith("待ち") else "")
     if not color:
-        return color_human_command_tail(line)
+        return line
     badge, separator, remainder = line.partition("  ")
+    remainder = re.sub(r"\[([^\]]+)\]", lambda m: f"{YELLOW}{BOLD}[{m.group(1)}]{RESET}", remainder) \
+        if "›" in remainder else re.sub(r"([①②③④⑤⑥]\S+)", f"{BOLD}\\1{RESET}", remainder, count=1)
     styled = f"{color}{badge}{RESET}{separator}{remainder}"
-    if line.startswith("◆") and "人 ·" in styled:
-        before, marker, after = styled.rpartition("人 ·")
+    if "あなた: " in styled:
+        before, marker, after = styled.rpartition("あなた: ")
         styled = f"{before}{YELLOW}{BOLD}{marker}{after}{RESET}"
-    return color_human_command_tail(styled)
+    return styled
 
 
 def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents: list[str],
@@ -1306,10 +1303,10 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
                            and not (state_root() / "auto-assign.disabled").exists())
     list_budget = max(4, rows - fixed)
     runs = interview_run_records(state_root())
-    details = workflow_attention_entries(requirements, plans, records, columns, auto_assign_enabled, runs)
+    actions = workflow_attention_actions(requirements, plans, records, auto_assign_enabled, runs)
     workflow_lines, max_offset = workflow_list_lines(
         requirements, plans, records, columns, list_budget, task_offset, task_view_all,
-        runs, auto_assign_enabled, details,
+        runs, auto_assign_enabled, actions=actions,
     )
     LAST_TASK_OFFSET = min(max(0, task_offset), max_offset)
     LAST_TASK_MAX_OFFSET = max_offset

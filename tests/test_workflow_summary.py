@@ -39,6 +39,24 @@ class WorkflowSummaryTests(unittest.TestCase):
             for expected in ("# Workflow summary: 計画", "## 仕様", "成果", "## Task", "`task-1`", "agent: codex", "depends_on: source"):
                 self.assertIn(expected, result["markdown"])
 
+    def test_summary_shows_stop_reason_missing_reviewers_and_docs_pr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            for kind in ("requirements", "plans", "tasks"):
+                (root / kind).mkdir(parents=True)
+            (root / "requirements/req-1.json").write_text(json.dumps({"requirement_id": "req-1"}))
+            (root / "plans/plan-1.json").write_text(json.dumps({
+                "plan_id": "plan-1", "requirement_id": "req-1", "status": "draft",
+                "ai_review": {"status": "needs_human", "missing_reviewers": ["codex", "claude"]},
+                "workflow_automation": {"blocked": {
+                    "reason": "docs PR merged before cross-review was fully approved"}},
+            }))
+            markdown = render_workflow_summary(root, "plan-1")["markdown"]
+            self.assertIn("停止理由: レビュー完了前に docs PR がマージされた"
+                          "（docs PR merged before cross-review was fully approved）", markdown)
+            self.assertIn("未完了review: codex, claude", markdown)
+            self.assertIn("docs PR: docs PR未作成", markdown)
+
     def test_requires_plan_when_multiple_plans_exist(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "state"

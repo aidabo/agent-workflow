@@ -8,6 +8,25 @@ from typing import Any
 from .status import read_json, safe_id
 
 
+def _review_detail_lines(plan: dict[str, Any]) -> list[str]:
+    """Stop reason, missing reviewers, and docs PR that the monitor list omits."""
+    from .monitor_data import stop_reason_ja, workflow_docs_location
+
+    lines: list[str] = []
+    automation = plan.get("workflow_automation") if isinstance(plan.get("workflow_automation"), dict) else {}
+    blocked = automation.get("blocked") if isinstance(automation.get("blocked"), dict) else {}
+    reason = blocked.get("reason")
+    if isinstance(reason, str) and reason.strip():
+        translated = stop_reason_ja(reason)
+        lines.append(f"- 停止理由: {translated}（{reason}）" if translated else f"- 停止理由: {reason}")
+    review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+    missing = review.get("missing_reviewers")
+    if isinstance(missing, list) and missing:
+        lines.append(f"- 未完了review: {', '.join(str(value) for value in missing)}")
+    lines.append(f"- docs PR: {workflow_docs_location(plan)}")
+    return lines
+
+
 def _read_record(path: Path, label: str) -> dict[str, Any]:
     record = read_json(path)
     if not isinstance(record, dict) or not record:
@@ -91,6 +110,7 @@ def render_workflow_summary(root: Path, plan_id: str | None = None) -> dict[str,
         "### 現在のreview状態",
         "",
         f"- status: `{(plan.get('ai_review') or {}).get('status', 'not_started') if isinstance(plan.get('ai_review'), dict) else 'not_started'}`",
+        *_review_detail_lines(plan),
         "",
         "### 制約",
         "",

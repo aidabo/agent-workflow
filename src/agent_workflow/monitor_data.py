@@ -533,8 +533,16 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
                         width: int, max_lines: int, offset: int = 0,
                         show_all: bool = False, runs: list[dict] | None = None,
                         auto_assign_enabled: bool = True,
-                        human_details: dict[tuple[str, str], list[str]] | None = None) -> tuple[list[str], int]:
-    """Render concurrent workflows as a bounded, scrollable status list."""
+                        human_details: dict[tuple[str, str], list[str]] | None = None,
+                        actions: dict[tuple[str, str], dict[str, str]] | None = None) -> tuple[list[str], int]:
+    """Render concurrent workflows as a bounded, scrollable status list.
+
+    One row per item; あなたの番 rows get one `→ command` line (plus a `詳細:`
+    line for plans when it does not fit). ``human_details`` is accepted for
+    compatibility but no longer rendered: details live in `@orch summary`/`@orch task`.
+    """
+    if actions is None:
+        actions = workflow_attention_actions(requirements, plans, tasks, auto_assign_enabled, runs)
     compact_ids = workflow_compact_ids(requirements, plans, tasks)
     ordered_requirements = sorted(requirements, key=lambda row: (str(row.get("created_at") or ""), str(row.get("requirement_id") or "")))
     ordered_plans = sorted(plans, key=lambda row: (str(row.get("created_at") or ""), str(row.get("plan_id") or "")))
@@ -649,7 +657,10 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge, next_step = "Queued", "○ RECOVER", "bot · stale claim解放→再割当"
         elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
-            next_step = "人 · @orch taskで割当を確認" if status == "stale" else "人 · @orch taskで停止理由を確認"
+            next_step = ("人 · @orch taskで割当を確認" if status == "stale" else
+                         # PR を出してレビュー・マージを待っている task は止まっていない
+                         "人 · PRのレビュー結果を見てマージ" if status == "waiting_user" and progress == "ready_for_review" and task.get("pr") else
+                         "人 · @orch taskで停止理由を確認")
         elif task.get("lifecycle_status") == "blocked" and task.get("blocked_reason"):
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 停止理由を確認"
         elif task.get("agent") or status == "busy" or progress == "in_progress":
@@ -685,34 +696,151 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
     groups["Queued"].sort(key=lambda item: (0 if item[0] == "○ READY" else 1, item[1]))
 
     counts = {name: len(values) for name, values in groups.items()}
-    header = f"計画・設計・タスク  {counts['Active']} active / {counts['Needs you']} needs you / {counts['Queued']} queued / {counts['Done']} done"
-    title_width = max(20, min(64, width - 105))
-    next_width = max(16, width - 15 - 2 - 20 - 2 - title_width - 2 - 16 - 2 - 12 - 2)
+    header = (f"計画・設計・タスク  あなたの番 {counts['Needs you']} · 進行中 {counts['Active']}"
+              f" · 待ち {counts['Queued']} · 完了 {counts['Done']}")
+    records = {("plan", key): value for key, value in plans_by_id.items()}
+    records.update({("task", key): value for key, value in tasks_by_id.items()})
+    compact_stage = width < 150
+    stage_width = 12 if compact_stage else 34
+    next_width = max(26, min(40, width // 4))
+    title_width = max(10, width - (10 + 2 + 16 + 2 + stage_width + 2 + next_width + 2))
 
     def cell(value: str, size: int) -> str:
         value = truncate_display(value, size)
         return value + " " * max(0, size - display_width(value))
 
-    def row(values: tuple[str, str, str, str, str, str, tuple[str, str]]) -> str:
-        badge, identity, title, bot, agent, next_step, _source = values
-        return "  ".join((cell(badge, 15), cell(identity, 20), cell(title, title_width),
-                          cell(bot, 16), cell(agent, 12), truncate_display(next_step, next_width)))
-
-    body = []
+    body: list[str] = []
     for name, values in groups.items():
         if not values or (name == "Done" and not show_all):
             continue
-        body.append(name)
-        for item in values:
-            body.append(row(item))
-            if name == "Needs you" and human_details is not None:
-                body.extend(human_details.get(item[6],
-                                          workflow_attention_entry(item[1], "確認", "@orch status", width)))
+        for badge, identity, title, _bot, agent, next_step, source in values:
+            stage = workflow_item_stage(source[0], records.get(source, {}), name, next_step)
+            if agent and agent not in {"—", "-"}:
+                title = f"{title} [{agent}]"
+            body.append("  ".join((cell(WORKFLOW_GROUP_BADGES[name], 10), cell(identity, 16),
+                                   cell(title, title_width), cell(workflow_stage_label(stage, compact_stage), stage_width),
+                                   truncate_display(workflow_next_label(next_step, agent), next_width))))
+            if name != "Needs you" or actions is None:
+                continue
+            action = actions.get(source) or {}
+            line = f"    → {action.get('command') or '@orch status'}"
+            for extra in (action.get("url"), f"詳細: {action['detail']}" if action.get("detail") else ""):
+                if not extra:
+                    continue
+                if display_width(line) + 3 + display_width(extra) <= width:
+                    line = f"{line}   {extra}"
+                elif extra.startswith("詳細"):
+                    body.append(line)
+                    line = f"      {extra}"
+            body.append(line)
+    body = [wrapped for line in body for wrapped in
+            (workflow_wrap_command(line, width) if line.startswith("    → ") or line.startswith("      詳細:") else [line])]
     capacity = max(0, max_lines - 2)
     max_offset = max(0, len(body) - capacity)
     offset = min(max(0, offset), max_offset)
-    lines = [header, row(("STATUS", "ID", "TITLE", "BOT", "AGENT LLM", "NEXT / 実行者", ("", "")))]
-    return (lines + body[offset:offset + capacity])[:max_lines], max_offset
+    column_header = "  ".join((cell("状態", 10), cell("ID", 16), cell("内容", title_width),
+                               cell("段階", stage_width), "次にやること"))
+    return ([header, column_header] + body[offset:offset + capacity])[:max_lines], max_offset
+
+
+def workflow_wrap_command(line: str, width: int, indent: str = "      ") -> list[str]:
+    """Wrap a `→` command line within width; prefer spaces, hard-break long IDs."""
+    out: list[str] = []
+    while display_width(line) > width:
+        used, cut, space = 0, 0, 0
+        for index, char in enumerate(line):
+            used += display_width(char)
+            if used > width:
+                break
+            cut = index + 1
+            if char == " " and index > len(indent):
+                space = index
+        if cut <= len(indent):
+            break
+        split = space if space > len(indent) else cut
+        out.append(line[:split].rstrip())
+        line = indent + line[split:].lstrip()
+    out.append(line)
+    return out
+
+
+WORKFLOW_GROUP_BADGES = {"Needs you": "あなたの番", "Active": "進行中", "Queued": "待ち", "Done": "完了"}
+WORKFLOW_STAGES = ("要件", "計画", "レビュー", "承認", "作業", "PR")
+WORKFLOW_STAGE_MARKS = "①②③④⑤⑥"
+
+
+def workflow_item_stage(kind: str, record: dict, group: str, next_step: str) -> int:
+    """Place an item on the 要件›計画›レビュー›承認›作業›PR flow (display only)."""
+    if kind in {"requirement", "run"}:
+        return 0
+    if kind == "plan":
+        review = record.get("ai_review") if isinstance(record.get("ai_review"), dict) else {}
+        if record.get("status") == "approved":
+            return 5 if group == "Done" else 4
+        if ("plan approve" in next_step or "assign" in next_step or "docs PR確認→merge" in next_step
+                or review.get("status") == "approved"):
+            return 3
+        if review.get("status") in {"in_review", "reviewing", "pending", "needs_human", "changes_requested"} \
+                or "review" in next_step:
+            return 2
+        return 1
+    if record.get("plan_work"):
+        return 2 if str(record.get("task_id") or "").startswith("plan-work-review-") else 1
+    if group == "Done" or record.get("pr"):
+        return 5
+    if "plan承認" in next_step:
+        return 3
+    return 4
+
+
+def workflow_stage_label(stage: int, compact: bool) -> str:
+    if compact:
+        return f"{WORKFLOW_STAGE_MARKS[stage]}{WORKFLOW_STAGES[stage]}"
+    return "›".join(f"[{name}]" if index == stage else name for index, name in enumerate(WORKFLOW_STAGES))
+
+
+WORKFLOW_NEXT_SHORT = (
+    ("担当agentに回答記録の照合を依頼", "回答記録の照合を依頼"),
+    ("質問に回答", "質問に回答"),
+    ("要件summaryを確認", "要件を確認"),
+    ("計画を作成", "計画を作成中"),
+    ("次の質問を提示", "次の質問を準備中"),
+    ("担当を選び@orch assign", "担当を選んで割当"),
+    ("ready taskを評価", "次の作業を準備中"),
+    ("不足review確認", "不足レビューの対応"),
+    ("review指摘/COMMENT確認", "レビュー指摘を確認"),
+    ("dirty worktree確認", "未コミット変更を片付ける"),
+    ("docs PR未生成", "docs PR未作成の理由を確認"),
+    ("docs確認→@orch plan approve", "計画を承認"),
+    ("docs PR確認→merge", "docs PRをマージ"),
+    ("agentへtask草案を依頼", "agentにtask草案を依頼"),
+    ("設計reviewを取り込む", "レビュー中"),
+    ("PR完了≠証拠未達", "証拠不足を確認"),
+    ("次taskを評価", "完了"),
+    ("stale claim解放", "再割当中"),
+    ("@orch taskで割当を確認", "割当を確認"),
+    ("PRのレビュー結果を見てマージ", "PRを確認してマージ"),
+    ("@orch taskで停止理由を確認", "停止理由を確認"),
+    ("停止理由を確認", "停止理由を確認"),
+    ("計画docs・review", "計画作業中"),
+    ("実装・test", "作業中"),
+    ("plan承認待ち", "計画の承認待ち"),
+    ("plan-workを割当", "計画担当を割当中"),
+    ("所有者/planを確認", "所有者と計画を確認"),
+    ("依存task完了待ち", "依存taskの完了待ち"),
+    ("空きagentへ割当", "空きagent待ち"),
+)
+
+
+def workflow_next_label(next_step: str, agent: str = "") -> str:
+    """Turn an internal next-step note into '<who>: <one short action>'."""
+    actor, marker, action = next_step.partition(" · ")
+    if not marker:
+        actor, action = "", next_step
+    who = {"人": "あなた", "bot": "bot"}.get(actor, agent if agent and agent not in {"—", "-"} else "agent")
+    action = re.sub(r"\s*[（(]plan=[^）)]*[）)]\s*$", "", action)
+    short = next((label for needle, label in WORKFLOW_NEXT_SHORT if needle in action), action)
+    return f"{who}: {short}"
 
 
 def workflow_docs_location(plan: dict) -> str:
@@ -772,6 +900,40 @@ def plan_review_input_prompts(label: str, plan: dict, docs: str) -> list[tuple[s
              f"{label}: merge済みdocs PR {docs} のreview指摘を解消するfollow-up docs taskを作成し、merge済み内容を含む最新mainから専用branchと新しいPRを作ってください。修正後HEADを再レビューし、既存PR・branchの変更・merge・plan approveは行わないでください。"),
         ]
     return []
+
+
+STOP_REASON_JA = {
+    "docs PR merged before cross-review was fully approved": "レビュー完了前に docs PR がマージされた",
+    "cross-review requires human attention": "レビューで人の判断が必要",
+    "cross-review completed with non-blocking COMMENT; human plan approval is required": "レビューはコメント付きで完了。計画の承認が必要",
+    "plan review history is malformed": "レビュー履歴が壊れている",
+    "plan-work draft completed without creating implementation tasks": "計画作業が作業taskを作らずに終わった",
+    "target repository is outside workspace or missing": "対象repoが見つからない（workspace外）",
+    "plan-work task has no cross-review provider identity": "計画作業にレビュー担当が記録されていない",
+    "plan-work review ended without updating workflow artifacts; inspect its result before retrying": "計画レビューが成果物を更新せずに終わった",
+    "automatic plan approval requires complete current-head cross-review": "自動承認には最新版のレビュー完了が必要",
+    "plan-work task is stopped and needs human review": "計画作業が止まっている",
+    "automatic plan approval failed safely": "自動承認に失敗（安全に停止）",
+    "repo_dir is not recorded": "対象repoが記録されていない",
+    "multiple task repositories or missing repo_dir": "対象repoが複数または未記録",
+    "plan tasks target multiple repositories": "taskの対象repoが複数ある",
+}
+
+
+def stop_reason_ja(reason: object) -> str | None:
+    """Translate a recorded English stop reason; None when no mapping exists."""
+    text = short_text(reason, 1_000_000).strip()
+    if text in STOP_REASON_JA:
+        return STOP_REASON_JA[text]
+    if text.startswith("cross-review incomplete; missing reviewers:"):
+        return "レビュー未完了（不足: " + text.split(":", 1)[1].strip() + "）"
+    if text.startswith("cross-review status requires human follow-up"):
+        return "レビュー状態の確認が必要"
+    if text.startswith("task repository metadata is missing"):
+        return "taskの対象repo情報が不足"
+    if "dirty" in text.lower() or "uncommitted" in text.lower():
+        return "作業ツリーに未コミットの変更がある"
+    return None
 
 
 def interview_answer_needs_reconciliation(run: dict) -> bool:
@@ -877,7 +1039,10 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             command = f"agent-status workflow-pipeline-advance --retry --plan-id {copyable_id(plan_id)}"
         entry = []
         if blocked.get("reason"):
-            entry.extend(workflow_attention_entry(label, "停止理由", short_text(blocked["reason"], 1_000_000), width))
+            translated = stop_reason_ja(blocked["reason"])
+            entry.extend(workflow_attention_entry(label, "停止理由", translated or short_text(blocked["reason"], 1_000_000), width))
+            if translated:
+                entry.extend(workflow_attention_entry(label, "停止理由(原文)", short_text(blocked["reason"], 1_000_000), width))
         if merged_without_review:
             review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
             missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
@@ -941,6 +1106,48 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             if reason != "空きagent待ち" and not reason.startswith(("依存待ち=", "revision-review=pending", "plan=draft")):
                 entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
     return entries
+
+
+def workflow_attention_actions(requirements: list[dict], plans: list[dict], tasks: list[dict],
+                               auto_assign_enabled: bool = True,
+                               runs: list[dict] | None = None) -> dict[tuple[str, str], dict[str, str]]:
+    """Pick the single command (and short URL) to show under each あなたの番 row."""
+    unwrapped = workflow_attention_entries(requirements, plans, tasks, 1_000_000, auto_assign_enabled, runs)
+    actions: dict[tuple[str, str], dict[str, str]] = {}
+    for key, lines in unwrapped.items():
+        fields: dict[str, str] = {}
+        for line in lines:
+            _label, _space, rest = line.strip().partition(" ")
+            kind, marker, value = rest.partition(": ")
+            if marker and kind not in fields:
+                fields[kind] = value
+        plan = next((p for p in plans if key == ("plan", p.get("plan_id"))), None)
+        if plan is not None and merged_before_review_complete(plan):
+            review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+            missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
+            if len(missing) == 1:
+                command = "monitorで i キー → 不足レビューを依頼（保留なら詳細を見て判断）"
+            else:
+                command = f"不足レビュー{len(missing)}件は人が手配（詳細: @orch summary --plan-id {copyable_id(key[1])}）"
+        elif "操作" in fields and fields["操作"].startswith(("@orch", "agent-status")):
+            command = fields["操作"]
+        elif "docs PR未作成・内容確認" in fields:
+            command = fields["docs PR未作成・内容確認"]
+        elif "回答履歴あり" in fields:
+            command = "orch paneで担当agentに回答記録の照合を依頼"
+        elif "質問" in fields:
+            command = "orch paneで質問に回答"
+        elif "確認" in fields:
+            command = fields["確認"]
+        elif "操作" in fields:
+            command = fields["操作"]
+        else:
+            command = "@orch status"
+        url = fields.get("GitHub docs") or fields.get("成果物PR") or ""
+        detail = f"@orch summary --plan-id {copyable_id(key[1])}" if key[0] == "plan" else ""
+        actions[key] = {"command": command, "url": url if url.startswith("https://") else "",
+                        "detail": "" if detail in command else detail}
+    return actions
 
 
 def _current_workflow_text(plan_records: list[dict], records: list[dict], requirements: list[dict] | None = None,
@@ -1415,7 +1622,7 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
     blocked_reason = str(blocked.get("reason") or "停止理由の解消")
     if "dirty_files=" in blocked_reason:
         return f"  人の操作: dirty fileをcommit/stashして再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
-    reason = short_text(blocked_reason, 240)
+    reason = short_text(stop_reason_ja(blocked_reason) or blocked_reason, 240)
     return f"  人の操作: {reason}の解消後に再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
 
 
