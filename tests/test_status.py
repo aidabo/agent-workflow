@@ -1634,6 +1634,38 @@ class StatusTests(unittest.TestCase):
             plan = json.loads((state / "plans/plan.json").read_text())
             self.assertEqual(plan["status"], "draft")
 
+    def test_pipeline_closes_untaken_plan_work_of_an_approved_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            for kind in ("plans", "tasks"):
+                (state / kind).mkdir(parents=True)
+            (state / "plans/p.json").write_text(json.dumps({"plan_id": "p", "status": "approved"}))
+            (state / "plans/d.json").write_text(json.dumps({"plan_id": "d", "status": "draft"}))
+            base = {"plan_work": True, "phase": "docs", "state": "idle", "task_status": "ready", "agent": None}
+            (state / "tasks/left.json").write_text(json.dumps({**base, "task_id": "left", "plan_id": "p"}))
+            (state / "tasks/taken.json").write_text(json.dumps({**base, "task_id": "taken", "plan_id": "p",
+                                                                "agent": "codex", "state": "busy"}))
+            (state / "tasks/draft.json").write_text(json.dumps({**base, "task_id": "draft", "plan_id": "d"}))
+            (state / "tasks/finished.json").write_text(json.dumps({**base, "task_id": "finished", "plan_id": "p",
+                                                                   "state": None, "task_status": "done"}))
+            (state / "tasks/stale.json").write_text(json.dumps({**base, "task_id": "stale", "plan_id": "p",
+                                                                "agent": "deepseek", "state": "stale",
+                                                                "task_status": "in_progress"}))
+            (state / "agents").mkdir()
+            (state / "agents/deepseek.json").write_text(json.dumps({"agent": "deepseek", "active_task_ids": ["stale"]}))
+            (state / "plans/broken.json").write_text(json.dumps({"plan_id": ["x"], "status": "approved"}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["workflow-pipeline-advance", "--workspace", tmp]), 0)
+            left = json.loads((state / "tasks/left.json").read_text())
+            self.assertEqual((left["state"], left["lifecycle_status"]), ("done", "cancelled"))
+            self.assertEqual(json.loads((state / "tasks/taken.json").read_text())["state"], "busy")   # its agent works on
+            self.assertEqual(json.loads((state / "tasks/draft.json").read_text())["state"], "idle")   # plan still draft
+            self.assertNotIn("lifecycle_status", json.loads((state / "tasks/finished.json").read_text()))  # done stays done
+            stale = json.loads((state / "tasks/stale.json").read_text())
+            self.assertEqual((stale["state"], stale["agent"]), ("done", None))                     # abandoned: closed
+            self.assertEqual(stale["previous_state"]["agent"], "deepseek")
+            self.assertEqual(json.loads((state / "agents/deepseek.json").read_text())["active_task_ids"], [])
+
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
