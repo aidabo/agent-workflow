@@ -1753,6 +1753,13 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("依頼済み", rendered)
         self.assertIn("あなたの番 0", rendered)
 
+    def test_confirmation_waiting_interview_points_to_o_key(self):
+        run = {"run_id": "run-one", "state": "awaiting_confirmation", "questions": [], "answers": [],
+               "messages": [{"role": "agent", "text": "この内容で確定してよいですか"}]}
+        lines = "\n".join(interview_attention_lines("I01", run, 180))
+        self.assertIn("o キー", lines)
+        self.assertNotIn("@orch status", lines)
+
     def test_interview_uses_first_unanswered_question(self):
         run = {"run_id": "run-one", "state": "awaiting_answer",
                "questions": [{"question_id": "q-1", "text": "First question"},
