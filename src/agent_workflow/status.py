@@ -3661,8 +3661,9 @@ def close_plan_work_of_approved_plans(root: Path, task_records: list[dict[str, A
         # Untaken (no agent, not started) or abandoned (its agent went stale): never finished or running work.
         untaken = not task.get("agent") and task.get("state") in {None, "idle"}
         return (task.get("plan_work") is True and isinstance(task.get("plan_id"), str)
-                and task["plan_id"] in approved and task.get("task_status") in {None, "planned", "ready"}
-                and (untaken or task.get("state") == "stale"))
+                and task["plan_id"] in approved and task.get("task_status") != "done"
+                and ((untaken and task.get("task_status") in {None, "planned", "ready"})
+                     or task.get("state") == "stale"))           # stale keeps in_progress from sweep
 
     closed = []
     for task in task_records:
@@ -3678,9 +3679,13 @@ def close_plan_work_of_approved_plans(root: Path, task_records: list[dict[str, A
             if not closable(current):
                 continue                                    # taken or finished meanwhile: leave it
             agent = current.get("agent")
+            current["previous_state"] = {key: current.get(key) for key in ("phase", "state", "task_status", "agent")}
             if isinstance(agent, str) and SAFE_ID.fullmatch(agent):   # stale: free the agent too
                 agent_path = path_for(root, "agents", agent)
-                agent_record = read_json(agent_path)
+                try:
+                    agent_record = read_json(agent_path)
+                except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                    agent_record = None                     # broken agent record: still close the task
                 if isinstance(agent_record, dict):
                     ids = [value for value in active_ids(agent_record) if value != task_id]
                     agent_record["active_task_ids"] = ids
@@ -3692,7 +3697,6 @@ def close_plan_work_of_approved_plans(root: Path, task_records: list[dict[str, A
                     agent_record["updated_at"] = now()
                     write_assignment_record(agent_path, agent_record)
                 current["agent"] = None
-            current["previous_state"] = {key: current.get(key) for key in ("phase", "state", "task_status", "agent")}
             current.update({"phase": "done", "state": "done", "task_status": "done", "lifecycle_status": "cancelled",
                             "next_action": "計画はもう承認済みのため、この計画作業は不要。bot が終了", "updated_at": now()})
             write_assignment_record(path, current)

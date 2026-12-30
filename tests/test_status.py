@@ -1649,7 +1649,8 @@ class StatusTests(unittest.TestCase):
             (state / "tasks/finished.json").write_text(json.dumps({**base, "task_id": "finished", "plan_id": "p",
                                                                    "state": None, "task_status": "done"}))
             (state / "tasks/stale.json").write_text(json.dumps({**base, "task_id": "stale", "plan_id": "p",
-                                                                "agent": "deepseek", "state": "stale"}))
+                                                                "agent": "deepseek", "state": "stale",
+                                                                "task_status": "in_progress"}))
             (state / "agents").mkdir()
             (state / "agents/deepseek.json").write_text(json.dumps({"agent": "deepseek", "active_task_ids": ["stale"]}))
             (state / "plans/broken.json").write_text(json.dumps({"plan_id": ["x"], "status": "approved"}))
@@ -1662,6 +1663,7 @@ class StatusTests(unittest.TestCase):
             self.assertNotIn("lifecycle_status", json.loads((state / "tasks/finished.json").read_text()))  # done stays done
             stale = json.loads((state / "tasks/stale.json").read_text())
             self.assertEqual((stale["state"], stale["agent"]), ("done", None))                     # abandoned: closed
+            self.assertEqual(stale["previous_state"]["agent"], "deepseek")
             self.assertEqual(json.loads((state / "agents/deepseek.json").read_text())["active_task_ids"], [])
 
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
