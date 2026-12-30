@@ -5,6 +5,8 @@ state_root: .agent-workflow/state
 worker_session: my-agents
 monitor_session: my-agent-workflow-monitor
 orchestrator_session: my-agent-workflow-orchestrator
+# @orch bot agent for this workspace (= this project): all | claude | codex | deepseek
+orchestrator_provider: all
 
 auto_advance: true
 auto_assign: true

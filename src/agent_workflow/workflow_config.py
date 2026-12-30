@@ -14,6 +14,10 @@ DEFAULTS: dict[str, Any] = {
     "worker_session": None,
     "monitor_session": "agent-workflow-monitor",
     "orchestrator_session": None,
+    # Which agent runs this workspace's @orch bot: claude, codex, deepseek, or all (every CLI agent
+    # in agents.yaml, the behavior before 2026-12-30). One workspace = one project, so project1 and
+    # project2 can each have their own @orch agent.
+    "orchestrator_provider": "all",
     "auto_advance": True,
     "auto_assign": True,
     "auto_resume": True,
@@ -80,6 +84,8 @@ def load_workflow_config(path: Path) -> dict[str, Any]:
         raise ValueError("review_followup_mode must be none, blocking, or all")
     if values["continue_base"] != "reviewed_head":
         raise ValueError("continue_base must be reviewed_head")
+    if values["orchestrator_provider"] not in {"all", "claude", "codex", "deepseek"}:
+        raise ValueError("orchestrator_provider must be all, claude, codex, or deepseek")
     for key in ("auto_plan_to_assign",):
         if not isinstance(values[key], bool):
             raise ValueError(f"{key} must be true or false")

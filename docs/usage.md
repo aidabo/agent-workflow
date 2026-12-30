@@ -188,3 +188,17 @@ cross-review watchとmerge observerをまとめて管理する場合は、次の
 ```
 
 cron環境では`gh`、`python3`、`flock`、reviewer commandがPATHにあることを確認する。observerは重複起動をlockで防ぎ、一覧取得・gate異常時は非0終了する。どちらのcronもmerge操作は実行しない。
+
+## @orch の agent を project ごとに決める（2026-12-30〜）
+
+1 つの workspace が 1 つの project。state・controller・orch session は workspace ごとに分かれているので、
+project1 は claude、project2 は codex、のように別々の agent が @orch の bot になれる。
+
+```yaml
+# <workspace>/workflow.yaml
+orchestrator_provider: codex   # all（既定。agents.yaml の CLI agent 全員）| claude | codex | deepseek
+```
+
+- `agent-workflow agent orch`（`agent-orchestrator-session`）は、この agent の bot の pane だけを開く。`--provider` で一時的に変えられる。
+- 違う agent で起動中の session には attach しない（`--force` で新しい session）。
+- その bot が出す PR は、今までどおり `provider:<agent>` label で区別できる。新しい label は足さない（GitHub の呼び出しを増やさないため）。

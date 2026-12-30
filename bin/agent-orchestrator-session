@@ -4,6 +4,7 @@ set -euo pipefail
 script_dir="$(dirname "$(readlink -f "$0")")"
 workspace="${AGENT_WORKFLOW_WORKSPACE:-${AGENTS_PROJECT_ROOT:-}}"
 session=""
+provider=""
 force=false
 with_agents=false
 with_monitor=false
@@ -11,7 +12,7 @@ detach=false
 command=(bash)
 
 usage() {
-  echo "usage: agent-orchestrator-session [--workspace DIR] [--session NAME] [--force] [--detach] [--with-agents] [--with-monitor] [-- COMMAND...]" >&2
+  echo "usage: agent-orchestrator-session [--workspace DIR] [--session NAME] [--provider all|claude|codex|deepseek] [--force] [--detach] [--with-agents] [--with-monitor] [-- COMMAND...]" >&2
 }
 
 if [[ -z "$workspace" ]]; then
@@ -41,6 +42,9 @@ while [[ $# -gt 0 ]]; do
     --session)
       [[ $# -ge 2 ]] || { usage; exit 64; }
       session="$2"; shift 2 ;;
+    --provider)
+      [[ $# -ge 2 ]] || { usage; exit 64; }
+      provider="$2"; shift 2 ;;
     --force) force=true; shift ;;
     --detach|--no-attach) detach=true; shift ;;
     --with-agents) with_agents=true; shift ;;
@@ -51,6 +55,16 @@ while [[ $# -gt 0 ]]; do
     *) command=("$@"); break ;;
   esac
 done
+
+# @orch bot agent: --provider, else workflow.yaml orchestrator_provider, else all
+if [[ -z "$provider" ]]; then
+  provider="$(PYTHONPATH="$script_dir/../src" python3 -c 'import sys; from pathlib import Path; from agent_workflow.workflow_config import load_workspace_workflow_config as load; print(load(Path(sys.argv[1]))["orchestrator_provider"])' "$workspace")" || {
+    echo "agent-orchestrator-session: invalid workflow.yaml (orchestrator_provider)" >&2; exit 78; }
+fi
+case "$provider" in
+  all|claude|codex|deepseek) ;;
+  *) echo "agent-orchestrator-session: --provider must be all, claude, codex, or deepseek" >&2; exit 64 ;;
+esac
 
 command -v tmux >/dev/null || { echo "agent-orchestrator-session: tmux is required" >&2; exit 2; }
 [[ -d "$workspace" ]] || { echo "agent-orchestrator-session: workspace does not exist: $workspace" >&2; exit 2; }
@@ -80,7 +94,8 @@ if tmux has-session -t "=$session" 2>/dev/null; then
       if [[ "$actual_pane_count" == "$expected_pane_count" ]] && awk -F'|' '$2 == "orchestrator" && $4 == "python3" { found=1 } END { exit !found }' <<<"$live_roles" && [[ "$provider_titles_ok" == true && "$monitor_title_ok" == true ]]; then
         topology_ok=true
       fi
-      if [[ "$actual_workspace" != "$workspace" || "$actual_composition" != "$expected_composition" || "$topology_ok" != true ]]; then
+      actual_provider="$(tmux show-environment -t "=$session" -v AGENT_ORCHESTRATOR_PROVIDER 2>/dev/null || echo all)"
+      if [[ "$actual_workspace" != "$workspace" || "$actual_composition" != "$expected_composition" || "$topology_ok" != true || "$actual_provider" != "$provider" ]]; then
         echo "agent-orchestrator-session: refusing to attach incompatible session '$session' (workspace/composition mismatch); use --force for a new session" >&2
         exit 2
       fi
@@ -103,6 +118,7 @@ pane="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -c "$workspace")"
 tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_WORKSPACE "$workspace"
 tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_COMPOSITION "agents=$with_agents,monitor=$with_monitor"
 tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_SESSION "$session"
+tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_PROVIDER "$provider"
 if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then
   tmux set-environment -t "=$session" DEEPSEEK_API_KEY "$DEEPSEEK_API_KEY"
 fi
@@ -122,6 +138,7 @@ if [[ "$with_agents" == true ]]; then
       claude|codex|deepseek) ;;
       *) echo "[agent-orchestrator-session] refusing unknown cli '$cli' for '$name'" >&2; continue ;;
     esac
+    [[ "$provider" == all || "$provider" == "$cli" ]] || continue
     launch_command=""
   if [[ -z "$custom_command" ]]; then
       launch_command="$(printf '%q' "$workflow_root/bin/agent-orchestrator-provider") $(printf '%q' "$cli")"
@@ -175,6 +192,9 @@ PY
   tmux select-layout -t "$session" tiled >/dev/null 2>&1 || true
   pane_count="$(tmux list-panes -t "=$session" 2>/dev/null | wc -l | tr -d ' ')"
   tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_PANE_COUNT "$pane_count"
+  if [[ -z "$provider_titles" ]]; then
+    echo "agent-orchestrator-session: no agent in $agents_yaml has cli '$provider' (orchestrator_provider)" >&2
+  fi
   tmux set-environment -t "=$session" AGENT_ORCHESTRATOR_PROVIDER_TITLES "$provider_titles"
 else
   tmux send-keys -t "$pane" "$command_line" C-m
