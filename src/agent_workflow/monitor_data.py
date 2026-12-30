@@ -1009,6 +1009,17 @@ def interview_attention_lines(label: str, run: dict, width: int) -> list[str]:
     return workflow_attention_entry(label, "確認", "@orch status", width)
 
 
+def monitor_state_args(workspace_flag: str, state_flag: str) -> str:
+    """Absolute workspace (and a non-default state root) for commands people copy from the monitor."""
+    workspace = Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())).expanduser().resolve()
+    args = f"{workspace_flag} {shlex.quote(str(workspace))}"
+    if os.environ.get("AGENT_WORKFLOW_STATE_ROOT"):
+        explicit_root = Path(os.environ["AGENT_WORKFLOW_STATE_ROOT"]).expanduser().resolve()
+        if explicit_root != workspace / ".agent-workflow" / "state":
+            args += f" {state_flag} {shlex.quote(str(explicit_root))}"
+    return args
+
+
 def workflow_attention_entries(requirements: list[dict], plans: list[dict], tasks: list[dict],
                                width: int, auto_assign_enabled: bool = True,
                                runs: list[dict] | None = None) -> dict[tuple[str, str], list[str]]:
@@ -1077,12 +1088,7 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             if missing:
                 entry.extend(workflow_attention_entry(label, "未完了review", ", ".join(str(who) for who in missing), width))
         if docs == "docs PR未作成":
-            workspace = Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())).expanduser().resolve()
-            inspect = f"agent-status summary -w {shlex.quote(str(workspace))} -p {copyable_id(plan_id)} -m"
-            if os.environ.get("AGENT_WORKFLOW_STATE_ROOT"):
-                explicit_root = Path(os.environ["AGENT_WORKFLOW_STATE_ROOT"]).expanduser().resolve()
-                if explicit_root != workspace / ".agent-workflow" / "state":
-                    inspect += f" -s {shlex.quote(str(explicit_root))}"
+            inspect = f"agent-status summary {monitor_state_args('-w', '-s')} -p {copyable_id(plan_id)} -m"
             entry.extend(workflow_attention_entry(label, "docs PR未作成・内容確認", inspect, width))
         else:
             entry.extend(workflow_attention_entry(label, "GitHub docs", docs, width))
@@ -1111,7 +1117,7 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             entry = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
             # agent が止まったまま: branch・checkpoint を残して割り当て待ちへ戻す
             entry.extend(workflow_attention_entry(
-                label, "止まっていたら戻す", f"agent-workflow status unassign --workspace . --task-id {copyable_id(task_id)}", width))
+                label, "止まっていたら戻す", f"agent-status unassign {monitor_state_args('--workspace', '--state-root')} --task-id {copyable_id(task_id)}", width))
             entries[("task", task_id)] = entry
         elif task.get("task_status") == "needs_human":
             entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
@@ -1178,7 +1184,8 @@ def workflow_attention_actions(requirements: list[dict], plans: list[dict], task
         else:
             command = "@orch status"
         url = fields.get("GitHub docs") or fields.get("成果物PR") or ""
-        detail = f"@orch summary --plan-id {copyable_id(key[1])}" if key[0] == "plan" else ""
+        detail = (f"@orch summary --plan-id {copyable_id(key[1])}" if key[0] == "plan"
+                  else fields.get("止まっていたら戻す", ""))
         actions[key] = {"command": command, "url": url if url.startswith("https://") else "",
                         "detail": "" if detail in command else detail}
     return actions
