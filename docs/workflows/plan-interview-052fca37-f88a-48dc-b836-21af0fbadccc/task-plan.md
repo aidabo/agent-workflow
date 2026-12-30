@@ -21,6 +21,7 @@
 - summary: Phase 0: 段階導入・検証・停止/ロールバックmatrix
 - goal: 本実装前にt07 1repo dry-runから複数repo・組織repoへの段階導入のentry/exit/停止/ロールバック条件と、rate_limit/cache/cooldown・権限・identity・PR/review/label・秘密非漏えいの検証手順をmatrix化する。
 - next_action: inventoryとstate-contractを入力に、t07 1repo dry-runから複数repo、組織repoの段階ごとのentry/exit/停止条件、rate_limit・secondary rate limit・cache/cooldown/retry-after維持、identity/installation/repo制限、PR一覧・metadata・review・label smoke、secret非漏えい、失敗時停止・人手復旧・明示PATロールバックの検証項目・fixture・期待結果・evidenceをverification matrixにまとめる。 先行decision-recordのGo/no-go gateとrelease boundaryに従い、Go判断前の実装や本番変更をentry条件に含めない。
+- evidence artifact: [github-app-rollout-verification-matrix.md](github-app-rollout-verification-matrix.md)
 - depends_on: ghapp-phase0-inventory, ghapp-phase0-state-contract
 - status: docs / idle / ready
 ## ghapp-phase0-docs-pr
