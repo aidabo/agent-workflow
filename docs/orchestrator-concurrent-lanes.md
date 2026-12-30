@@ -35,7 +35,7 @@
 1. 各巡回で全 plan と task を一度読み、レーンごとに `running`、`ready`、`queued`、`needs_you`、`done` を集計する。task 固有の停止を別 plan の状態へ伝播させず、agent index の占有と全体上限は全候補へ適用する。
 2. plan-work と実装 task を一つの候補集合に入れ、依存関係を満たした候補だけを並べる。レーン間は前回選択したレーンの次から巡回する。同一レーン内は依存解消時刻、作成時刻、task ID の順で決定する。cursor を state に原子的に保存し、指すレーンが消えたら次に存在するレーンから再開する。
 3. 1回の割当では各レーンから最大1 task を先に選び、空き worker が残れば次周で追加する。worker は一度に一つの bot task を所有する。明示優先度が必要なら plan に限定された数値を追加し、既定は同順位とする。
-4. pane と task の `repo_dir` を照合してから候補 agent を消費する。割当後に pane が busy になった場合、event は queue に保持し、次の idle 時に配送する。ただし未配送の実装割当も既定600秒で stale になり得る。stale になった時点で自動配送を止め、人に調査を示す。`phase=assigned` なら既存の `bin/agent-workflow status unassign --task-id <完全ID>` で失効できる。`phase=coding` 等は現行 CLI では解除できないため、checkpoint/branchを確認してから明示的に stale だけを解放する新CLIを実装順3へ追加する。
+4. pane と task の `repo_dir` を照合してから候補 agent を消費する。割当後に pane が busy になった場合、event は queue に保持し、次の idle 時に配送する。ただし未配送の実装割当も既定600秒で stale になり得る。stale になった時点で自動配送を止め、人に調査を示す。`phase=assigned` なら既存の `bin/agent-workflow status unassign --task-id <完全ID>` で失効できる。stale の task は `phase=coding` 等でも同じ `status unassign` で解放できる（branch・worktree・checkpoint は残す。monitor に完全なコマンドを出す）。checkpoint/branch を確認してから人が実行する。
 5. bot は毎巡回でレーンごとの「次の行動」と実行主体（bot / worker / 人）を更新する。自動実行可能な仕事は実行し、承認や merge を要求する行だけ `NEEDS YOU` にする。`@orch status` の `next_instruction` はこの状態から生成し、単一レーンの警告だけで他の行を隠さない。
 
 公平性変更は既存の依存関係、plan 承認、merge 待ち上限、安全停止を緩めない。plan-work と実装 task が同じ agent を同時に取得しないよう、割当 lock の中で agent index を再確認する。

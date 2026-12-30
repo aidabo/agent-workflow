@@ -1432,6 +1432,7 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("Workflow 自動改善", rendered)
         self.assertIn("Webhook 設計", rendered)
         self.assertIn("あなた: 割当を確認", rendered)
+        self.assertIn("詳細: agent-status unassign", rendered)  # the screen itself shows how to release it
         self.assertIn("あなたの番 2 · 進行中 1 · 待ち 1 · 完了 1", rendered)
         self.assertIn("API 発生源 [codex]", rendered)
         self.assertNotIn("I02-P01-T003", rendered)
@@ -1611,6 +1612,8 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("agent-status summary -w", rendered)
         self.assertIn("workflow-pipeline-advance --retry --plan-id plan-one", rendered)
         self.assertIn("@orch task task-one", rendered)
+        self.assertIn("agent-status unassign --workspace", rendered)
+        self.assertIn("--task-id task-one", rendered)
 
     def test_merged_docs_before_review_gives_decision_not_retry_or_approval(self):
         with tempfile.TemporaryDirectory() as tmp:
