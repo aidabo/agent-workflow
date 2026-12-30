@@ -52,6 +52,11 @@ REPOS=(
 
 利用者が通常使う入口は`agent orch`と`monitor`である。`agent`はworkerだけを起動し、`agent orch`はworkerとorchestratorをまとめて起動する。`status`、`review`、`gate`、`observe`は個別操作やcron用の上級者向け入口として残している。
 
+## state root の選び方
+
+`--state-root` を渡せばそれを使う。無ければ環境変数 `AGENT_WORKFLOW_STATE_ROOT`、それも無ければ `<workspace>/.agent-workflow/state`。
+環境変数の state root は `AGENT_WORKFLOW_WORKSPACE` の workspace のもの。`--workspace` がその workspace でも中のフォルダでもないときは、別の project の state に書かないよう exit 2 で止まる（2026-12-30〜）。別の project を触るときは `--state-root` を渡すか、2 つの環境変数を外す。
+
 ## command一覧
 
 | command | 用途 | 使う場面 |
