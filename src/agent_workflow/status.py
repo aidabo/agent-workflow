@@ -2987,16 +2987,21 @@ def release_agents_waiting_for_human(root: Path) -> list[dict[str, Any]]:
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
         agent = task.get("agent")
+        task_id = task.get("task_id") if isinstance(task.get("task_id"), str) else task_path.stem
         if (not isinstance(agent, str) or not agent or task.get("pr") is not None
                 or task.get("lifecycle_status") not in HUMAN_WAIT_LIFECYCLES
-                or task.get("state") not in {"blocked", "needs_human"}
-                or task.get("task_status") == "done" or task.get("plan_work") is True):
+                or task.get("state") not in {"blocked", "needs_human", "waiting_user"}
+                or task.get("task_status") == "done" or task.get("plan_work") is True
+                or is_cross_review_task(task)):              # review work: task-track cannot resume it
             continue
-        agent_path = path_for(root, "agents", agent)
-        agent_record = read_json(agent_path)
+        try:
+            agent_path = path_for(root, "agents", agent)
+            agent_record = read_json(agent_path)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue                                        # one broken record must not stop the sweep
         if not isinstance(agent_record, dict):
             agent_record = {"agent": agent}
-        ids = [value for value in active_ids(agent_record) if value != task.get("task_id")]
+        ids = [value for value in active_ids(agent_record) if value != task_id]
         task["released_from"] = {"agent": agent, "phase": task.get("phase"), "state": task.get("state"),
                                  "reason": "waiting for a person's decision", "at": now()}
         task["agent"] = None
@@ -3013,7 +3018,7 @@ def release_agents_waiting_for_human(root: Path) -> list[dict[str, Any]]:
         agent_record["updated_at"] = now()
         write_assignment_record(task_path, task)
         write_assignment_record(agent_path, agent_record)
-        released.append({"task_id": task.get("task_id"), "agent": agent, "lifecycle_status": task.get("lifecycle_status")})
+        released.append({"task_id": task_id, "agent": agent, "lifecycle_status": task.get("lifecycle_status")})
     return released
 
 

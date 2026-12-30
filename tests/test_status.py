@@ -1645,6 +1645,11 @@ class StatusTests(unittest.TestCase):
             (state / "tasks/pr.json").write_text(json.dumps({**base, "task_id": "pr", "agent": "claude", "pr": 9}))
             (state / "tasks/ask.json").write_text(json.dumps({**base, "task_id": "ask", "agent": "deepseek",
                                                               "lifecycle_status": "continue"}))
+            (state / "tasks/user.json").write_text(json.dumps({**base, "task_id": "user", "agent": "gemini",
+                                                               "state": "waiting_user", "lifecycle_status": "blocked"}))
+            (state / "tasks/review-next-1.json").write_text(json.dumps({**base, "task_id": "review-next-1",
+                                                                         "agent": "qwen"}))
+            (state / "tasks/bad.json").write_text(json.dumps({**base, "task_id": "bad", "agent": "../x"}))
             (state / "agents/codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": ["wait"],
                                                                  "current_task_id": "wait"}))
             with contextlib.redirect_stdout(io.StringIO()):
@@ -1656,6 +1661,10 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(json.loads((state / "agents/codex.json").read_text())["active_task_ids"], [])
             self.assertEqual(json.loads((state / "tasks/pr.json").read_text())["agent"], "claude")      # PR waits for review
             self.assertEqual(json.loads((state / "tasks/ask.json").read_text())["agent"], "deepseek")   # still its own work
+            user = json.loads((state / "tasks/user.json").read_text())
+            self.assertEqual((user["agent"], user["lifecycle_status"]), (None, "blocked"))       # waiting_user too
+            self.assertEqual(json.loads((state / "tasks/review-next-1.json").read_text())["agent"], "qwen")  # review task
+            self.assertEqual(json.loads((state / "tasks/bad.json").read_text())["agent"], "../x")   # skipped, sweep goes on
 
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
