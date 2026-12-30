@@ -1,3 +1,4 @@
+import select
 import shutil
 import importlib.util
 import json
@@ -194,7 +195,7 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertNotIn("pipeline: plan=blocked停止", rendered)
             self.assertIn("What should change?", rendered)
             self.assertIn("質問に回答", rendered)
-            self.assertIn("→ o キーで回答する orch pane へ移動", rendered)
+            self.assertIn("→ monitor で o キー → 質問を見て回答を入力", rendered)
 
     def test_wide_frame_end_offset_includes_plan_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -817,7 +818,7 @@ class MonitorFrameTests(unittest.TestCase):
                 self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), [])
                 send.assert_not_called()
 
-    def test_o_key_jumps_to_the_pane_where_the_question_waits(self):
+    def test_o_key_answers_the_waiting_question_inside_the_monitor(self):
         self.assertEqual(STATUS.decode_monitor_key("o"), "open_answer_pane")
         with tempfile.TemporaryDirectory() as tmp:
             runs = Path(tmp) / "orchestrator/runs"
@@ -829,27 +830,61 @@ class MonitorFrameTests(unittest.TestCase):
             (runs / "r2.json").write_text(json.dumps({"run_id": "r2", "actor": "codex", "state": "completed"}))
             with patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t")]):
                 targets = STATUS.answer_pane_targets(Path(tmp), tmp)
-            self.assertEqual([(t["run_id"], t["pane_id"]) for t in targets], [("r1", "%1")])
-            self.assertEqual(targets[0]["label"], "最初の質問")  # same rule as the list: first unanswered
-            calls = []
-            ok, _ = STATUS.jump_to_pane("%1", runner=lambda cmd, **kw: (calls.append(cmd), SimpleNamespace(returncode=0, stdout="", stderr=""))[1])
-            self.assertTrue(ok)
-            self.assertEqual([c[1] for c in calls if c[1] != "display-message" or "-p" not in c],
-                             ["switch-client", "select-window", "select-pane", "display-message"])
-            same = lambda cmd, **kw: SimpleNamespace(returncode=0, stdout="$1 @1\n", stderr="")
-            with patch.dict(os.environ, {"AGENT_WORKFLOW_MONITOR_PANE_ID": "%4"}):
-                self.assertIn("prefix+;", STATUS.return_key_hint("%1", runner=same))
-                other = iter(["$1 @1\n", "$2 @5\n"])
-                self.assertIn("prefix+L", STATUS.return_key_hint(
-                    "%1", runner=lambda cmd, **kw: SimpleNamespace(returncode=0, stdout=next(other), stderr="")))
+            self.assertEqual([(t["run_id"], t["question"]) for t in targets], [("r1", "最初の質問")])
+            read_fd, write_fd = os.pipe()
+            try:
+                def typed(data):
+                    os.write(write_fd, data.encode())
+                    return STATUS.read_answer_line(read_fd, ["q"], timeout=1)
+                with patch.object(STATUS.sys, "stdout"):
+                    self.assertEqual(typed("はいX\x7f\r"), "はい")      # Backspace edits, Enter sends
+                    self.assertIsNone(typed("\x1b"))                   # Esc: back to the monitor
+            finally:
+                os.close(read_fd)
+                os.close(write_fd)
+            parse = STATUS.parse_answer_keys
+            self.assertEqual(parse("\x1b[200~一行目\n二行目\x1b[201~\r", ""), ("一行目\n二行目", "send", ""))  # paste keeps lines
+            self.assertEqual(parse("\x1b[200~一行目\r二行目\r\n三行目\x1b[201~\r", ""),
+                             ("一行目\n二行目\n三行目", "send", ""))                     # \r and \r\n pastes
+            self.assertEqual(parse("\x1b[Aはい", ""), ("はい", None, ""))     # arrow key skipped, text kept
+            self.assertEqual(parse("\x1b[", "あ"), ("あ", None, "\x1b["))     # split sequence carried over
+            self.assertEqual(parse("\x1b[200~途中", ""), ("", None, "\x1b[200~途中"))
+            read_fd, write_fd = os.pipe()
+            try:
+                os.write(write_fd, "答え\rq".encode())              # keys after Enter must not reach the monitor
+                with patch.object(STATUS.sys, "stdout"):
+                    self.assertEqual(STATUS.read_answer_line(read_fd, ["q"], timeout=1), "答え")
+                self.assertFalse(select.select([read_fd], [], [], 0)[0])
+            finally:
+                os.close(read_fd)
+                os.close(write_fd)
+            with patch.object(STATUS, "state_root", return_value=Path(tmp)), \
+                    patch.object(STATUS, "orch_provider_panes", return_value=[]), \
+                    patch.object(STATUS, "read_answer_line") as typed_answer:
+                self.assertIn("決まらない", STATUS.answer_question_in_monitor(0, tmp))  # no pane: no typing first
+                typed_answer.assert_not_called()
+            sent = []
             with patch.object(STATUS, "state_root", return_value=Path(tmp)), \
                     patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t")]), \
-                    patch.object(STATUS, "jump_to_pane", return_value=(True, "moved")) as jump:
-                self.assertIn("%1", STATUS.choose_and_jump_to_answer_pane(0, tmp))  # one target: no menu
-                jump.assert_called_once_with("%1")
+                    patch.object(STATUS, "read_answer_line", return_value="この構成で確定"), \
+                    patch.object(STATUS, "orch_provider_pane", return_value="%1"), \
+                    patch.object(STATUS, "send_prompt_to_pane", side_effect=lambda p, t: (sent.append((p, t)), (True, ""))[1]):
+                self.assertIn("送りました", STATUS.answer_question_in_monitor(0, tmp))
+            self.assertEqual(sent[0][0], "%1")
+            self.assertIn("この構成で確定", sent[0][1])
             with patch.object(STATUS, "state_root", return_value=Path(tmp)), \
-                    patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t"), ("%2", "t")]):
-                self.assertIn("決まらない", STATUS.choose_and_jump_to_answer_pane(0, tmp))
+                    patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t")]), \
+                    patch.object(STATUS, "read_answer_line", return_value=None), \
+                    patch.object(STATUS, "send_prompt_to_pane") as send:
+                self.assertIn("取消", STATUS.answer_question_in_monitor(0, tmp))   # Esc sends nothing
+                send.assert_not_called()
+            with patch.object(STATUS, "state_root", return_value=Path(tmp)), \
+                    patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t")]), \
+                    patch.object(STATUS, "read_answer_line", return_value="x"), \
+                    patch.object(STATUS, "orch_provider_pane", return_value=None), \
+                    patch.object(STATUS, "send_prompt_to_pane") as send:
+                self.assertIn("未送信", STATUS.answer_question_in_monitor(0, tmp))  # bot busy: not sent
+                send.assert_not_called()
 
     def test_idle_delivery_target_requires_one_matching_idle_pane(self):
         self.assertEqual(

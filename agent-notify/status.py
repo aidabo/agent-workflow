@@ -830,71 +830,121 @@ def answer_pane_targets(root: Path, workspace: str) -> list[dict]:
                  else f"要件の確認: {spec.get('desired_outcome') or ''}")
         targets.append({"run_id": record["run_id"], "provider": provider,
                         "pane_id": panes[0][0] if len(panes) == 1 else None,
-                        "label": short_text(label or record["run_id"], 60)})
+                        "question": label, "label": short_text(label or record["run_id"], 60)})
     return targets
 
 
-def return_key_hint(pane_id: str, *, runner=subprocess.run) -> str:
-    """How to come back to the monitor from pane_id: depends on whether they share a session/window."""
-    monitor = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID") or os.environ.get("TMUX_PANE", "")
-
-    def where(target: str) -> str:
-        try:
-            result = runner(["tmux", "display-message", "-p", "-t", target, "#{session_id} #{window_id}"],
-                            capture_output=True, text=True, timeout=5, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            return ""
-        return result.stdout.strip() if result.returncode == 0 else ""
-
-    here, there = where(monitor) if monitor else "", where(pane_id)
-    if not here or not there:
-        return "prefix+L（前の session）"
-    if here == there:
-        return "prefix+;（前の pane）"
-    if here.split()[0] == there.split()[0]:
-        return "prefix+l（前の window）"
-    return "prefix+L（前の session）"
+ANSWER_TIMEOUT = 180.0   # the monitor loop (tick, assignment) waits while the answer box is open
 
 
-def jump_to_pane(pane_id: str, *, runner=subprocess.run) -> tuple[bool, str]:
-    """Show pane_id in this tmux client (other session too) and tell, there, how to come back."""
-    hint = return_key_hint(pane_id, runner=runner)
-    for command in (["tmux", "switch-client", "-t", pane_id], ["tmux", "select-window", "-t", pane_id],
-                    ["tmux", "select-pane", "-t", pane_id],
-                    ["tmux", "display-message", "-d", "5000", f"回答して Enter。monitor に戻る: {hint}"]):
-        try:
-            result = runner(command, capture_output=True, text=True, timeout=5, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return False, str(exc)
-        if result.returncode != 0:
-            return False, (result.stderr or "").strip() or "tmux failed"
-    return True, hint
+def parse_answer_keys(data: str, text: str) -> tuple[str, str | None, str]:
+    """Feed raw terminal input to the answer box.
+
+    Returns (text, result, rest): result is "send", "cancel" or None (keep typing); rest is an
+    unfinished escape sequence to prepend to the next read. Bracketed paste keeps newlines.
+    """
+    i = 0
+    while i < len(data):
+        if data.startswith("\x1b[200~", i):                 # pasted text, newlines included
+            end = data.find("\x1b[201~", i + 6)
+            if end < 0:
+                return text, None, data[i:]
+            pasted = data[i + 6:end].replace("\r\n", "\n").replace("\r", "\n")   # terminals paste lines with \r
+            text += "".join(ch for ch in pasted if ch == "\n" or ch.isprintable())
+            i = end + 6
+            continue
+        char = data[i]
+        if char == "\x1b":
+            if i + 1 >= len(data):
+                return text, None, data[i:]                   # maybe Esc alone: decided by the caller
+            if data[i + 1] in "[O":                           # arrow keys etc.: skip the whole sequence
+                j = i + 2
+                while j < len(data) and not ("@" <= data[j] <= "~"):
+                    j += 1
+                if j >= len(data):
+                    return text, None, data[i:]
+                i = j + 1
+                continue
+            return text, "cancel", ""
+        if char in "\r\n":
+            return text, "send", ""
+        if char in "\x7f\x08":
+            text = text[:-1]
+        elif char.isprintable():
+            text += char
+        i += 1
+    return text, None, ""
 
 
-def choose_and_jump_to_answer_pane(fd: int, workspace: str) -> str:
-    """o key: go to the pane where the person answers. One target: go at once; several: pick a number."""
+def read_answer_line(fd: int, header: list[str], *, timeout: float = ANSWER_TIMEOUT) -> str | None:
+    """The answer typed in the monitor: Enter returns it, Esc / Ctrl-C / timeout return None."""
+    text, rest = "", ""
+    sys.stdout.write("\033[?2004h")                         # bracketed paste only while the box is open
+    try:
+        while True:
+            shown = text.replace("\n", " ⏎ ")
+            sys.stdout.write("\033[H\033[J" + "\n".join(header) + "\n\n回答> " + shown)
+            sys.stdout.flush()
+            # An unfinished sequence that gets no more bytes soon is the person's Esc: cancel.
+            ready, _, _ = select.select([fd], [], [], 0.1 if rest else timeout)
+            if not ready:
+                return None
+            data = rest + os.read(fd, 4096).decode(errors="ignore")
+            text, result, rest = parse_answer_keys(data, text)
+            if result == "cancel":
+                return None
+            if result == "send":
+                return text.strip()
+    except KeyboardInterrupt:
+        return None
+    finally:
+        sys.stdout.write("\033[?2004l")
+        sys.stdout.flush()
+        while select.select([fd], [], [], 0)[0]:              # leftover keys must not reach the monitor
+            if not os.read(fd, 4096):
+                break
+
+
+def answer_question_in_monitor(fd: int, workspace: str) -> str:
+    """o key: show the waiting question here, type the answer, Enter sends it to the @orch bot pane, Esc returns."""
     targets = answer_pane_targets(state_root(), workspace)
     if not targets:
         return "回答待ちの質問はありません"
-    usable = [item for item in targets if item["pane_id"]]
-    if not usable:
-        return f"{targets[0]['provider']} の @orch bot pane が 1 つに決まらないため移動できません"
-    if len(usable) == 1:
-        selected = usable[0]
+    if len(targets) == 1:
+        selected = targets[0]
     else:
-        lines = ["回答する pane へ移動", "番号で移動、ほかのキーで取消。戻り方は移動先に表示します。"]
-        lines += [f" {index}. {item['label']} → {item['provider']} pane {item['pane_id']}"
-                  for index, item in enumerate(usable[:9], 1)]
+        lines = ["どの質問に答えますか", "番号で選ぶ、Esc で monitor に戻る。"]
+        lines += [f" {index}. {item['label']}（{item['provider']}）" for index, item in enumerate(targets[:9], 1)]
         sys.stdout.write("\033[H\033[J" + "\n".join(lines) + "\n")
         sys.stdout.flush()
-        ready, _, _ = select.select([fd], [], [], 30)
+        ready, _, _ = select.select([fd], [], [], 60)
         key = os.read(fd, 32).decode(errors="ignore").strip() if ready else ""
-        if len(key) != 1 or key not in "123456789" or int(key) > len(usable[:9]):
-            return "移動を取消"
-        selected = usable[int(key) - 1]
-    ok, detail = jump_to_pane(selected["pane_id"])
-    return (f"{selected['provider']} pane {selected['pane_id']} へ移動（戻る: {detail}）"
-            if ok else f"移動に失敗: {short_text(detail, 120)}")
+        if len(key) != 1 or key not in "123456789" or int(key) > len(targets[:9]):
+            return "回答を取消"
+        selected = targets[int(key) - 1]
+    if not selected["pane_id"]:
+        return f"{selected['provider']} の @orch bot pane が 1 つに決まらないため回答できません（tmux の pane を確認）"
+    from agent_workflow.monitor_data import CONTROL_CHARS
+    columns = shutil.get_terminal_size((120, 24)).columns
+    width = max(20, columns - 2)
+    header = [f"{selected['provider']} の @orch bot からの質問（Enter で送信、Esc で monitor に戻る、貼り付け可）", ""]
+    for raw_line in str(selected.get("question") or selected["label"]).splitlines():
+        line = CONTROL_CHARS.sub("", raw_line)               # the question comes from a record: no terminal control
+        header += [line[i:i + width] for i in range(0, len(line), width)] or [""]
+    answer = read_answer_line(fd, header)
+    if not answer:
+        return "回答を取消（何も送っていません）"
+    try:
+        with pane_send_lock(timeout=2.0):
+            pane_id = orch_provider_pane(selected["provider"], workspace)   # only an idle, unique pane
+            if not pane_id:
+                return (f"{selected['provider']} の bot が作業中か画面が開いているため未送信。"
+                        f"少し待って o で再送してください（入力: {short_text(answer, 60)}）")
+            ok, detail = send_prompt_to_pane(pane_id, f"（interview {selected['run_id']} への回答）{answer}")
+    except TimeoutError:
+        return f"他の monitor が送信中のため未送信。もう一度 o を押してください（入力: {short_text(answer, 60)}）"
+    return (f"回答を {selected['provider']} の bot に送りました" if ok
+            else f"送信に失敗: {short_text(detail, 120)}")
 
 
 def interview_reconcile_prompt(run_id: str, at: str) -> str:
@@ -1488,7 +1538,7 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     provider_lines = [truncate_ansi(f"{BOLD}{CYAN}provider{RESET} {line.lstrip()}", columns) for line in agents]
     view_label = "全task" if task_view_all else "割当・進行中"
     header_line = truncate_ansi(
-        f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  o:回答paneへ  r:更新  q:終了  tmux:prefix+L{RESET}", columns,
+        f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  o:質問に回答  r:更新  q:終了  tmux:prefix+L{RESET}", columns,
     )
     styled = [color_workflow_list_line(line) for line in workflow_lines]
     AGENT_ROWS[0] = len(agents)
@@ -1637,7 +1687,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         for line in agents
     ]
     view_label = "全task" if task_view_all else "割当・進行中"
-    header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  o:回答paneへ  r:更新  q:終了  tmux:prefix+L{RESET}"
+    header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  o:質問に回答  r:更新  q:終了  tmux:prefix+L{RESET}"
     if columns:
         header_line = truncate_ansi(header_line, columns)
     running_count = sum(1 for record in records if record.get("state") not in {"done", "stale"}
@@ -1854,7 +1904,7 @@ def main() -> int:
                         key_buffer = keys
                         continue
                     if action == "open_answer_pane":
-                        PROMPT_SEND_NOTICE = "移動: " + choose_and_jump_to_answer_pane(fd, workflow_workspace)
+                        PROMPT_SEND_NOTICE = "回答: " + answer_question_in_monitor(fd, workflow_workspace)
                         PROMPT_SEND_NOTICE_AT = time.time()
                         break
                     if action == "send_review_prompt":
