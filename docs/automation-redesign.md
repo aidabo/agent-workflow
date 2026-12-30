@@ -9,7 +9,7 @@ GitHub API の rate limit の対策を、1 つの計画にまとめたもの。�
 | # | 問題 | 根拠 |
 |---|---|---|
 | P1 | **@orch 自身は流れを進めない**。`run_controller` は列に入ったコマンドを処理するだけで、sweep・advance・pipeline-advance・assign は monitor（TUI）の繰り返しの中にしかない。monitor が止まると何も進まない | `src/agent_workflow/orchestrator_queue.py`（`run_controller`）、`agent-notify/status.py`（1503-1575 行あたり） |
-| P2 | **自動の設定が 3 か所に分かれ、既定はどれも無効**。`auto_plan_to_assign: False`、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS` が空、`auto-assign.disabled`。1 つ欠けると計画は理由を出さずに `pending` のまま | `src/agent_workflow/workflow_config.py:21`、`agent-notify/status.py:1294・1504` |
+| P2 | **自動の設定が 3 か所に分かれ、既定で止めているものがある**。`auto_plan_to_assign: false`（既定で無効）、`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`（`start-agents.sh` は agents.yaml から作るが、monitor を手で起動すると空になりうる）、`auto-assign.disabled`（`--no-assign` のときだけ）。理由は monitor の割当の行に小さく出るだけで、計画の行からは分かりにくい | `src/agent_workflow/workflow_config.py:21`、`agent-notify/start-agents.sh:8・248-261`、`src/agent_workflow/status.py:3578` |
 | P3 | **人の操作が docs より多い**。docs は「`@orch interview` と `@orch plan approve` だけ」とするが、実際は docs PR のマージ・COMMENT だけのレビューの承認・assign・止まった task の解除など、少なくとも 6 つ多い | `workflow-artifacts-lifecycle.md:10-20` |
 | P4 | **COMMENT だけのレビューも必ず `needs_human`**。中身に問題が無くても plan-review → merge → approve の 3 操作 | workflow.md「レビュー後継続」 |
 | P5 | **人が直すまで抜けられない状態**がある。作業中（coding）の stale を戻す CLI が無い、空いている pane が 2 つあると assign を待ち続ける、tracking の無い古い task は assign されない | `orchestrator-concurrent-lanes.md`、`orchestrator-lane-isolation.md`、workflow.md「設計taskの継続判断」 |
@@ -31,9 +31,9 @@ GitHub API の rate limit の対策を、1 つの計画にまとめたもの。�
 
 | 段階 | 中身 | 試験 | 人の確認 |
 |---|---|---|---|
-| **S1 limit の即効策** | monitor の既定の間隔を 30→60 秒（review 中 10→30 秒）。cron の watch を 1→2 分（`scripts` の cron の行と usage.md）。`gh api rate_limit` を guard の中へ移し、間隔を 300→900 秒。guard が `Retry-After`・`x-ratelimit-reset` を読んで、その時刻まで待つ | 既定値・guard のヘッダの読み取り・cooldown の試験 | PR のマージ |
-| **S2 @orch の本体** | sweep・advance・pipeline-advance・assign-plan-work・assign-ready の 1 回分を `orchestrator tick` として 1 つの関数にまとめる。controller の繰り返しで tick を呼ぶ。monitor は `--no-drive` を既定にして表示だけ（移行のあいだは `--drive` で今の動き）。同時に 2 つ動かないようにロック | tick が 1 回で何を進めたかの試験、ロックの試験、monitor が state を変えない試験 | PR のマージ |
-| **S3 既定を自動に・人の確認を 2 つに** | 自動の設定を 1 つにまとめ、既定を有効に（`auto: true`、止めるのは `automation.disabled`）。assign は pane の一覧から候補を作り、env が無くても動く。COMMENT だけ・[中] 以上の指摘なしは approved と同じ扱い。`@orch approve <plan>` が docs PR のマージ（`gh pr merge`）と plan approve を 1 回で。high・unknown の risk は今までどおり人が承認 | 既定値・COMMENT の扱い・high risk は止まる・approve の 1 回化の試験 | PR のマージ |
+| **S1 limit の即効策** | monitor の既定の間隔を 30→60 秒（review 中 10→30 秒）。cron の watch を 1→2 分（`cross-review/install.sh` の cron の行と usage.md）。monitor の `gh api rate_limit` の間隔を 300→900 秒。guard は rate limit を受けたら `gh api rate_limit` で使い切った資源の reset を読み、その時刻まで待つ（`gh` は `Retry-After` を出さないため） | 既定値・guard のヘッダの読み取り・cooldown の試験 | PR のマージ |
+| **S2 @orch の本体** | sweep・advance・pipeline-advance・assign-plan-work・assign-ready の 1 回分を `orchestrator tick` として 1 つの関数にまとめる。controller の繰り返しで tick を呼ぶ。同時に 2 つ動かないようにロック。**monitor は controller が tick しているときだけ表示に回り、controller が起動していなければ今までどおり進める**（`start-agents.sh` は controller を起動しないため。`agent orch` の経路だけが起動する）。pane の空きを見る assign は S3 まで monitor に残す | tick が 1 回で何を進めたかの試験、ロックの試験、monitor が state を変えない試験 | PR のマージ |
+| **S3 既定を自動に・人の確認を 2 つに** | 自動の設定を 1 つにまとめ、既定を有効に（`auto: true`、止めるのは `automation.disabled`）。assign は pane の一覧から候補を作り、env が無くても動く。レビューが「止める指摘なし」（`cross-review/status.py` の `report_has_blocking_findings` が false＝[高] なし・APPROVE でない [中] なし・`tests✗` なし・`secrets✗` なし・CHANGES_REQUESTED でない）なら、COMMENT でも approved と同じ扱い。`start-agents.sh` からも controller を起動し、usage.md を直す。`@orch approve <plan>` が docs PR のマージ（`gh pr merge`）と plan approve を 1 回で。high・unknown の risk は今までどおり人が承認 | 既定値・COMMENT の扱い（`secrets✗`・`tests✗` 付きの COMMENT は止まる）・high risk は止まる・approve の 1 回化の試験 | PR のマージ |
 | **S4 次に動く者と NEEDS YOU** | 状態ごとに `next_actor` と上限の時間を表で持つ。上限を過ぎたら NEEDS YOU を出す。表に無い状態は試験で落とす | 全状態が表にある試験 | PR のマージ |
 | **S5 抜けられない状態を無くす** | coding の stale を checkpoint から戻す `release` CLI、空き pane が複数なら一番長く使っていない pane、tracking の無い古い task を補う、docs worktree の汚れは止めて理由を出す | 各 CLI の試験 | PR のマージ |
 | **S6 docs を 1 つに** | workflow.md に「自動化の約束」の表（段階・きっかけ・動く者・人の確認・終わり）。role・interview-plan・ai-phase・next-instruction・improvement-plan は「設計の歴史」と頭に書く。自動承認の食い違いを解く | リンク切れの確認 | PR のマージ |
