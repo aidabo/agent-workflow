@@ -202,3 +202,12 @@ orchestrator_provider: codex   # all（既定。agents.yaml の CLI agent 全員
 - `agent-workflow agent orch`（`agent-orchestrator-session`）は、この agent の bot の pane だけを開く。`--provider` で一時的に変えられる。
 - 違う agent で起動中の session には attach しない（`--force` で新しい session）。
 - その bot が出す PR は、今までどおり `provider:<agent>` label で区別できる。新しい label は足さない（GitHub の呼び出しを増やさないため）。
+
+## GitHub API の使用量を測る（S7）
+
+```bash
+scripts/gh-usage-sample.sh &          # 5 分ごと 24 時間、~/.cache/agent-workflow/gh-usage.csv に記録
+scripts/gh-usage-sample.sh --summary  # 1 時間あたりの core・graphql の呼び出し数
+```
+
+`gh api rate_limit` は使用量に数えられない。数は同じ GitHub アカウントのほかの使い方（手で打つ gh など）も含む。
