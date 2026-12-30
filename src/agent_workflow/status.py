@@ -2970,12 +2970,60 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     return 0
 
 
+HUMAN_WAIT_LIFECYCLES = {"paused", "blocked"}
+
+
+def release_agents_waiting_for_human(root: Path) -> list[dict[str, Any]]:
+    """An agent that stopped its task for a person's decision should not stay held by it (call under the lock).
+
+    Only tasks without a PR whose lifecycle the agent set to paused/blocked: the task keeps its reason,
+    branch and checkpoint, returns to the queue as paused (not reassigned), and the agent becomes free.
+    The person resumes it with task-track --lifecycle-status continue.
+    """
+    released = []
+    for task_path in sorted((root / "tasks").glob("*.json")):
+        try:
+            task = read_object(task_path, "task")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        agent = task.get("agent")
+        if (not isinstance(agent, str) or not agent or task.get("pr") is not None
+                or task.get("lifecycle_status") not in HUMAN_WAIT_LIFECYCLES
+                or task.get("state") not in {"blocked", "needs_human"}
+                or task.get("task_status") == "done" or task.get("plan_work") is True):
+            continue
+        agent_path = path_for(root, "agents", agent)
+        agent_record = read_json(agent_path)
+        if not isinstance(agent_record, dict):
+            agent_record = {"agent": agent}
+        ids = [value for value in active_ids(agent_record) if value != task.get("task_id")]
+        task["released_from"] = {"agent": agent, "phase": task.get("phase"), "state": task.get("state"),
+                                 "reason": "waiting for a person's decision", "at": now()}
+        task["agent"] = None
+        task.pop("assignment_id", None)
+        task.update({"phase": "docs", "state": "idle", "task_status": "ready",
+                     "unassigned_at": now(), "updated_at": now()})
+        agent_record["agent"] = agent
+        agent_record["active_task_ids"] = ids
+        current_task_id = current_task_for(agent_record, ids)
+        if current_task_id is None:
+            agent_record.pop("current_task_id", None)
+        else:
+            agent_record["current_task_id"] = current_task_id
+        agent_record["updated_at"] = now()
+        write_assignment_record(task_path, task)
+        write_assignment_record(agent_path, agent_record)
+        released.append({"task_id": task.get("task_id"), "agent": agent, "lifecycle_status": task.get("lifecycle_status")})
+    return released
+
+
 def command_sweep(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     with assignment_lock(root):
         changed = sweep_stale(root, args.stale_after_seconds, args.heartbeat_interval_seconds, parse_time(args.now) if args.now else None)
-    print(json.dumps({"stale_tasks": changed}, ensure_ascii=False, indent=2))
+        released = release_agents_waiting_for_human(root)
+    print(json.dumps({"stale_tasks": changed, "released_for_human": released}, ensure_ascii=False, indent=2))
     return 0
 
 

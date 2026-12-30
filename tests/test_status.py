@@ -1634,6 +1634,29 @@ class StatusTests(unittest.TestCase):
             plan = json.loads((state / "plans/plan.json").read_text())
             self.assertEqual(plan["status"], "draft")
 
+    def test_sweep_frees_an_agent_that_stopped_its_task_for_a_person(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            for kind in ("tasks", "agents"):
+                (state / kind).mkdir(parents=True)
+            base = {"phase": "assigned", "state": "needs_human", "task_status": "needs_human", "agent": "codex",
+                    "lifecycle_status": "paused", "blocked_reason": "needs Go", "branch": "feat/x", "pipeline_managed": True}
+            (state / "tasks/wait.json").write_text(json.dumps({**base, "task_id": "wait"}))
+            (state / "tasks/pr.json").write_text(json.dumps({**base, "task_id": "pr", "agent": "claude", "pr": 9}))
+            (state / "tasks/ask.json").write_text(json.dumps({**base, "task_id": "ask", "agent": "deepseek",
+                                                              "lifecycle_status": "continue"}))
+            (state / "agents/codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": ["wait"],
+                                                                 "current_task_id": "wait"}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["sweep", "--workspace", tmp]), 0)
+            wait = json.loads((state / "tasks/wait.json").read_text())
+            self.assertIsNone(wait["agent"])
+            self.assertEqual((wait["lifecycle_status"], wait["branch"], wait["blocked_reason"]), ("paused", "feat/x", "needs Go"))
+            self.assertEqual(wait["released_from"]["agent"], "codex")
+            self.assertEqual(json.loads((state / "agents/codex.json").read_text())["active_task_ids"], [])
+            self.assertEqual(json.loads((state / "tasks/pr.json").read_text())["agent"], "claude")      # PR waits for review
+            self.assertEqual(json.loads((state / "tasks/ask.json").read_text())["agent"], "deepseek")   # still its own work
+
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
