@@ -38,7 +38,7 @@ fi
 # cron does not read .profile/.bashrc. Use a login shell so user-scoped
 # provider credentials and PATH configuration are available without copying
 # secrets into crontab.
-# 巡回の間隔（分）。毎分だと 10 repo の PR 一覧で 1 時間 600 回になるので、既定は 2 分（docs/automation-redesign.md S1）
+# 巡回の間隔（分）。毎分だと 10 repo の PR 一覧で 1 時間 600 回になるので、既定は 2 分（agent-workflow #260 の計画 S1）
 watch_minutes="${CR_WATCH_CRON_MINUTES:-2}"
 if ! [[ "$watch_minutes" =~ ^[1-9][0-9]?$ ]] || (( watch_minutes > 59 )); then
   bad "CR_WATCH_CRON_MINUTES must be 1-59 (got: $watch_minutes)"

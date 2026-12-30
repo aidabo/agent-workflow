@@ -25,7 +25,7 @@ workspaceは`AGENT_WORKFLOW_WORKSPACE`で渡し、未指定時だけ現在のcwd
 3. GitHub PR: PR、review、merge state
 4. tmux pane: busy/attention/typing/idleの補助情報
 
-更新間隔の初期値は、tmux/statusを3秒、GitHub/cross-reviewを通常60秒、レビュー実行中30秒とする（2026-12-30にGitHubのrate limit対策で30秒・10秒から延ばした。docs/automation-redesign.md S1）。
+更新間隔の初期値は、tmux/statusを3秒、GitHub/cross-reviewを通常60秒、レビュー実行中30秒とする（2026-12-30にGitHubのrate limit対策で30秒・10秒から延ばした。agent-workflow #260 の計画 S1）。
 `AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL`と`AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL`で秒数を上書きできる。
 例えば`AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL=45`、`AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL=15`と設定する。
 GitHub APIが遅い間も

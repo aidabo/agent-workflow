@@ -1064,7 +1064,7 @@ LAST_TASK_MAX_OFFSET = 0
 def monitor_end_offset() -> int:
     """Use the active list's scroll range when the wide workflow view is open."""
     return LAST_TASK_MAX_OFFSET if LAST_TASK_MAX_OFFSET else max(0, len(task_records()) - 1)
-# GitHub への呼び出しを減らす既定（docs/automation-redesign.md S1、2026-12-30）。
+# GitHub への呼び出しを減らす既定（agent-workflow #260 の計画 S1、2026-12-30）。
 # PR 一覧は 10 repo 分を取るので、30 秒ごと（review 中 10 秒）だと 1 時間に 1,200〜3,600 回になる。
 DEFAULT_REVIEW_INTERVAL = 60.0
 DEFAULT_BUSY_REVIEW_INTERVAL = 30.0
