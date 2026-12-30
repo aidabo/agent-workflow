@@ -3654,21 +3654,45 @@ def close_plan_work_of_approved_plans(root: Path, task_records: list[dict[str, A
             plan = read_object(path, "plan")
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
-        if plan.get("status") == "approved":
-            approved.add(plan.get("plan_id"))
+        if plan.get("status") == "approved" and isinstance(plan.get("plan_id"), str):
+            approved.add(plan["plan_id"])
+
+    def closable(task: dict[str, Any]) -> bool:
+        # Untaken (no agent, not started) or abandoned (its agent went stale): never finished or running work.
+        untaken = not task.get("agent") and task.get("state") in {None, "idle"}
+        return (task.get("plan_work") is True and isinstance(task.get("plan_id"), str)
+                and task["plan_id"] in approved and task.get("task_status") in {None, "planned", "ready"}
+                and (untaken or task.get("state") == "stale"))
+
     closed = []
     for task in task_records:
         task_id = task.get("task_id")
-        if (task.get("plan_work") is not True or task.get("plan_id") not in approved or task.get("agent")
-                or task.get("state") not in {None, "idle"} or not isinstance(task_id, str)
-                or not SAFE_ID.fullmatch(task_id)):
+        if not isinstance(task_id, str) or not SAFE_ID.fullmatch(task_id) or not closable(task):
             continue
         path = path_for(root, "tasks", task_id)
         with assignment_lock(root):
-            current = read_object(path, "task")
-            if current.get("agent") or current.get("state") not in {None, "idle"}:
-                continue                                    # taken meanwhile: leave it to its agent
-            current["previous_state"] = {key: current.get(key) for key in ("phase", "state", "task_status")}
+            try:
+                current = read_object(path, "task")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue                                    # gone or broken meanwhile: skip, keep the pass going
+            if not closable(current):
+                continue                                    # taken or finished meanwhile: leave it
+            agent = current.get("agent")
+            if isinstance(agent, str) and SAFE_ID.fullmatch(agent):   # stale: free the agent too
+                agent_path = path_for(root, "agents", agent)
+                agent_record = read_json(agent_path)
+                if isinstance(agent_record, dict):
+                    ids = [value for value in active_ids(agent_record) if value != task_id]
+                    agent_record["active_task_ids"] = ids
+                    current_task_id = current_task_for(agent_record, ids)
+                    if current_task_id is None:
+                        agent_record.pop("current_task_id", None)
+                    else:
+                        agent_record["current_task_id"] = current_task_id
+                    agent_record["updated_at"] = now()
+                    write_assignment_record(agent_path, agent_record)
+                current["agent"] = None
+            current["previous_state"] = {key: current.get(key) for key in ("phase", "state", "task_status", "agent")}
             current.update({"phase": "done", "state": "done", "task_status": "done", "lifecycle_status": "cancelled",
                             "next_action": "計画はもう承認済みのため、この計画作業は不要。bot が終了", "updated_at": now()})
             write_assignment_record(path, current)

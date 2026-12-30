@@ -1646,12 +1646,23 @@ class StatusTests(unittest.TestCase):
             (state / "tasks/taken.json").write_text(json.dumps({**base, "task_id": "taken", "plan_id": "p",
                                                                 "agent": "codex", "state": "busy"}))
             (state / "tasks/draft.json").write_text(json.dumps({**base, "task_id": "draft", "plan_id": "d"}))
+            (state / "tasks/finished.json").write_text(json.dumps({**base, "task_id": "finished", "plan_id": "p",
+                                                                   "state": None, "task_status": "done"}))
+            (state / "tasks/stale.json").write_text(json.dumps({**base, "task_id": "stale", "plan_id": "p",
+                                                                "agent": "deepseek", "state": "stale"}))
+            (state / "agents").mkdir()
+            (state / "agents/deepseek.json").write_text(json.dumps({"agent": "deepseek", "active_task_ids": ["stale"]}))
+            (state / "plans/broken.json").write_text(json.dumps({"plan_id": ["x"], "status": "approved"}))
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(["workflow-pipeline-advance", "--workspace", tmp]), 0)
             left = json.loads((state / "tasks/left.json").read_text())
             self.assertEqual((left["state"], left["lifecycle_status"]), ("done", "cancelled"))
             self.assertEqual(json.loads((state / "tasks/taken.json").read_text())["state"], "busy")   # its agent works on
             self.assertEqual(json.loads((state / "tasks/draft.json").read_text())["state"], "idle")   # plan still draft
+            self.assertNotIn("lifecycle_status", json.loads((state / "tasks/finished.json").read_text()))  # done stays done
+            stale = json.loads((state / "tasks/stale.json").read_text())
+            self.assertEqual((stale["state"], stale["agent"]), ("done", None))                     # abandoned: closed
+            self.assertEqual(json.loads((state / "agents/deepseek.json").read_text())["active_task_ids"], [])
 
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
