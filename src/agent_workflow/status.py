@@ -2970,12 +2970,51 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     return 0
 
 
+def fix_agent_index_drift(root: Path) -> list[dict[str, Any]]:
+    """Drop task ids an agent record still holds although the task says otherwise (call under the lock).
+
+    A person editing a task by hand (agent cleared, task finished) can leave the agent record busy, so
+    assign-ready keeps skipping that agent. The task record is the truth: an id is dropped only when its
+    task file exists and names another agent (or none) or is done. Missing or unreadable tasks are kept.
+    """
+    fixed = []
+    for agent_path in sorted((root / "agents").glob("*.json")) if (root / "agents").is_dir() else []:
+        try:
+            record = read_object(agent_path, "agent")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        agent = record.get("agent") if isinstance(record.get("agent"), str) else agent_path.stem
+        ids = active_ids(record)
+        dropped = []
+        for task_id in ids:
+            try:
+                task = read_object(path_for(root, "tasks", task_id), "task")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue                                    # unknown task: keep, never guess
+            if task.get("agent") != agent or task.get("task_status") == "done":
+                dropped.append(task_id)
+        if not dropped:
+            continue
+        kept = [value for value in ids if value not in dropped]
+        record["active_task_ids"] = kept
+        current_task_id = current_task_for(record, kept)
+        if current_task_id is None:
+            record.pop("current_task_id", None)
+        else:
+            record["current_task_id"] = current_task_id
+        record["updated_at"] = now()
+        write_assignment_record(agent_path, record)
+        fixed.append({"agent": agent, "dropped": dropped})
+    return fixed
+
+
 def command_sweep(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
     with assignment_lock(root):
         changed = sweep_stale(root, args.stale_after_seconds, args.heartbeat_interval_seconds, parse_time(args.now) if args.now else None)
-    print(json.dumps({"stale_tasks": changed}, ensure_ascii=False, indent=2))
+        drift = fix_agent_index_drift(root)
+    print(json.dumps({"stale_tasks": changed, "agent_index_fixed": drift}, ensure_ascii=False, indent=2))
     return 0
 
 
