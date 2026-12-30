@@ -76,7 +76,18 @@ def safe_id(value: str, label: str) -> str:
 
 
 def state_root(workspace: Path, explicit: str | None) -> Path:
-    configured = explicit or os.environ.get("AGENT_WORKFLOW_STATE_ROOT")
+    from_env = os.environ.get("AGENT_WORKFLOW_STATE_ROOT")
+    env_workspace = os.environ.get("AGENT_WORKFLOW_WORKSPACE")
+    if not explicit and from_env and env_workspace:
+        # The env state root belongs to the session's workspace. A --workspace outside it
+        # (another project, a test folder) must not silently write into that state.
+        owner = Path(env_workspace).expanduser().resolve()
+        target = Path(workspace).expanduser().resolve()
+        if target != owner and owner not in target.parents:
+            raise ValueError(
+                f"AGENT_WORKFLOW_STATE_ROOT is for workspace {owner}, not {target}; "
+                "pass --state-root, or unset AGENT_WORKFLOW_STATE_ROOT / AGENT_WORKFLOW_WORKSPACE for this workspace")
+    configured = explicit or from_env
     root = Path(configured).expanduser() if configured else workspace / ".agent-workflow" / "state"
     return root.resolve()
 

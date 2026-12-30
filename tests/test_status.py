@@ -23,6 +23,23 @@ from agent_workflow.status import _workflow_stage, append_pipeline_event, atomic
 
 
 class StatusTests(unittest.TestCase):
+    def test_env_state_root_of_another_workspace_is_refused(self):
+        with tempfile.TemporaryDirectory() as owner, tempfile.TemporaryDirectory() as other:
+            env = {"AGENT_WORKFLOW_WORKSPACE": owner, "AGENT_WORKFLOW_STATE_ROOT": f"{owner}/.agent-workflow/state"}
+            with patch.dict(os.environ, env):
+                # another project: stop, write nothing
+                self.assertEqual(main(["plan-create", "--workspace", other, "--plan-id", "plan-1",
+                                       "--title", "T", "--requirement", "R"]), 2)
+                self.assertFalse(Path(owner, ".agent-workflow/state/plans/plan-1.json").exists())
+                # a repo inside the session workspace still uses the session state
+                Path(owner, "repo").mkdir()
+                self.assertEqual(main(["plan-create", "--workspace", f"{owner}/repo", "--plan-id", "plan-1",
+                                       "--title", "T", "--requirement", "R"]), 0)
+                self.assertTrue(Path(owner, ".agent-workflow/state/plans/plan-1.json").exists())
+                # an explicit --state-root is the user's choice
+                self.assertEqual(main(["plan-create", "--workspace", other, "--state-root", f"{other}/s",
+                                       "--plan-id", "plan-2", "--title", "T", "--requirement", "R"]), 0)
+
     def test_summary_markdown_prints_readable_plan_without_json_wrapper(self):
         with tempfile.TemporaryDirectory() as tmp, \
              patch("agent_workflow.workflow_summary.render_workflow_summary",
