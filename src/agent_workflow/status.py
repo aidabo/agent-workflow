@@ -2171,6 +2171,25 @@ def command_plan_hold(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_plan_findings_ack(args: argparse.Namespace) -> int:
+    """The person has looked at the findings left when the docs PR was merged: stop showing the notice."""
+    plan_id = safe_id(args.plan_id, "plan_id")
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    path = plan_path(root, plan_id)
+    with assignment_lock(root):
+        plan = read_object(path, "plan")
+        review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else None
+        if not review or not review.get("findings_at_merge"):
+            raise ValueError(f"plan {plan_id} has no findings left at merge")
+        review["findings_acknowledged_at"] = now()
+        plan["updated_at"] = now()
+        write_assignment_record(path, plan)
+    print(json.dumps({"plan_id": plan_id, "findings_acknowledged_at": review["findings_acknowledged_at"]},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 def command_unassign(args: argparse.Namespace) -> int:
     task_id = safe_id(args.task_id, "task_id")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -2267,15 +2286,7 @@ def command_reconcile(args: argparse.Namespace) -> int:
                                 f" ({task.get('phase')}/{task.get('state')}/{task.get('task_status')});"
                                 f" inspect its checkpoint and task history, then repair tasks/{task_id}.json"
                                 " to phase=docs, state=idle, task_status=ready before explicit assign")
-            can_restore_pipeline_owner = (
-                task.get("assignment_contract") != 2
-                and (task.get("pipeline_managed") is not True
-                or (
-                    task.get("phase") == "assigned"
-                    and task.get("state") == "busy"
-                    and task.get("task_status") == "in_progress"
-                ))
-            )
+            can_restore_pipeline_owner = index_owner_is_truth(task)
             if not owner and len(owners) == 1 and task.get("state") != "done" and can_restore_pipeline_owner:
                 owner = owners[0]
                 task["agent"] = owner
@@ -2431,7 +2442,12 @@ def sweep_stale(root: Path, stale_after_seconds: int, heartbeat_interval_seconds
             os.chmod(lock_path, 0o600)
             fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
             try:
-                record = read_json(path)
+                try:
+                    record = read_json(path)
+                except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
+                    continue                                # one unreadable task must not stop the sweep
+                if not isinstance(record, dict):
+                    continue
                 heartbeat = record.get("heartbeat_at")
                 # Only active work can become stale. Human/blocked/ready states must
                 # remain visible and must never be reassigned by the monitor sweep.
@@ -3036,6 +3052,56 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     return 0
 
 
+def index_owner_is_truth(task: dict[str, Any]) -> bool:
+    """For an unowned task, whether the agent index (not the task) holds the real owner (legacy records)."""
+    return (
+        task.get("assignment_contract") != 2
+        and (task.get("pipeline_managed") is not True
+             or (task.get("phase") == "assigned" and task.get("state") == "busy"
+                 and task.get("task_status") == "in_progress"))
+    )
+
+
+def fix_agent_index_drift(root: Path) -> list[dict[str, Any]]:
+    """Drop task ids an agent record still holds although the task says otherwise (call under the lock).
+
+    A person editing a task by hand (agent cleared, task finished) can leave the agent record busy, so
+    assign-ready keeps skipping that agent. The task record is the truth: an id is dropped only when its
+    task file exists and names another agent (or none) or is done. Missing or unreadable tasks are kept.
+    """
+    fixed = []
+    for agent_path in sorted((root / "agents").glob("*.json")) if (root / "agents").is_dir() else []:
+        try:
+            record = read_object(agent_path, "agent")
+        except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
+            continue
+        agent = record.get("agent") if isinstance(record.get("agent"), str) else agent_path.stem
+        ids = active_ids(record)
+        dropped = []
+        for task_id in ids:
+            try:
+                task = read_object(path_for(root, "tasks", task_id), "task")
+            except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError):
+                continue                                    # unknown task: keep, never guess
+            owner = task.get("agent")
+            finished = task.get("state") == "done" or task.get("task_status") == "done"
+            if finished or (owner and owner != agent) or (not owner and not index_owner_is_truth(task)):
+                dropped.append(task_id)                     # same rule as reconcile: legacy unowned tasks keep the index
+        if not dropped:
+            continue
+        kept = [value for value in ids if value not in dropped]
+        record["active_task_ids"] = kept
+        current_task_id = current_task_for(record, kept)
+        if current_task_id is None:
+            record.pop("current_task_id", None)
+        else:
+            record["current_task_id"] = current_task_id
+        record["updated_at"] = now()
+        write_assignment_record(agent_path, record)
+        fixed.append({"agent": agent, "dropped": dropped})
+    return fixed
+
+
 HUMAN_WAIT_LIFECYCLES = {"paused", "blocked"}
 
 
@@ -3094,7 +3160,9 @@ def command_sweep(args: argparse.Namespace) -> int:
     with assignment_lock(root):
         changed = sweep_stale(root, args.stale_after_seconds, args.heartbeat_interval_seconds, parse_time(args.now) if args.now else None)
         released = release_agents_waiting_for_human(root)
-    print(json.dumps({"stale_tasks": changed, "released_for_human": released}, ensure_ascii=False, indent=2))
+        drift = fix_agent_index_drift(root)
+    print(json.dumps({"stale_tasks": changed, "released_for_human": released, "agent_index_fixed": drift},
+                     ensure_ascii=False, indent=2))
     return 0
 
 
@@ -4072,6 +4140,10 @@ def main(argv: list[str] | None = None) -> int:
     plan_hold.add_argument("--plan-id", required=True)
     plan_hold.add_argument("--reason", default="")
     plan_hold.add_argument("--resume", action="store_true")
+    findings_ack = sub.add_parser("plan-findings-ack")
+    findings_ack.add_argument("--workspace", default=".")
+    findings_ack.add_argument("--state-root")
+    findings_ack.add_argument("--plan-id", required=True)
     reconcile = sub.add_parser("reconcile")
     reconcile.add_argument("--workspace", default=".")
     reconcile.add_argument("--state-root")
@@ -4152,6 +4224,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_task_track(args)
         if args.command == "plan-hold":
             return command_plan_hold(args)
+        if args.command == "plan-findings-ack":
+            return command_plan_findings_ack(args)
         if args.command == "reconcile":
             return command_reconcile(args)
         if args.command == "sweep":

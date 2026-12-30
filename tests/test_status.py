@@ -1731,6 +1731,27 @@ class StatusTests(unittest.TestCase):
             self.assertEqual((a["lifecycle_status"], a["next_action"]), ("continue", "作る"))
             self.assertNotIn("held_from", a)
             self.assertNotIn("on_hold", json.loads((state / "plans/p.json").read_text()))
+    def test_sweep_drops_task_ids_the_agent_record_holds_by_mistake(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            for kind in ("tasks", "agents"):
+                (state / kind).mkdir(parents=True)
+            (state / "tasks/mine.json").write_text(json.dumps({"task_id": "mine", "agent": "codex", "task_status": "in_progress"}))
+            (state / "tasks/edited.json").write_text(json.dumps({"task_id": "edited", "agent": None, "task_status": "ready",
+                                                                 "assignment_contract": 2}))
+            (state / "tasks/legacy.json").write_text(json.dumps({"task_id": "legacy", "agent": None,
+                                                                 "phase": "assigned", "state": "busy"}))  # reconcile restores it
+            (state / "tasks/old.json").write_text(json.dumps({"task_id": "old", "agent": "codex", "state": "done"}))
+            (state / "tasks/badcode.json").write_bytes(b"\xff\xfe{")
+            (state / "tasks/over.json").write_text(json.dumps({"task_id": "over", "agent": "codex", "task_status": "done"}))
+            (state / "agents/codex.json").write_text(json.dumps({"agent": "codex", "current_task_id": "edited",
+                                                                 "active_task_ids": ["mine", "edited", "over", "unknown",
+                                                                                     "legacy", "old", "badcode"]}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["sweep", "--workspace", tmp]), 0)
+            record = json.loads((state / "agents/codex.json").read_text())
+            self.assertEqual(record["active_task_ids"], ["badcode", "legacy", "mine", "unknown"])  # unreadable/legacy: kept
+            self.assertEqual(record["current_task_id"], "unknown")
 
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
