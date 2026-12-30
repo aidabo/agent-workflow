@@ -175,6 +175,7 @@ docs PR が MERGED で review が `needs_human` の plan は、未完了 reviewe
 | `あなたの番`・レビュー指摘を確認 | review reportとCOMMENTを確認する。承認可能ならdocs PRのmerge後にplan approveへ進み、修正が必要ならfollow-up修正・再レビューを依頼する |
 | `CHANGES_REQUESTED`・docs PRが未merge | 指摘対応のplan-workを待つ。修正後のHEADでreviewをやり直し、全reviewerの結果を確認してからmergeへ進む |
 | `あなた: 所有者と計画を確認` | `@orch task <task-id>` で所有者と plan を確認する。正本が決まるまで割り当てない |
+| 別の project の pane | monitor は workspace（`AGENT_WORKFLOW_WORKSPACE`、無ければ monitor のフォルダ）の中にいる pane だけを agent として数え、割り当て・送信する（上の provider 行は確認用に全 session を出す）。cross-review の通知は repo ごとに、repo のあるフォルダ（repo と worktree の親）の中の pane にだけ、その repo の分だけ送る。パスは実パスで比べる。中に無い・cwd を読めない・REPOS に無い repo のときは送らず保留し、次の巡回で再試行 |
 | stale task | `@orch task <task-id>` と checkpoint、担当 pane を照合し、元の task の復旧か終了を判断する。agent が止まったままなら `agent-workflow status unassign --workspace . --task-id <task-id>` で割り当て待ちに戻す（branch・worktree・checkpoint は残り、次の agent がそこから続ける）。自動では戻さない |
 
 不足 review が現行 HEAD で承認された場合は `agent-status workflow-review-sync --plan-id <plan-id>` で plan の review 状態を同期し、停止が解除されたことを再確認する。同じHEADのreview結果がCOMMENTや未完了reviewを示す場合も、同期でreviewer一覧と指摘を更新し、全員APPROVEになるまでは停止を維持する。高リスク plan は review が揃っても Phase 0 の実測と Go 判断が終わるまで承認しない。

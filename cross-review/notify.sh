@@ -93,18 +93,37 @@ sys.exit(0)
 '
 }
 
-# レポートのリポジトリの作業ツリーにいる pane を優先（同じ種類のエージェントが複数いるとき）
+# repo の pane を選ぶ: repo のあるフォルダ（repo と worktree の親 = その project）の中にいる pane だけ。
+# パスは実パス（symlink 解決済み）で比べる。cwd を読めない pane・repo の分からない通知は送らない
+# （別 project の pane へ届かないように。届かないものは保留して次の巡回で再試行）。
+repo_src() {
+  local entry n s
+  for entry in "${REPOS[@]}"; do IFS='|' read -r n _ s _ <<<"$entry"; [[ "$n" == "$1" ]] && { echo "$s"; return; }; done
+}
 pick_pane() {
-  local agent="$1" repo="$2" best="" src=""
-  for entry in "${REPOS[@]}"; do IFS='|' read -r n _ s _ <<<"$entry"; [[ "$n" == "$repo" ]] && src="$s"; done
+  local agent="$1" repo="$2" best="" src scope cwd id pid
+  src="$(repo_src "$repo")"
+  [[ -n "$src" ]] || return 0
+  src="$(readlink -f "$src" 2>/dev/null || echo "$src")"
+  scope="$(dirname "${src%/}")/"
   while read -r id pid; do
-    [[ -z "$id" ]] && continue
-    [[ -z "$best" ]] && best="$id"
-    cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
-    if [[ -n "$src" && "$cwd" == "$src"* ]]; then best="$id $pid"; break; fi
-    [[ "$best" == "$id" ]] && best="$id $pid"
+    [[ -n "$id" ]] || continue
+    cwd="$(readlink -e "${NOTIFY_PROC_ROOT:-/proc}/$pid/cwd" 2>/dev/null || true)"
+    [[ -n "$cwd" && "$cwd/" == "$scope"* ]] || continue
+    [[ -z "$best" ]] && best="$id $pid"
+    if [[ "$cwd/" == "$src/"* ]]; then best="$id $pid"; break; fi   # repo の中にいる pane を優先
   done < <(panes_of "$agent")
   echo "$best"
+}
+
+# ポインタ名 "<repo>-pr<N>-..." の repo（REPOS の名前で一番長く一致するもの）
+repo_of_pointer() {
+  local base entry n found=""
+  base="$(basename "$1")"
+  for entry in "${REPOS[@]}"; do IFS='|' read -r n _ _ _ <<<"$entry"
+    [[ "$base" == "$n-pr"* && ${#n} -gt ${#found} ]] && found="$n"
+  done
+  echo "$found"
 }
 
 # 送ってよいポインタ: まだ送っていない、または送った先のエージェントのプロセスがもう無い
@@ -117,31 +136,41 @@ needs_notice() {
 
 for agent in claude codex deepseek; do
   dir="$INBOX_DIR/$agent"; [[ -d "$dir" ]] || continue
-  missing_state="$STATE_DIR/notify-$agent-missing-pane"
   mapfile -t fresh < <(find "$dir" -maxdepth 1 -name '*.txt' 2>/dev/null | sort | while read -r f; do needs_notice "$f" && echo "$f"; done)
-  [[ ${#fresh[@]} -gt 0 ]] || { rm -f "$missing_state"; continue; }
-  repo=""
-  for entry in "${REPOS[@]}"; do IFS='|' read -r n _ _ _ <<<"$entry"; [[ "$(basename "${fresh[0]}")" == "$n-pr"* ]] && repo="$n"; done
-  read -r pane agent_pid <<<"$(pick_pane "$agent" "$repo")"
-  if [[ -z "$pane" ]]; then
-    # Report a stable missing pane once per 30 minutes, or when the pending count changes.
-    # The inbox pointers remain untouched so a later worker session can receive them.
-    mkdir -p "$STATE_DIR"
-    prior_count=""; prior_time=0
-    [[ ! -f "$missing_state" ]] || read -r prior_count prior_time < "$missing_state" || true
-    now="$(date +%s)"
-    if [[ "$prior_count" != "${#fresh[@]}" || ! "$prior_time" =~ ^[0-9]+$ || $((now - prior_time)) -ge 1800 ]]; then
-      log "$agent: pane が見つからない（起動していない）— 保留 ${#fresh[@]} 件"
-      printf '%s %s\n' "${#fresh[@]}" "$now" > "$missing_state"
+  [[ ${#fresh[@]} -gt 0 ]] || { rm -f "$STATE_DIR/notify-$agent-missing-pane"*; continue; }
+  # repo ごとに分け、その repo の project の pane にだけ、その repo の分を送る
+  declare -A by_repo=()
+  for f in "${fresh[@]}"; do r="$(repo_of_pointer "$f")"; by_repo["${r:-?}"]+="$f"$'\n'; done
+  for repo in "${!by_repo[@]}"; do
+    mapfile -t group < <(printf '%s' "${by_repo[$repo]}" | sed '/^$/d')
+    missing_state="$STATE_DIR/notify-$agent-missing-pane-${repo//[^A-Za-z0-9_.-]/_}"
+    pane=""; agent_pid=""
+    [[ "$repo" == "?" ]] || read -r pane agent_pid <<<"$(pick_pane "$agent" "$repo")"
+    if [[ -z "$pane" ]]; then
+      # Report a stable missing pane once per 30 minutes, or when the pending count changes.
+      # The inbox pointers remain untouched so a later worker session can receive them.
+      mkdir -p "$STATE_DIR"
+      prior_count=""; prior_time=0
+      [[ ! -f "$missing_state" ]] || read -r prior_count prior_time < "$missing_state" || true
+      now="$(date +%s)"
+      if [[ "$prior_count" != "${#group[@]}" || ! "$prior_time" =~ ^[0-9]+$ || $((now - prior_time)) -ge 1800 ]]; then
+        if [[ "$repo" == "?" ]]; then
+          log "$agent: REPOS に無い repo のレビュー — 保留 ${#group[@]} 件（config.local.sh の REPOS を確認）"
+        else
+          log "$agent: $repo の project に pane が見つからない（起動していない）— 保留 ${#group[@]} 件"
+        fi
+        printf '%s %s\n' "${#group[@]}" "$now" > "$missing_state"
+      fi
+      continue
     fi
-    continue
-  fi
-  rm -f "$missing_state"
-  if ! pane_is_idle "$pane"; then log "$agent ($pane): 作業中か入力中 — 次の巡回で再試行"; continue; fi
-  msg="cross-review: ${INBOX_DIR/#$HOME/~}/$agent/ にレビューが ${#fresh[@]} 件届きました。主taskを維持し、作業の区切りで ${CROSS_REVIEW_HOME/#$HOME/~}/PROTOCOL.md の「レビューを受け取る」に従って対応してください。"
-  tmux send-keys -t "$pane" -l "$msg"
-  sleep "${SENDTMUX_DELAY_SECONDS:-1}"
-  tmux send-keys -t "$pane" Enter
-  for f in "${fresh[@]}"; do echo "$agent_pid" > "$f.notified"; done
-  log "$agent ($pane): 通知しました（${#fresh[@]} 件）"
+    rm -f "$missing_state"
+    if ! pane_is_idle "$pane"; then log "$agent ($pane): 作業中か入力中 — 次の巡回で再試行"; continue; fi
+    msg="cross-review: ${INBOX_DIR/#$HOME/~}/$agent/ にレビューが ${#group[@]} 件届きました。主taskを維持し、作業の区切りで ${CROSS_REVIEW_HOME/#$HOME/~}/PROTOCOL.md の「レビューを受け取る」に従って対応してください。"
+    tmux send-keys -t "$pane" -l "$msg"
+    sleep "${SENDTMUX_DELAY_SECONDS:-1}"
+    tmux send-keys -t "$pane" Enter
+    for f in "${group[@]}"; do echo "$agent_pid" > "$f.notified"; done
+    log "$agent ($pane): 通知しました（${#group[@]} 件）"
+  done
+  unset by_repo
 done

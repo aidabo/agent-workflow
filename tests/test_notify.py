@@ -33,6 +33,11 @@ class NotifyTests(unittest.TestCase):
         self.tmux_log = root / "tmux.log"
         self.proc_root = root / "proc"
         self.proc_root.mkdir()
+        (root / "src").mkdir()
+        (root / "other").mkdir()
+        # The worker pane (pid 422) sits in the repo, like a real worker.
+        (self.proc_root / "422").mkdir()
+        (self.proc_root / "422" / "cwd").symlink_to(root / "src")
         (fake_bin / "tmux").write_text(
             "#!/bin/sh\n"
             "case \"$1\" in\n"
@@ -54,7 +59,7 @@ class NotifyTests(unittest.TestCase):
             (fake_bin / executable).chmod(0o755)
         config = root / "config.sh"
         config.write_text(
-            f'REPOS=("repo|owner/repo|{root}/src|{root}/review")\n'
+            f'REPOS=("repo|owner/repo|{root}/src|{root}/review" "repo-two|owner/two|/elsewhere/two|/elsewhere/two-review")\n'
             f'STATE_DIR="{self.state}"\nINBOX_DIR="{self.inbox}"\nSENDTMUX_DELAY_SECONDS=0\n',
             encoding="utf-8",
         )
@@ -82,6 +87,46 @@ class NotifyTests(unittest.TestCase):
         sent = self.tmux_log.read_text(encoding="utf-8")
         self.assertIn("-t %2", sent)
         self.assertNotIn("-t %1", sent)
+
+    def test_pane_of_another_project_does_not_receive_the_review(self):
+        self.add_pointer("codex")
+        root = Path(self.temp.name)
+        (self.proc_root / "422" / "cwd").unlink()
+        (self.proc_root / "422" / "cwd").symlink_to("/some/other/project")
+        result = self.run_notify()
+        self.assertIn("pane が見つからない", result.stderr)
+        self.assertFalse(self.tmux_log.exists() and "-t %2" in self.tmux_log.read_text(encoding="utf-8"))
+        (self.proc_root / "422" / "cwd").unlink()
+        (root / "src-feature").mkdir()
+        (self.proc_root / "422" / "cwd").symlink_to(root / "src-feature")  # a worktree next to the repo
+        self.assertIn("codex (%2): 通知しました", self.run_notify().stderr)
+
+    def test_unknown_cwd_or_unknown_repo_is_held_not_sent(self):
+        (self.proc_root / "422" / "cwd").unlink()
+        unknown_cwd = self.add_pointer("codex")
+        unknown_repo = self.add_pointer("codex", "mystery-pr1-aaaaaaaa-claude.txt")
+        result = self.run_notify()
+        self.assertIn("保留", result.stderr)
+        self.assertIn("REPOS に無い repo", result.stderr)
+        self.assertFalse(Path(str(unknown_cwd) + ".notified").exists())
+        self.assertFalse(Path(str(unknown_repo) + ".notified").exists())
+
+    def test_each_repo_is_notified_only_to_its_own_project(self):
+        mine = self.add_pointer("codex")
+        theirs = self.add_pointer("codex", "repo-two-pr5-bbbbbbbb-claude.txt")
+        result = self.run_notify()
+        self.assertIn("codex (%2): 通知しました（1 件）", result.stderr)
+        self.assertIn("repo-two の project に pane が見つからない", result.stderr)
+        self.assertTrue(Path(str(mine) + ".notified").exists())
+        self.assertFalse(Path(str(theirs) + ".notified").exists())
+
+    def test_symlinked_workspace_path_still_matches(self):
+        root = Path(self.temp.name)
+        (root / "link").symlink_to(root, target_is_directory=True)
+        config = Path(self.env["CROSS_REVIEW_CONFIG"])
+        config.write_text(config.read_text(encoding="utf-8").replace(f"{root}/src|", f"{root}/link/src|"), encoding="utf-8")
+        self.add_pointer("codex")
+        self.assertIn("codex (%2): 通知しました", self.run_notify().stderr)
 
     def test_missing_pane_is_logged_once_until_pending_count_changes(self):
         self.add_pointer("deepseek")
@@ -115,7 +160,6 @@ class NotifyTests(unittest.TestCase):
         )
         fake_ps.chmod(0o755)
         proc = self.proc_root / "422"
-        proc.mkdir()
         (proc / "environ").write_bytes(b"CROSS_REVIEW_AGENT=deepseek\0AGENT_WORKFLOW_PROVIDER=deepseek\0")
         pointer = self.add_pointer("deepseek")
         result = self.run_notify()
@@ -133,7 +177,6 @@ class NotifyTests(unittest.TestCase):
         )
         fake_ps.chmod(0o755)
         proc = self.proc_root / "422"
-        proc.mkdir()
         (proc / "environ").write_bytes(b"CROSS_REVIEW_AGENT=deepseek\0")
         pointer = self.add_pointer("claude")
         result = self.run_notify()
