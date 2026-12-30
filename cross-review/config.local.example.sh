@@ -56,6 +56,8 @@ test_cmds_for() {
 
 # GitHub rate limit応答後は、monitor・watch・cross-reviewのAPI要求を共有cooldown中止する。
 # 初回60秒、解除後も再びrate limitになれば待ち時間を倍にし、最大30分まで延ばす。
+# 使い切ったときは GitHub が戻す時刻まで待つ（上限 CR_GH_RATE_LIMIT_RESET_MAX_SECONDS、既定3600秒）。
+# CR_GH_RATE_LIMIT_RESET_MAX_SECONDS=3600
 # ghコマンド実行中にtimeoutした場合も、初回30秒・最大5分の別cooldownで再試行の集中を抑える。
 # 通常のmonitor/watch更新間隔は変えず、monitorは最後に取得したPR一覧cacheを表示する。
 # ghコマンド実行と直列化lock待ちのtimeout（既定12秒）。lock待ちtimeoutはAPI cooldownにしない。

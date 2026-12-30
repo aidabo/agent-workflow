@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh — cross-review をこのマシンで動かす準備をする。何度実行してもよい。
 #
-#   install.sh              cron の巡回（毎分 watch.sh）を入れ、足りないものを確認して表示する
+#   install.sh              cron の巡回（2 分ごとに watch.sh、CR_WATCH_CRON_MINUTES）を入れ、足りないものを確認して表示する
 #   install.sh --check      確認だけ（何も変えない）
 #   install.sh --uninstall  cron の巡回を外す（レビュー結果・設定は残す）
 #
@@ -38,7 +38,14 @@ fi
 # cron does not read .profile/.bashrc. Use a login shell so user-scoped
 # provider credentials and PATH configuration are available without copying
 # secrets into crontab.
-cron_line="* * * * * bash -lic '${here/#$HOME/\$HOME}/watch.sh >> \$HOME/.cache/agent-workflow/cross-review/watch.log 2>&1' $cron_marker"
+# 巡回の間隔（分）。毎分だと 10 repo の PR 一覧で 1 時間 600 回になるので、既定は 2 分（agent-workflow #260 の計画 S1）
+watch_minutes="${CR_WATCH_CRON_MINUTES:-2}"
+if ! [[ "$watch_minutes" =~ ^[1-9][0-9]?$ ]] || (( watch_minutes > 59 )); then
+  bad "CR_WATCH_CRON_MINUTES must be 1-59 (got: $watch_minutes)"
+  exit 1
+fi
+if (( watch_minutes == 1 )); then cron_minute="*"; else cron_minute="*/$watch_minutes"; fi
+cron_line="$cron_minute * * * * bash -lic '${here/#$HOME/\$HOME}/watch.sh >> \$HOME/.cache/agent-workflow/cross-review/watch.log 2>&1' $cron_marker"
 
 # ── cron ─────────────────────────────────────────────────────
 current_crontab() { crontab -l 2>/dev/null || true; }
@@ -80,7 +87,7 @@ elif [[ "$mode" == "check" ]]; then
 else
   mkdir -p "$cache"
   { without_own_cron; echo "$cron_line"; } | write_crontab \
-    && ok "巡回を入れました（毎分）: $cron_line" || bad "crontab に書けませんでした"
+    && ok "巡回を入れました（${watch_minutes} 分ごと）: $cron_line" || bad "crontab に書けませんでした"
 fi
 if pgrep -x cron >/dev/null 2>&1 || pgrep -x crond >/dev/null 2>&1; then
   ok "cron は動いています"

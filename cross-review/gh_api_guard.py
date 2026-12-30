@@ -71,6 +71,28 @@ def cooldown_reason() -> str:
     return reason if reason in {"rate_limit", "request_timeout"} else "github_api"
 
 
+def rate_limit_reset_at(timeout: float = 5.0) -> float | None:
+    """Return when an exhausted GitHub quota resets (epoch seconds), or None.
+
+    `gh` does not print the Retry-After / x-ratelimit-reset headers on failure, so after a rate
+    limit we ask the rate_limit endpoint, which does not count against the quota. Only core, graphql
+    and search (what cross-review uses) with remaining == 0 matter; a secondary (abuse) limit leaves them non-zero and returns None.
+    """
+    try:
+        result = subprocess.run(
+            ["gh", "api", "rate_limit", "--jq",
+             "[.resources | (.core, .graphql, .search) | select(. != null and .remaining == 0) | .reset] | max // empty"],
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    try:
+        value = float((result.stdout or "").strip())
+    except ValueError:
+        return None
+    return value if result.returncode == 0 and value > 0 else None
+
+
 def _record_cooldown(directory: Path, previous: dict[str, Any], reason: str) -> None:
     try:
         rate_failures = max(0, int(previous.get("failures", 0)))
@@ -94,6 +116,16 @@ def _record_cooldown(directory: Path, previous: dict[str, Any], reason: str) -> 
         except ValueError:
             base, maximum = 30, 300
     delay = min(maximum, base * (2 ** min(failures - 1, 20)))
+    if reason == "rate_limit":
+        # 使い切ったときは GitHub が戻す時刻まで待つ（それより前に試しても失敗して回数を使うだけ）。
+        # 上限は CR_GH_RATE_LIMIT_RESET_MAX_SECONDS（既定 3600）
+        reset_at = rate_limit_reset_at()
+        try:
+            reset_cap = max(1, int(os.environ.get("CR_GH_RATE_LIMIT_RESET_MAX_SECONDS", "3600")))
+        except ValueError:
+            reset_cap = 3600
+        if reset_at is not None:
+            delay = max(delay, min(reset_cap, int(reset_at - time.time()) + 5))
     value: dict[str, Any] = {
         "reason": reason,
         "failures": rate_failures,

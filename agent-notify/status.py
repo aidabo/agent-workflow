@@ -2,8 +2,8 @@
 """Review status board for the monitor session (monitor.sh).
 
 Main part: cross-review (../cross-review/status.sh) — a GitHub-like PR list, one line
-per PR with its review state, author → reviewers and verdicts. Refreshed every 20 s
-because it calls the GitHub API. It refreshes every 30 s normally and every 10 s
+per PR with its review state, author → reviewers and verdicts. It calls the GitHub API,
+so it refreshes every 60 s normally and every 30 s
 while a review is running; environment variables can override either interval.
 
 Below it, one short line per tmux session with what each AI pane is doing, read from
@@ -1064,6 +1064,12 @@ LAST_TASK_MAX_OFFSET = 0
 def monitor_end_offset() -> int:
     """Use the active list's scroll range when the wide workflow view is open."""
     return LAST_TASK_MAX_OFFSET if LAST_TASK_MAX_OFFSET else max(0, len(task_records()) - 1)
+# GitHub への呼び出しを減らす既定（agent-workflow #260 の計画 S1、2026-12-30）。
+# PR 一覧は 10 repo 分を取るので、30 秒ごと（review 中 10 秒）だと 1 時間に 1,200〜3,600 回になる。
+DEFAULT_REVIEW_INTERVAL = 60.0
+DEFAULT_BUSY_REVIEW_INTERVAL = 30.0
+# rate_limit の照会は quota を使わないが、間隔を延ばして 1 行目の表示だけにする
+DEFAULT_GH_LIMIT_INTERVAL = 900.0
 GH_LIMIT_CACHE: dict[str, object] = {"at": 0.0, "line": "gh: unavailable"}
 
 
@@ -1071,12 +1077,17 @@ def gh_limit_line() -> str:
     """Return cached GitHub Core API usage for the monitor's first row."""
     now = time.time()
     try:
-        interval = max(1.0, float(os.environ.get("AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL", "300")))
+        interval = max(1.0, float(os.environ.get("AGENT_WORKFLOW_MONITOR_GH_LIMIT_INTERVAL", str(DEFAULT_GH_LIMIT_INTERVAL))))
     except ValueError:
-        interval = 300.0
+        interval = DEFAULT_GH_LIMIT_INTERVAL
     if now - float(GH_LIMIT_CACHE.get("at", 0.0)) < interval:
         return str(GH_LIMIT_CACHE.get("line", "gh: unavailable"))
-    query = '.resources.core | "\\(.used)/\\(.limit) remaining \\(.remaining) reset \\(.reset | strflocaltime(\"%Y-%m-%d %H:%M:%S %Z\"))"'
+    # gh pr list・view は GraphQL を使うので、core と graphql の両方を出す。remaining・reset は少ないほう
+    query = (
+        '.resources as $r | (if $r.graphql.remaining < $r.core.remaining then "graphql" else "core" end) as $k'
+        ' | "\\($r.core.used)/\\($r.core.limit) graphql \\($r.graphql.used)/\\($r.graphql.limit)'
+        ' remaining \\($r[$k].remaining) reset \\($r[$k].reset | strflocaltime(\"%Y-%m-%d %H:%M:%S %Z\"))"'
+    )
     try:
         result = subprocess.run(
             ["gh", "api", "rate_limit", "--jq", query],
@@ -1493,8 +1504,8 @@ def main() -> int:
     global PROMPT_SEND_NOTICE, PROMPT_SEND_NOTICE_AT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--interval", type=float, default=3.0, help="agent refresh seconds (default 3)")
-    ap.add_argument("--review-interval", type=float, default=None, help="cross-review refresh seconds (default: AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL or 30)")
-    ap.add_argument("--busy-review-interval", type=float, default=None, help="cross-review refresh seconds while a review is running (default: AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL or 10)")
+    ap.add_argument("--review-interval", type=float, default=None, help="cross-review refresh seconds (default: AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL or 60)")
+    ap.add_argument("--busy-review-interval", type=float, default=None, help="cross-review refresh seconds while a review is running (default: AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL or 30)")
     ap.add_argument("--once", action="store_true", help="print once and exit")
     args = ap.parse_args()
 
@@ -1591,8 +1602,8 @@ def main() -> int:
         print(frame(reviews))
         return 0
 
-    review_interval = positive_interval(args.review_interval, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30.0)
-    busy_review_interval = positive_interval(args.busy_review_interval, "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL", 10.0)
+    review_interval = positive_interval(args.review_interval, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", DEFAULT_REVIEW_INTERVAL)
+    busy_review_interval = positive_interval(args.busy_review_interval, "AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL", DEFAULT_BUSY_REVIEW_INTERVAL)
     reviews = ReviewStatus(review_interval, busy_review_interval)
     task_view_all = False
     task_offset = 0

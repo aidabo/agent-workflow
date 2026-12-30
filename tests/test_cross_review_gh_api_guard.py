@@ -1,3 +1,5 @@
+import time
+import os
 import json
 import sys
 import subprocess
@@ -15,6 +17,12 @@ from gh_api_guard import ApiLockTimeout, GitHubApiCooldown, cooldown_reason, run
 
 
 class GitHubApiGuardTests(unittest.TestCase):
+    def setUp(self):
+        # 回数の試験では、使い切った時刻の照会（rate_limit_reset_at）を外す（S1 の試験は別のクラス）
+        patcher = patch("gh_api_guard.rate_limit_reset_at", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_cooldown_reason_handles_legacy_state_without_reason(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / "gh-rate-limit.json"
@@ -157,6 +165,55 @@ class GitHubApiGuardTests(unittest.TestCase):
         self.assertEqual(saved["timeout_failures"], 2)
         self.assertEqual(saved["cooldown_seconds"], 45)
 
+
+
+class RateLimitResetTest(unittest.TestCase):
+    """2026-12-30 S1: after a primary rate limit, wait until GitHub's reset time."""
+
+    def _limited(self):
+        return subprocess.CompletedProcess([], 1, stdout="", stderr="API rate limit exceeded for user")
+
+    def test_rate_limit_waits_until_reset_time(self):
+        import gh_api_guard
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("gh_api_guard.state_dir", return_value=Path(tmp)), \
+                patch("gh_api_guard.subprocess.run", return_value=self._limited()), \
+                patch("gh_api_guard.rate_limit_reset_at", return_value=time.time() + 1200):
+            run_gh(["gh", "pr", "list"], capture_output=True, text=True, timeout=1)
+            state = json.loads((Path(tmp) / "gh-rate-limit.json").read_text())
+        self.assertGreaterEqual(state["cooldown_seconds"], 1200)
+        self.assertLessEqual(state["cooldown_seconds"], 1210)
+        self.assertEqual(state["reason"], "rate_limit")
+
+    def test_reset_wait_is_capped(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, {"CR_GH_RATE_LIMIT_RESET_MAX_SECONDS": "600"}), \
+                patch("gh_api_guard.state_dir", return_value=Path(tmp)), \
+                patch("gh_api_guard.subprocess.run", return_value=self._limited()), \
+                patch("gh_api_guard.rate_limit_reset_at", return_value=time.time() + 7200):
+            run_gh(["gh", "pr", "list"], capture_output=True, text=True, timeout=1)
+            state = json.loads((Path(tmp) / "gh-rate-limit.json").read_text())
+        self.assertEqual(state["cooldown_seconds"], 600)
+
+    def test_secondary_limit_without_reset_keeps_exponential_backoff(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("gh_api_guard.state_dir", return_value=Path(tmp)), \
+                patch("gh_api_guard.subprocess.run", return_value=self._limited()), \
+                patch("gh_api_guard.rate_limit_reset_at", return_value=None):
+            run_gh(["gh", "pr", "list"], capture_output=True, text=True, timeout=1)
+            state = json.loads((Path(tmp) / "gh-rate-limit.json").read_text())
+        self.assertEqual(state["cooldown_seconds"], 60)
+
+    def test_reset_query_reads_only_exhausted_resources(self):
+        import gh_api_guard
+        with patch("gh_api_guard.subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="1767060000\n", stderr="")) as run:
+            self.assertEqual(gh_api_guard.rate_limit_reset_at(), 1767060000.0)
+        query = run.call_args.args[0][-1]
+        self.assertIn(".remaining == 0", query)
+        self.assertIn("(.core, .graphql, .search)", query)
+        self.assertNotIn(".resources[]", query)
+        with patch("gh_api_guard.subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")):
+            self.assertIsNone(gh_api_guard.rate_limit_reset_at())
 
 if __name__ == "__main__":
     unittest.main()

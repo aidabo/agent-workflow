@@ -226,6 +226,21 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn(STATUS.RED + STATUS.BOLD, STATUS.color_gh_limit_line("gh: 5000/5000 remaining 0 reset now"))
         self.assertNotIn(STATUS.RED, STATUS.color_gh_limit_line("gh: 100/5000 remaining 4900 reset now"))
 
+    def test_review_poll_defaults_are_rate_limit_friendly(self):
+        # S1（2026-12-30）: 30/10 秒 → 60/30 秒、rate_limit の照会は 5 → 15 分
+        self.assertEqual(STATUS.DEFAULT_REVIEW_INTERVAL, 60.0)
+        self.assertEqual(STATUS.DEFAULT_BUSY_REVIEW_INTERVAL, 30.0)
+        self.assertEqual(STATUS.DEFAULT_GH_LIMIT_INTERVAL, 900.0)
+
+    def test_gh_limit_query_reports_core_and_graphql(self):
+        STATUS.GH_LIMIT_CACHE.update({"at": 0.0, "line": "gh: unavailable"})
+        completed = subprocess.CompletedProcess([], 0, stdout="1/5000 graphql 2/5000 remaining 4999 reset now\n", stderr="")
+        with patch.object(STATUS.subprocess, "run", return_value=completed) as run:
+            STATUS.gh_limit_line()
+        query = run.call_args.args[0][-1]
+        self.assertIn("$r.graphql.used", query)
+        self.assertIn("$r.core.used", query)
+
     def test_review_poll_intervals_default_to_balanced_values_and_support_environment_overrides(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(STATUS.positive_interval(None, "AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL", 30), 30)

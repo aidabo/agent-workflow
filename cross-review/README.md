@@ -65,7 +65,7 @@ gh pr list --label workflow:needs-you
 
 monitor用PR一覧cacheは`$STATE_DIR/status-cache/`へrepository別・0600で保存する。GitHub取得がtimeoutするか失敗した場合だけstale cacheを使用し、黄色い`GitHub stale cache`行を表示する。rate-limit cooldown中は残り時間と自動再試行、cacheがある場合は最古データの経過時間を表示し、cacheを使うrepositoryごとのGitHub API呼び出しを行わない。残り時間が0になるとmonitorの次回pollで再取得し、watchも次回cron巡回で再開する。timeoutは既定12秒で`CR_GH_TIMEOUT`、cache期限は既定24時間で`CROSS_REVIEW_CACHE_MAX_AGE_SECONDS`から変更できる。
 
-定期監視・status表示・merge gate のPR読み取りはGitHub REST APIを使う。PRコメント投稿もRESTを使い、cronによるGraphQL API枠の消費を避ける。REST APIにもGitHubの利用制限がある。rate limit応答を受けたら、共有state (`$STATE_DIR/gh-rate-limit.json`) にcooldownを記録し、monitor・watch・merge gate・label/comment同期からのGitHub要求を止める。初回は60秒待ち、解除後に再度制限された場合は待ち時間を指数的に延ばす（既定最大30分）。ghコマンド実行中にtimeoutした場合も、rate limitとは別の短い共有cooldownを設定する（初回30秒、既定最大5分）。monitorは取得済みPR一覧cacheを表示し、watchはPR一覧の再取得を飛ばす。通常のmonitor/watch更新間隔は変わらず、正常時の定期確認は遅らせない。`CR_GH_RATE_LIMIT_BACKOFF_SECONDS` と `CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS` でrate limit待機を、`CR_GH_TIMEOUT_BACKOFF_SECONDS` と `CR_GH_TIMEOUT_BACKOFF_MAX_SECONDS` で実行timeout時の待機を調整できる。
+定期監視・status表示・merge gate のPR読み取りはGitHub REST APIを使う。PRコメント投稿もRESTを使い、cronによるGraphQL API枠の消費を避ける。REST APIにもGitHubの利用制限がある。rate limit応答を受けたら、共有state (`$STATE_DIR/gh-rate-limit.json`) にcooldownを記録し、monitor・watch・merge gate・label/comment同期からのGitHub要求を止める。初回は60秒待ち、解除後に再度制限された場合は待ち時間を指数的に延ばす（既定最大30分）。使い切ったとき（core・graphql・search の remaining が 0）は、GitHub が戻す時刻まで待つ（上限`CR_GH_RATE_LIMIT_RESET_MAX_SECONDS`、既定3600秒＝60分）。ghコマンド実行中にtimeoutした場合も、rate limitとは別の短い共有cooldownを設定する（初回30秒、既定最大5分）。monitorは取得済みPR一覧cacheを表示し、watchはPR一覧の再取得を飛ばす。通常のmonitor/watch更新間隔は変わらず、正常時の定期確認は遅らせない。`CR_GH_RATE_LIMIT_BACKOFF_SECONDS`・`CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS`・`CR_GH_RATE_LIMIT_RESET_MAX_SECONDS` でrate limit待機を、`CR_GH_TIMEOUT_BACKOFF_SECONDS` と `CR_GH_TIMEOUT_BACKOFF_MAX_SECONDS` で実行timeout時の待機を調整できる。
 
 cooldown状態はローカルmachineのstate directory単位で共有する。複数machineが同じGitHub accountを使う場合、各machineは自身で最初のrate limit応答またはgh実行timeoutを受けた後にcooldownへ入る。残り秒数と理由の確認は`CR_STATE_DIR="$STATE_DIR" python3 "$CROSS_REVIEW_HOME/pr_metadata.py" --cooldown-remaining`と`--cooldown-reason`を使う。`gh_api_guard.py -- gh ...` 経由の呼び出しはcooldown中に終了コード75を返す。手動解除は原因が解消したことを確認した後に`rm "$STATE_DIR/gh-rate-limit.json"`。
 
@@ -197,7 +197,7 @@ PR のコードはこの PC でテストとして実行され（`.env` も見え
 旧10-agent-toolsの完了履歴は、MERGED/CLOSED行と`status.sh <repo> <PR>`の履歴表示に限り読み取り専用でfallbackする。workspaceごとの`.agent-tools/reviews/`を自動検出し、`LEGACY_STATE_DIR` / `LEGACY_REPORT_DIR`で上書きできる。`LEGACY_FALLBACK=0`で無効化できる。新規reviewの判定には使わない。
 
 すべてこの PC のファイル（と GitHub の PR コメント）で、agent-tools のリポジトリには入れない（公開リポジトリなので、
-private リポジトリのコードを引用するレビューを載せない）。エージェントのセッションが切れても、PC・WSL を再起動しても残る。cron が毎分見直すので、
+private リポジトリのコードを引用するレビューを載せない）。エージェントのセッションが切れても、PC・WSL を再起動しても残る。cron が 2 分ごとに見直すので、
 途中で止まったレビュー（`.done` が無い）は次の巡回でやり直し、作者が対応していない inbox は新しいセッションに送り直す。
 
 ## 作者の判定（→ レビュアー）
@@ -217,7 +217,7 @@ label値は `claude`、`codex`、`deepseek` のいずれかに限定されます
 ## インストール（cron の巡回）
 
 ```bash
-./install.sh              # 毎分の巡回（watch.sh）を cron に入れ、足りないものを確認して表示する
+./install.sh              # 2 分ごと（CR_WATCH_CRON_MINUTES）の巡回（watch.sh）を cron に入れ、足りないものを確認して表示する
 ./install.sh --check      # 確認だけ（何も変えない）
 ./install.sh --uninstall  # 巡回を外す（レビュー結果・設定は残す）
 # jibunsee-react などの package.json からは: yarn cross-review:install
