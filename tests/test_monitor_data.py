@@ -1759,6 +1759,11 @@ class MonitorDataTests(unittest.TestCase):
         task = {"task_id": "t1", "plan_id": "p1", "state": "idle", "task_status": "ready"}
         text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0])
         self.assertIn("指摘が残ったままマージ", text)
+        task.update({"state": "done", "task_status": "done"})                 # all tasks finished: still told
+        self.assertIn("指摘が残ったままマージ", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
+        plan["ai_review"]["findings_acknowledged_at"] = "2026-12-30T00:00:00+00:00"  # the person looked: gone
+        self.assertNotIn("指摘が残ったままマージ", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
+        plan["ai_review"].pop("findings_acknowledged_at")
         plan["ai_review"]["findings_at_merge"] = {}
         self.assertNotIn("指摘が残ったままマージ", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
 
