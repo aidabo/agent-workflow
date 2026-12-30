@@ -969,8 +969,11 @@ def command_advance(args: argparse.Namespace) -> int:
             continue
         pr = task.get("pr")
         repo = task.get("repo")
-        if not isinstance(repo, str) or not repo or (pr is not None and task.get("closed_pr_cancelled") == pr):
-            continue  # the bot already ended this task for this closed PR
+        if not isinstance(repo, str) or not repo:
+            continue
+        if (pr is not None and task.get("closed_pr_cancelled") == pr
+                and task.get("lifecycle_status") == "cancelled"):
+            continue  # ended by the bot for this closed PR; once resumed, the PR is followed again (reopen → merge)
         if not isinstance(pr, int):
             if task.get("phase") not in {"code_human_review", "code_review"} and task.get("task_status") != "ready_for_review":
                 continue

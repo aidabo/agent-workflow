@@ -2263,6 +2263,17 @@ class StatusTests(unittest.TestCase):
             finally:
                 os.environ["PATH"] = previous_path
             self.assertEqual(json.loads((state / "tasks/loose.json").read_text())["lifecycle_status"], "continue")
+            # the person reopens the same PR and it is merged: the task finishes
+            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"closed\",\"merged_at\":\"2026-01-02T00:00:00Z\",\"merge_commit_sha\":\"" + "c" * 40 + "\"}'\n")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    main(["advance", "--workspace", tmp])
+            finally:
+                os.environ["PATH"] = previous_path
+            merged = json.loads((state / "tasks/loose.json").read_text())
+            self.assertEqual(merged["task_status"], "done")
+            self.assertEqual(merged["merged_at"], "2026-01-02T00:00:00Z")
             for name in ("planned", "owned", "coding"):  # a plan/agent owns it, or not a design task: a person decides
                 self.assertEqual(json.loads((state / f"tasks/{name}.json").read_text())["lifecycle_status"], "continue")
 
