@@ -9,10 +9,6 @@
 
 Phase 0の権限inventory・token状態機械・monitor/@orch表示契約・rate-control参照・段階rollout matrix・decision gateと引継ぎ条件は、[artifact index](phase0-artifacts-index.md)から辿る。導入判断は未決であり、plan approvalはdocs作成/review範囲のみを承認する。#242は計画草案review用であり、実成果物は別PRのcross-review完了までPhase 0完了としない。
 
-### Phase 0 成果物bundle
-
-Phase 0の権限inventory・token状態機械・monitor/@orch表示契約・rate-control参照・段階rollout matrix・decision gateと引継ぎ条件は、[artifact index](phase0-artifacts-index.md)から辿る。導入判断は未決であり、plan approvalはdocs作成/review範囲のみを承認する。#242は計画草案review用であり、実成果物は別PRのcross-review完了までPhase 0完了としない。
-
 - 背景: GitHub App移行は本実装を伴うと高リスクになるため、先に設計・検証だけを独立したPhase 0として確定する。
 - 問題: 既存計画でhigh-risk境界と成果物の所在が十分に分離されず、plan approve前にdocs PRとcross-reviewが必要な理由が分かりにくかった。
 - 期待結果: Phase 0のdocs・diagram・検証計画を先にレビュー可能な形で作成し、本実装は別high-risk計画として明示的に分離する。
@@ -36,11 +32,10 @@ Phase 0の権限inventory・token状態機械・monitor/@orch表示契約・rate
 - webhook・自動merge・Contents write
 - 本実装の開始
 
-### 現在のreview状態
+### Plan status
 
-- status: `approved`
-- 未完了review: codex
-- docs PR: https://github.com/aidabo/agent-workflow/pull/242
+- plan status: `approved` for Phase 0 docs and review work only; this is not GitHub App rollout approval.
+- Artifact PR review status and next actor are tracked in the [Phase 0 decision record](phase0-decision-record.md).
 
 ### 制約
 

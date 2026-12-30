@@ -8,7 +8,7 @@
 |---|---|
 | workflow plan approval | approved（docs/review作業の範囲） |
 | GitHub App rollout decision | 保留。G0/G1 evidence待ち |
-| plan draft PR #242 | canonical summaryではopen、Codex review未完了。remote状態はAPI/SSH DNS障害で未確認。#242を変更・mergeした扱いにしない |
+| plan draft PR #242 | merged。remoteで確認済み。canonical cross-review metadataはCodex reviewer不足の`needs_human`であり、mergeをreview承認とみなさない |
 | decision owner/date | G1判断時に人が記録。現時点では未記入 |
 | measurement window / machine / repo / tenant | 先行inventoryに従って全対象を記録。t01/live設定、観測外期間等の未確認を成功扱いしない |
 | thresholds / request budget | `cost-effectiveness.md` のG0前・G1前基準。実測を始める前に必要項目を記入 |
@@ -39,7 +39,14 @@ G0/G1の正式条件は先行 [cost-effectiveness](../plan-interview-2c874345-15
 
 ## Artifact PR / review record
 
-- Plan draft PR #242はplan review用であり、このdecision/artifact内容をそのbranchへpushしない。canonical summaryはCodex review未完了を示す。#242のreview状態とmergeはremote metadataで確認し、実成果物PRへ流用しない。
-- 実成果物はplan approval後に作成した別branch・別PRでcross-reviewする。review reportは同じPR HEADに紐づけ、changes requested / missing reviewerがある間はmerge-readyまたはPhase 0 completeとしない。
-- 実成果物PR URL/number、reviewer別status、reviewed HEAD、human disposition、残余riskはPRが確認可能になってから追記する。秘密値やtokenは記録しない。
+- この表をPR/review状態の正本とする。`workflow.json.docs_pr`は計画草案PR #242のみを示す。artifact PR #284/#286をmanifestへ手動追加しても、`agent-status workflow-artifacts`の再生成時に消えるため、追跡情報はこのdecision recordに記録する。
+
+| Role | PR / state | Reviewed HEAD / review state | Next actor |
+|---|---|---|---|
+| Plan approval docs | #242 MERGED | canonical cross-review metadataはCodex reviewer不足の`needs_human`。mergeをreview承認とみなさない | 人が不足reviewをどう扱うか判断。#242 branchは再利用しない |
+| Initial Phase 0 artifacts | #284 MERGED (2026-12-30 09:15:18 UTC) | `762db2397ef3d9bbd2a08cc3a3c69403919a8432`。Claude/DeepSeek CHANGES_REQUESTED、Codex未review | このmergeをPhase 0完了としない |
+| Corrected artifact follow-up | [#286 OPEN](https://github.com/aidabo/agent-workflow/pull/286) | Last completed review HEAD `c8f1f4131b062a85b99ee4679255310468f6ec21`: Claude APPROVE、DeepSeek APPROVE、Codex pending。さらにdocsを更新したため、現HEADは全reviewer再確認待ち | Claude/DeepSeek/CodexがPRの最新HEADをreview。全必要reviewが同一HEADで揃うまでmerge-readyにしない |
+
+- #284の指摘は#286で修正済み。新しい指摘があれば#286のbranchで対応し、HEAD変更後は全reviewerの結果を取り直す。
+- 秘密値やtokenを記録しない。human dispositionと残余riskは不足reviewの扱いを人が判断した後に追記する。
 - PRのmergeは人の操作とする。本taskはPR作成・review追跡を準備し、mergeを実行しない。
