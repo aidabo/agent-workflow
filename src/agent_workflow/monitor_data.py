@@ -733,12 +733,35 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
                     body.append(line)
                     line = f"      {extra}"
             body.append(line)
+    body = [wrapped for line in body for wrapped in
+            (workflow_wrap_command(line, width) if line.startswith("    → ") or line.startswith("      詳細:") else [line])]
     capacity = max(0, max_lines - 2)
     max_offset = max(0, len(body) - capacity)
     offset = min(max(0, offset), max_offset)
     column_header = "  ".join((cell("状態", 10), cell("ID", 16), cell("内容", title_width),
                                cell("段階", stage_width), "次にやること"))
     return ([header, column_header] + body[offset:offset + capacity])[:max_lines], max_offset
+
+
+def workflow_wrap_command(line: str, width: int, indent: str = "      ") -> list[str]:
+    """Wrap a `→` command line within width; prefer spaces, hard-break long IDs."""
+    out: list[str] = []
+    while display_width(line) > width:
+        used, cut, space = 0, 0, 0
+        for index, char in enumerate(line):
+            used += display_width(char)
+            if used > width:
+                break
+            cut = index + 1
+            if char == " " and index > len(indent):
+                space = index
+        if cut <= len(indent):
+            break
+        split = space if space > len(indent) else cut
+        out.append(line[:split].rstrip())
+        line = indent + line[split:].lstrip()
+    out.append(line)
+    return out
 
 
 WORKFLOW_GROUP_BADGES = {"Needs you": "あなたの番", "Active": "進行中", "Queued": "待ち", "Done": "完了"}
@@ -754,14 +777,15 @@ def workflow_item_stage(kind: str, record: dict, group: str, next_step: str) -> 
         review = record.get("ai_review") if isinstance(record.get("ai_review"), dict) else {}
         if record.get("status") == "approved":
             return 5 if group == "Done" else 4
-        if "plan approve" in next_step or "assign" in next_step:
+        if ("plan approve" in next_step or "assign" in next_step or "docs PR確認→merge" in next_step
+                or review.get("status") == "approved"):
             return 3
         if review.get("status") in {"in_review", "reviewing", "pending", "needs_human", "changes_requested"} \
                 or "review" in next_step:
             return 2
         return 1
     if record.get("plan_work"):
-        return 2 if "review" in str(record.get("task_id") or "") else 1
+        return 2 if str(record.get("task_id") or "").startswith("plan-work-review-") else 1
     if group == "Done" or record.get("pr"):
         return 5
     if "plan承認" in next_step:
@@ -814,6 +838,7 @@ def workflow_next_label(next_step: str, agent: str = "") -> str:
     if not marker:
         actor, action = "", next_step
     who = {"人": "あなた", "bot": "bot"}.get(actor, agent if agent and agent not in {"—", "-"} else "agent")
+    action = re.sub(r"\s*[（(]plan=[^）)]*[）)]\s*$", "", action)
     short = next((label for needle, label in WORKFLOW_NEXT_SHORT if needle in action), action)
     return f"{who}: {short}"
 
@@ -1098,7 +1123,12 @@ def workflow_attention_actions(requirements: list[dict], plans: list[dict], task
                 fields[kind] = value
         plan = next((p for p in plans if key == ("plan", p.get("plan_id"))), None)
         if plan is not None and merged_before_review_complete(plan):
-            command = "monitorで i キー → 不足レビューを依頼（保留なら詳細を見て判断）"
+            review = plan.get("ai_review") if isinstance(plan.get("ai_review"), dict) else {}
+            missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
+            if len(missing) == 1:
+                command = "monitorで i キー → 不足レビューを依頼（保留なら詳細を見て判断）"
+            else:
+                command = f"不足レビュー{len(missing)}件は人が手配（詳細: @orch summary --plan-id {copyable_id(key[1])}）"
         elif "操作" in fields and fields["操作"].startswith(("@orch", "agent-status")):
             command = fields["操作"]
         elif "docs PR未作成・内容確認" in fields:
@@ -1116,7 +1146,7 @@ def workflow_attention_actions(requirements: list[dict], plans: list[dict], task
         url = fields.get("GitHub docs") or fields.get("成果物PR") or ""
         detail = f"@orch summary --plan-id {copyable_id(key[1])}" if key[0] == "plan" else ""
         actions[key] = {"command": command, "url": url if url.startswith("https://") else "",
-                        "detail": "" if command == detail else detail}
+                        "detail": "" if detail in command else detail}
     return actions
 
 
@@ -1592,7 +1622,7 @@ def workflow_human_action_line(plan_records: list[dict]) -> str | None:
     blocked_reason = str(blocked.get("reason") or "停止理由の解消")
     if "dirty_files=" in blocked_reason:
         return f"  人の操作: dirty fileをcommit/stashして再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
-    reason = short_text(blocked_reason, 240)
+    reason = short_text(stop_reason_ja(blocked_reason) or blocked_reason, 240)
     return f"  人の操作: {reason}の解消後に再試行 | agent-status workflow-pipeline-advance --retry --plan-id {plan_id}"
 
 

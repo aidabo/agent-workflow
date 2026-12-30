@@ -1866,6 +1866,40 @@ class MonitorDataTests(unittest.TestCase):
         detail = "\n".join(workflow_attention_entries([], [plan], [], 180)[("plan", "plan-one")])
         self.assertIn("停止理由: something unexpected", detail)
 
+    def test_reviewed_plan_waiting_for_docs_merge_is_at_approval_stage(self):
+        plan = {"plan_id": "plan-one", "status": "draft", "workflow_contract": "v1", "title": "Docs",
+                "ai_review": {"status": "approved", "pr_state": "OPEN"}, "task_ids": ["task-one"]}
+        task = {"task_id": "task-one", "plan_id": "plan-one", "pipeline_managed": True,
+                "state": "idle", "task_status": "ready"}
+        main = next(line for line in workflow_list_lines([], [plan], [task], 180, 10)[0]
+                    if line.startswith("あなたの番"))
+        self.assertIn("[承認]", main)
+        self.assertIn("あなた: docs PRをマージ", main)
+
+    def test_multiple_missing_reviewers_do_not_point_to_i_key(self):
+        plan = {"plan_id": "plan-one", "status": "draft", "title": "Docs",
+                "ai_review": {"status": "needs_human", "pr_state": "MERGED",
+                              "missing_reviewers": ["codex", "claude"]},
+                "workflow_automation": {"blocked": {"source": "plan_review", "reason": "x"}}}
+        rendered = "\n".join(workflow_list_lines([], [plan], [], 180, 10)[0])
+        self.assertNotIn("i キー", rendered)
+        self.assertIn("人が手配", rendered)
+        self.assertIn("@orch summary --plan-id plan-one", rendered)
+
+    def test_next_label_strips_plan_id_suffix_and_command_line_wraps(self):
+        from agent_workflow.monitor_data import workflow_next_label, workflow_wrap_command
+        self.assertEqual(workflow_next_label("bot · 何か（plan=plan-interview-abc）"), "bot: 何か")
+        plan_id = "plan-interview-052fca37-f88a-48dc-b836-21af0fbadccc"
+        lines = workflow_wrap_command(f"    → @orch plan approve {plan_id}", 40)
+        self.assertTrue(all(display_width(line) <= 40 for line in lines))
+        self.assertGreater(len(lines), 1)
+        self.assertIn(plan_id, "".join(line.strip() for line in lines))
+        plan = {"plan_id": plan_id, "status": "draft", "workflow_contract": "v1", "title": "Docs",
+                "ai_review": {"status": "approved", "pr_state": "MERGED"}, "task_ids": ["t"]}
+        task = {"task_id": "t", "plan_id": plan_id, "pipeline_managed": True, "state": "idle", "task_status": "ready"}
+        rendered = workflow_list_lines([], [plan], [task], 90, 20)[0]
+        self.assertTrue(all(display_width(line) <= 90 for line in rendered))
+
     def test_taskless_reviewed_plan_asks_human_for_draft_request(self):
         plan = {"plan_id": "plan-one", "status": "draft", "workflow_contract": "v1",
                 "ai_review": {"status": "approved", "pr_state": "MERGED"}}
