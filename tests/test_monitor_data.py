@@ -1540,6 +1540,7 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("revision再レビュー", rendered)
         self.assertIn("Tracking missing", rendered)
         self.assertIn("lifecycle_status", rendered)
+        self.assertIn("agent-status task-track", rendered)
         self.assertIn("Plan missing", rendered)
         self.assertIn("planの作成/登録", rendered)
 

@@ -1131,7 +1131,13 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
         elif task.get("state") not in {"done", "busy"} and task.get("task_status") not in {"done", "in_progress"} \
                 and not task.get("agent") and task.get("plan_work") is not True and task.get("pipeline_managed"):
             reason = unassigned_reason(task, tasks_by_id, plans_by_id, tasks)
-            if reason != "空きagent待ち" and not reason.startswith(("依存待ち=", "revision-review=pending", "plan=draft")):
+            if reason == "tracking=missing":
+                # 古い設計 task: 続けるか止めるかと次の行動を書けば、また割り当てられる
+                workspace = shlex.quote(str(Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())).expanduser().resolve()))
+                entries[("task", task_id)] = workflow_attention_entry(
+                    label, "確認", f"agent-status task-track --workspace {workspace} --task-id {copyable_id(task_id)} "
+                    "--lifecycle-status continue --next-action '次の行動'", width)
+            elif reason != "空きagent待ち" and not reason.startswith(("依存待ち=", "revision-review=pending", "plan=draft")):
                 entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
     return entries
 

@@ -293,6 +293,7 @@ plan IDを持たないpipeline管理外のlegacy taskは、広いpaneのartifact
 life または next_action が欠落した非cross-reviewの設計taskは tracking=missing として割当待ちにし、
 計画欄の次操作を lifecycle_statusとnext_actionを記録 にする。設計だけ作られて継続・停止が不明な
 課題（例: Social Push Relay）をmonitorから消さず、再開・停止の判断を追跡する。
+記録は `agent-status task-track --workspace <ws> --task-id <id> --lifecycle-status continue|paused|blocked|cancelled|done --next-action '<次の行動>'` で書く（割り当て前の task だけ。monitor の行にこのコマンドを出す）。continue にすれば割り当て対象に戻る。
 
 ## 表示すべき状態
 

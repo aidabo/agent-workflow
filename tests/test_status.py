@@ -2127,6 +2127,30 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", "manual-task"]), 0)
             self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "orch-task", "--agent", "codex"]), 0)
 
+    def test_task_track_fills_missing_tracking_so_an_old_design_task_can_be_assigned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "plan-1",
+                                   "--title", "Test", "--requirement", "Do thing"]), 0)
+            self.assertEqual(main(["task-create", "--workspace", tmp, "--task-id", "task-1",
+                                   "--plan-id", "plan-1", "--summary", "Summary", "--goal", "Goal"]), 0)
+            self.assertEqual(main(["plan-approve", "--workspace", tmp, "--plan-id", "plan-1"]), 0)
+            path = Path(tmp) / ".agent-workflow/state/tasks/task-1.json"
+            task = json.loads(path.read_text())
+            task["phase"] = "docs"
+            task.pop("lifecycle_status", None)
+            task.pop("next_action", None)
+            path.write_text(json.dumps(task))
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-1", "--agent", "codex"]), 2)
+            self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-1",
+                                   "--lifecycle-status", "continue", "--next-action", " "]), 2)
+            self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-1",
+                                   "--lifecycle-status", "continue", "--next-action", "設計を続ける"]), 0)
+            tracked = json.loads(path.read_text())
+            self.assertEqual((tracked["lifecycle_status"], tracked["next_action"]), ("continue", "設計を続ける"))
+            self.assertEqual(main(["assign", "--workspace", tmp, "--task-id", "task-1", "--agent", "codex"]), 0)
+            self.assertEqual(main(["task-track", "--workspace", tmp, "--task-id", "task-1",
+                                   "--lifecycle-status", "paused", "--next-action", "x"]), 2)
+
     def test_unassign_clears_current_task_but_does_not_unassign_active_work(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main([
