@@ -109,8 +109,8 @@ flowchart TD
   P -->|COMMENTあり・S3の条件を満たす| A
   P -->|CHANGES_REQUESTED| F[plan-work follow-up task<br/>label=workflow:changes-requested]
   F -->|同じPRの新HEAD| P
-  P -->|review完了前にdocs PRがMERGED| H[ai_review.status=needs_human<br/>cross_review_status=pending<br/>plan.status=draft]
-  P -->|review上限・判定不能| H
+  P -->|人がdocs PRをmerge（review途中でも）| HPR
+  P -->|review上限・判定不能| H[ai_review.status=needs_human<br/>plan.status=draft]
   H --> S["@orch summary --plan-id plan-id<br/>head・missing reviewers・promptを確認"]
   S --> R[merged HEADをread-only review<br/>monitor iまたはprompt貼付]
   R --> Y[review metadataをworkflow-review-syncで同期]
@@ -119,7 +119,7 @@ flowchart TD
   Y -->|全report完了・COMMENTあり| C
   A --> G{auto_plan_to_assign=true?}
   G -->|no| M[人がdocs PRをmerge]
-  M --> HP[agent-status plan-approve --plan-id PLAN_ID]
+  M --> HPR
   G -->|yes| RISK{risk low/medium?}
   RISK -->|yes| AP[controllerがplan approve]
   RISK -->|no: high/unknown| RH[ai_review.status=needs_human<br/>cross_review_status=approved<br/>plan.status=draft<br/>blocked.retryable=false]
@@ -128,8 +128,9 @@ flowchart TD
   HR -->|PRがMERGED| HPR[botがmergeを承認とみなす]
   HM -->|PRがMERGED| HPR
   HPR --> HPA[botがplan approve]
+  HPA -->|失敗 blocked.source=docs_pr_merge| HF[人が原因を直して --retry]
+  HF --> HPA
   AP --> READY[approved planのtaskがready]
-  HP --> READY
   HPA --> READY
   C --> HC[人がCOMMENT/findingを確認]
   HC -->|修正| F
@@ -137,7 +138,7 @@ flowchart TD
   HA --> HPR
 ```
 
-cross-reviewの結果labelはPRに同期される。`workflow:review-pending`は現行HEADのreport待ち、`workflow:changes-requested`は指摘対応中、`workflow:reviewed`（橙）は全report完了だがCOMMENTがあり人の判断待ち、`workflow:approved`は現行HEADを全reviewerが承認、`workflow:needs-you`はreview上限などで人の判断待ちを示す。labelはreview状態の案内であり、GitHubのmerge protectionではない。特に`workflow:approved`だけでplanのrisk gateが済んだことにはならない。`auto_plan_to_assign: true`でhigh/unknown riskならplanは`draft` / `needs_human`のまま停止し、人のrisk確認が必要である。PRがOPENなら先にmergeし、MERGEDを確認後にplan-reviewとplan-approveを続けて実行する。PR上のlabelが`workflow:review-pending`または`workflow:changes-requested`ならreview完了前のmergeを避ける。PR labelとplan状態は別の情報源なので、merge前にmonitorと表の`plan.status` / `ai_review.status`を確認する。
+cross-reviewの結果labelはPRに同期される。`workflow:review-pending`は現行HEADのreport待ち、`workflow:changes-requested`は指摘対応中、`workflow:reviewed`（橙）は全report完了だがCOMMENTがあり人の判断待ち、`workflow:approved`は現行HEADを全reviewerが承認、`workflow:needs-you`はreview上限などで人の判断待ちを示す。labelはreview状態の案内であり、GitHubのmerge protectionではない。特に`workflow:approved`だけでplanのrisk gateが済んだことにはならない。`auto_plan_to_assign: true`でhigh/unknown riskならplanは`draft` / `needs_human`のまま停止し、人のrisk確認が必要である。引き受けるならdocs PRをmergeする（mergeが承認で、botがplan approveする）。review途中でもmergeは承認になるので、まだ承認したくない計画のdocs PRはmergeしない。PR labelとplan状態は別の情報源なので、merge前にmonitorと表の`plan.status` / `ai_review.status`を確認する。
 
 代表的なfieldの組み合わせは次の通り。`workflow_automation.blocked.retryable`はblockがある状態でのみ示す。
 
