@@ -619,12 +619,12 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 担当を選び@orch assign"
         elif status == "approved" and unfinished and merged_with_findings(plan):
             # Merge = approval even with findings left: work goes on, but tell the person once more.
-            group, badge, next_step = "Active", "● APPROVED", "人 · 指摘ありでマージ→docs PRの指摘を確認"
+            group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 指摘ありでマージ→docs PRの指摘を確認"
         elif status == "approved" and unfinished:
             group, badge, next_step = "Active", "● APPROVED", "bot · ready taskを評価"
         elif status == "approved" and merged_with_findings(plan):
             # Finished, but the findings were never looked at: keep the row visible until acknowledged.
-            group, badge, next_step = "Active", "✓ APPROVED", "人 · 指摘ありでマージ→docs PRの指摘を確認"
+            group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 指摘ありでマージ→docs PRの指摘を確認"
         elif status == "approved":
             group, badge, next_step = "Done", "✓ APPROVED", "bot · 完了"
         elif blocked or human_action or review.get("status") == "needs_human":
@@ -860,7 +860,7 @@ WORKFLOW_NEXT_SHORT = (
     ("次の質問を提示", "次の質問を準備中"),
     ("担当を選び@orch assign", "担当を選んで割当"),
     ("ready taskを評価", "次の作業を準備中"),
-    ("指摘ありでマージ", "指摘が残ったままマージ（docs PRで確認→plan-findings-ack）"),
+    ("指摘ありでマージ", "指摘ありでマージ→確認"),
     ("不足review確認", "不足レビューの対応"),
     ("review指摘/COMMENT確認", "レビュー指摘を確認"),
     ("dirty worktree確認", "未コミット変更を片付ける"),
@@ -1108,6 +1108,11 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
             continue
         action = plan_user_action(plan, tasks)
         label = ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
+        if plan.get("status") == "approved" and merged_with_findings(plan):
+            # The command goes on its own → line under the row, so the row text can stay short.
+            entries[("plan", plan_id)] = workflow_attention_entry(
+                label, "操作", f"agent-status plan-findings-ack --plan-id {copyable_id(plan_id)}", width)
+            continue
         if plan.get("status") == "approved":
             command = plan_action_command(action)
             if not auto_assign_enabled and not (command and command.startswith("@orch assign")):
