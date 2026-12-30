@@ -1,3 +1,4 @@
+import select
 import shutil
 import importlib.util
 import json
@@ -841,6 +842,25 @@ class MonitorFrameTests(unittest.TestCase):
             finally:
                 os.close(read_fd)
                 os.close(write_fd)
+            parse = STATUS.parse_answer_keys
+            self.assertEqual(parse("\x1b[200~一行目\n二行目\x1b[201~\r", ""), ("一行目\n二行目", "send", ""))  # paste keeps lines
+            self.assertEqual(parse("\x1b[Aはい", ""), ("はい", None, ""))     # arrow key skipped, text kept
+            self.assertEqual(parse("\x1b[", "あ"), ("あ", None, "\x1b["))     # split sequence carried over
+            self.assertEqual(parse("\x1b[200~途中", ""), ("", None, "\x1b[200~途中"))
+            read_fd, write_fd = os.pipe()
+            try:
+                os.write(write_fd, "答え\rq".encode())              # keys after Enter must not reach the monitor
+                with patch.object(STATUS.sys, "stdout"):
+                    self.assertEqual(STATUS.read_answer_line(read_fd, ["q"], timeout=1), "答え")
+                self.assertFalse(select.select([read_fd], [], [], 0)[0])
+            finally:
+                os.close(read_fd)
+                os.close(write_fd)
+            with patch.object(STATUS, "state_root", return_value=Path(tmp)), \
+                    patch.object(STATUS, "orch_provider_panes", return_value=[]), \
+                    patch.object(STATUS, "read_answer_line") as typed_answer:
+                self.assertIn("決まらない", STATUS.answer_question_in_monitor(0, tmp))  # no pane: no typing first
+                typed_answer.assert_not_called()
             sent = []
             with patch.object(STATUS, "state_root", return_value=Path(tmp)), \
                     patch.object(STATUS, "orch_provider_panes", return_value=[("%1", "t")]), \

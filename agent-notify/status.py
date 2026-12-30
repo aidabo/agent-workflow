@@ -834,30 +834,75 @@ def answer_pane_targets(root: Path, workspace: str) -> list[dict]:
     return targets
 
 
-def read_answer_line(fd: int, header: list[str], *, timeout: float = 600.0) -> str | None:
-    """A one-line answer typed in the monitor: Enter returns it, Esc (or timeout) returns None."""
-    text = ""
-    while True:
-        sys.stdout.write("\033[H\033[J" + "\n".join(header) + "\n\n回答> " + text)
-        sys.stdout.flush()
-        ready, _, _ = select.select([fd], [], [], timeout)
-        if not ready:
-            return None
-        chunk = os.read(fd, 1024).decode(errors="ignore")
-        if chunk == "\x1b":
-            return None                                   # Esc alone: back to the monitor
-        if chunk.startswith("\x1b"):
-            continue                                      # arrow keys etc.: ignored
-        chunk = chunk.replace("\x1b[200~", "").replace("\x1b[201~", "")
-        for char in chunk:
-            if char in "\r\n":
-                return text.strip()
-            if char in "\x7f\x08":
-                text = text[:-1]
-            elif char == "\x03":
+ANSWER_TIMEOUT = 180.0   # the monitor loop (tick, assignment) waits while the answer box is open
+
+
+def parse_answer_keys(data: str, text: str) -> tuple[str, str | None, str]:
+    """Feed raw terminal input to the answer box.
+
+    Returns (text, result, rest): result is "send", "cancel" or None (keep typing); rest is an
+    unfinished escape sequence to prepend to the next read. Bracketed paste keeps newlines.
+    """
+    i = 0
+    while i < len(data):
+        if data.startswith("\x1b[200~", i):                 # pasted text, newlines included
+            end = data.find("\x1b[201~", i + 6)
+            if end < 0:
+                return text, None, data[i:]
+            text += "".join(ch for ch in data[i + 6:end] if ch == "\n" or ch.isprintable()).replace("\r", "\n")
+            i = end + 6
+            continue
+        char = data[i]
+        if char == "\x1b":
+            if i + 1 >= len(data):
+                return text, None, data[i:]                   # maybe Esc alone: decided by the caller
+            if data[i + 1] in "[O":                           # arrow keys etc.: skip the whole sequence
+                j = i + 2
+                while j < len(data) and not ("@" <= data[j] <= "~"):
+                    j += 1
+                if j >= len(data):
+                    return text, None, data[i:]
+                i = j + 1
+                continue
+            return text, "cancel", ""
+        if char in "\r\n":
+            return text, "send", ""
+        if char in "\x7f\x08":
+            text = text[:-1]
+        elif char.isprintable():
+            text += char
+        i += 1
+    return text, None, ""
+
+
+def read_answer_line(fd: int, header: list[str], *, timeout: float = ANSWER_TIMEOUT) -> str | None:
+    """The answer typed in the monitor: Enter returns it, Esc / Ctrl-C / timeout return None."""
+    text, rest = "", ""
+    sys.stdout.write("\033[?2004h")                         # bracketed paste only while the box is open
+    try:
+        while True:
+            shown = text.replace("\n", " ⏎ ")
+            sys.stdout.write("\033[H\033[J" + "\n".join(header) + "\n\n回答> " + shown)
+            sys.stdout.flush()
+            ready, _, _ = select.select([fd], [], [], 0.1 if rest == "\x1b" else timeout)
+            if not ready:
+                if rest == "\x1b":
+                    return None                              # Esc alone
                 return None
-            elif char.isprintable():
-                text += char
+            data = rest + os.read(fd, 4096).decode(errors="ignore")
+            text, result, rest = parse_answer_keys(data, text)
+            if result == "cancel":
+                return None
+            if result == "send":
+                return text.strip()
+    except KeyboardInterrupt:
+        return None
+    finally:
+        sys.stdout.write("\033[?2004l")
+        sys.stdout.flush()
+        while select.select([fd], [], [], 0)[0]:              # leftover keys must not reach the monitor
+            if not os.read(fd, 4096):
+                break
 
 
 def answer_question_in_monitor(fd: int, workspace: str) -> str:
@@ -877,10 +922,15 @@ def answer_question_in_monitor(fd: int, workspace: str) -> str:
         if len(key) != 1 or key not in "123456789" or int(key) > len(targets[:9]):
             return "回答を取消"
         selected = targets[int(key) - 1]
+    if not selected["pane_id"]:
+        return f"{selected['provider']} の @orch bot pane が 1 つに決まらないため回答できません（tmux の pane を確認）"
+    from agent_workflow.monitor_data import CONTROL_CHARS
     columns = shutil.get_terminal_size((120, 24)).columns
-    header = [f"{selected['provider']} の @orch bot からの質問（Enter で送信、Esc で monitor に戻る）", ""]
-    question = selected.get("question") or selected["label"]
-    header += [question[i:i + max(20, columns // 2)] for i in range(0, len(question), max(20, columns // 2))]
+    width = max(20, columns - 2)
+    header = [f"{selected['provider']} の @orch bot からの質問（Enter で送信、Esc で monitor に戻る、貼り付け可）", ""]
+    for raw_line in str(selected.get("question") or selected["label"]).splitlines():
+        line = CONTROL_CHARS.sub("", raw_line)               # the question comes from a record: no terminal control
+        header += [line[i:i + width] for i in range(0, len(line), width)] or [""]
     answer = read_answer_line(fd, header)
     if not answer:
         return "回答を取消（何も送っていません）"
@@ -888,10 +938,11 @@ def answer_question_in_monitor(fd: int, workspace: str) -> str:
         with pane_send_lock(timeout=2.0):
             pane_id = orch_provider_pane(selected["provider"], workspace)   # only an idle, unique pane
             if not pane_id:
-                return f"{selected['provider']} の bot が作業中か画面が開いているため未送信。少し待って o で再送してください"
+                return (f"{selected['provider']} の bot が作業中か画面が開いているため未送信。"
+                        f"少し待って o で再送してください（入力: {short_text(answer, 60)}）")
             ok, detail = send_prompt_to_pane(pane_id, f"（interview {selected['run_id']} への回答）{answer}")
     except TimeoutError:
-        return "他の monitor が送信中のため未送信。もう一度 o を押してください"
+        return f"他の monitor が送信中のため未送信。もう一度 o を押してください（入力: {short_text(answer, 60)}）"
     return (f"回答を {selected['provider']} の bot に送りました" if ok
             else f"送信に失敗: {short_text(detail, 120)}")
 
