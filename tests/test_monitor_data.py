@@ -1753,19 +1753,29 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("依頼済み", rendered)
         self.assertIn("あなたの番 0", rendered)
 
+    def test_manual_assignment_command_wins_over_findings_ack(self):
+        plan = {"plan_id": "p1", "status": "approved", "ai_review": {
+            "approved_by": "docs_pr_merge", "findings_at_merge": {"critic_findings": ["x"]}}}
+        task = {"task_id": "t1", "plan_id": "p1", "phase": "docs", "state": "idle", "task_status": "ready",
+                "agent": None, "pipeline_managed": True, "lifecycle_status": "continue", "next_action": "作る"}
+        text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10, auto_assign_enabled=False)[0])
+        self.assertIn("@orch assign t1", text)
+        self.assertNotIn("plan-findings-ack", text)
+
     def test_plan_merged_with_open_findings_tells_the_person(self):
         plan = {"plan_id": "p1", "status": "approved", "ai_review": {
             "approved_by": "docs_pr_merge", "findings_at_merge": {"critic_findings": ["x"]}}}
         task = {"task_id": "t1", "plan_id": "p1", "state": "idle", "task_status": "ready"}
         text = "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0])
-        self.assertIn("指摘が残ったままマージ", text)
+        self.assertIn("指摘ありでマージ→確認", text)
+        self.assertIn("agent-status plan-findings-ack --plan-id p1", text)   # the command is on its own line
         task.update({"state": "done", "task_status": "done"})                 # all tasks finished: still told
-        self.assertIn("指摘が残ったままマージ", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
+        self.assertIn("指摘ありでマージ→確認", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
         plan["ai_review"]["findings_acknowledged_at"] = "2026-12-30T00:00:00+00:00"  # the person looked: gone
-        self.assertNotIn("指摘が残ったままマージ", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
+        self.assertNotIn("指摘ありでマージ→確認", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
         plan["ai_review"].pop("findings_acknowledged_at")
         plan["ai_review"]["findings_at_merge"] = {}
-        self.assertNotIn("指摘が残ったままマージ", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
+        self.assertNotIn("指摘ありでマージ→確認", "\n".join(workflow_list_lines([], [plan], [task], 220, 10)[0]))
 
     def test_confirmation_waiting_interview_points_to_o_key(self):
         run = {"run_id": "run-one", "state": "awaiting_confirmation", "questions": [], "answers": [],
