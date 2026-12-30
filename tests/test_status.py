@@ -2225,6 +2225,34 @@ class StatusTests(unittest.TestCase):
                 "--summary", "Fix2", "--goal", "Fixed2", "--failure-reason", "again",
             ]), 2)
 
+    def test_advance_cancels_unplanned_unassigned_task_whose_pr_closed_unmerged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            (state / "tasks").mkdir(parents=True)
+            base = {"repo": "example/product", "pr": 7, "phase": "docs", "state": "idle",
+                    "task_status": "ready", "lifecycle_status": "continue"}
+            (state / "tasks/loose.json").write_text(json.dumps({**base, "task_id": "loose", "agent": None}))
+            (state / "tasks/planned.json").write_text(json.dumps({**base, "task_id": "planned", "agent": None, "plan_id": "p"}))
+            (state / "tasks/owned.json").write_text(json.dumps({**base, "task_id": "owned", "agent": "codex"}))
+            fake_bin = Path(tmp) / "fake-bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text("#!/bin/sh\nprintf '%s\\n' '{\"state\":\"closed\",\"merged_at\":null,\"closed_at\":\"2026-01-01T00:00:00Z\"}'\n")
+            gh.chmod(0o755)
+            previous_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{previous_path}"
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    main(["advance", "--workspace", tmp])
+            finally:
+                os.environ["PATH"] = previous_path
+            loose = json.loads((state / "tasks/loose.json").read_text())
+            self.assertEqual(loose["lifecycle_status"], "cancelled")
+            self.assertIn("PR #7", loose["next_action"])
+            self.assertEqual(loose["pr_outcome"], "closed_unmerged")
+            for name in ("planned", "owned"):  # a plan or an agent still owns it: a person decides
+                self.assertEqual(json.loads((state / f"tasks/{name}.json").read_text())["lifecycle_status"], "continue")
+
     def test_revision_create_can_replace_task_whose_pr_closed_without_merge(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main(["plan-create", "--workspace", tmp, "--plan-id", "p", "--title", "P", "--requirement", "R"]), 0)

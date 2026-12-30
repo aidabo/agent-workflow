@@ -9,7 +9,7 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 
 人の通常の確認は、interview で要件を答えて確かめることのほかは、**計画の承認** と **PR のマージ** の 2 つ。ほかは @orch（controller の tick、60 秒ごと）と agent が進める。
 
-ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、止まった理由が出ている（monitor の「あなたの番」）。**人が計画の docs PR をマージしたら、それを人の承認とみなし、bot が plan approve して割り当てへ進める**（レビューが途中でも。そのときのレビューの状態と指摘は `ai_review.status_at_merge`・`findings_at_merge` に残る。2026-12-30〜）。止めたい計画は docs PR をマージしない。止めるときは `<state root>/automation.disabled` を置く（controller の tick、monitor の自動の割り当て・pane への自動送信、COMMENT の自動承認が止まる。スイッチを確かめられないときも止まる。人が monitor の `i` で送る入力文は止まらない）。
+ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、止まった理由が出ている（monitor の「あなたの番」）。計画に属さず担当 agent もいない task の PR が、マージされずに閉じられたら、bot が `lifecycle_status=cancelled` にして理由を `next_action` に残す（再開は `agent-status task-track --lifecycle-status continue`）。**人が計画の docs PR をマージしたら、それを人の承認とみなし、bot が plan approve して割り当てへ進める**（レビューが途中でも。そのときのレビューの状態と指摘は `ai_review.status_at_merge`・`findings_at_merge` に残る。2026-12-30〜）。止めたい計画は docs PR をマージしない。止めるときは `<state root>/automation.disabled` を置く（controller の tick、monitor の自動の割り当て・pane への自動送信、COMMENT の自動承認が止まる。スイッチを確かめられないときも止まる。人が monitor の `i` で送る入力文は止まらない）。
 
 | 段階 | きっかけ | 動く者 | 人の確認 | 終わり |
 |---|---|---|---|---|

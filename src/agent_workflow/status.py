@@ -915,8 +915,22 @@ def _close_unmerged_pr_task(root: Path, task_path: Path, task_id: str, pr: int,
     with assignment_lock(root):
         current = read_object(task_path, "task")
         already_done = current.get("state") == "done" or current.get("task_status") == "done"
-        if not already_done or current.get("merged_at"):
+        if current.get("merged_at"):
             return None
+        if not already_done:
+            # An unassigned task outside any plan whose PR was closed unmerged has nothing left to do:
+            # the bot ends it with the reason instead of leaving it on the person's list (2026-12-30).
+            if current.get("plan_id") or current.get("agent") or current.get("lifecycle_status") == "cancelled":
+                return None
+            current.update({
+                "lifecycle_status": "cancelled",
+                "next_action": f"PR #{pr} がマージされずに閉じられ、計画にも属していないため bot が終了。再開は agent-status task-track --lifecycle-status continue",
+                "closed_at": pr_data.get("closedAt") or now(),
+                "pr_outcome": "closed_unmerged",
+                "updated_at": now(),
+            })
+            write_assignment_record(task_path, current)
+            return {"task_id": task_id, "pr": pr, "pr_outcome": "closed_unmerged", "lifecycle_status": "cancelled"}
         current.update({
             "merge_waiting": False,
             "closed_at": pr_data.get("closedAt") or now(),
@@ -1003,7 +1017,7 @@ def command_advance(args: argparse.Namespace) -> int:
             if finalized:
                 advanced.append(finalized)
             continue
-        if pr_data.get("state") == "CLOSED" and already_done:
+        if pr_data.get("state") == "CLOSED":
             closed_task = _close_unmerged_pr_task(root, path, task_id, pr, pr_data)
             if closed_task:
                 closed.append(closed_task)
