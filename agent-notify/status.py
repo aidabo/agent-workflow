@@ -783,6 +783,9 @@ def advance_status_command(workspace: str, state_root: str, agents: list[str]) -
 DELIVERED_ASSIGNMENT_IDS: set[str] = set()
 
 
+SAFE_PROVIDER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+
+
 def orch_provider_pane(provider: str, workspace: str) -> str | None:
     """The one idle @orch bot pane of this provider in this workspace (None if busy, dialog open, or unclear)."""
     scope = Path(workspace).expanduser().resolve()
@@ -810,37 +813,48 @@ def interview_reconcile_prompt(run_id: str, at: str) -> str:
             "（monitor の bot が自動で送りました）")
 
 
-def deliver_interview_reconciliation(workspace: str, state_root: str) -> list[str]:
+def deliver_interview_reconciliation(workspace: str, state_root: str | None) -> list[str]:
     """Ask the run's @orch bot to reconcile a human message left unanswered, once per message."""
     from agent_workflow import orch_tick
-    from agent_workflow.monitor_data import interview_answer_needs_reconciliation, last_human_message_at
-    from agent_workflow.status import atomic_write
-    root = Path(state_root)
+    from agent_workflow.monitor_data import (interview_answer_needs_reconciliation, interview_run_records,
+                                             last_human_message_at)
+    from agent_workflow.status import assignment_lock, atomic_write, read_object, state_root as resolve_root
+    root = resolve_root(Path(workspace).expanduser().resolve(), state_root or None)
     if orch_tick.automation_disabled(root):
         return []
+
+    def pending(record: dict) -> str:
+        at = last_human_message_at(record)
+        ok = (interview_answer_needs_reconciliation(record) and at and record.get("reconcile_requested_for") != at
+              and isinstance(record.get("actor"), str) and SAFE_PROVIDER.fullmatch(record["actor"]))
+        return at if ok else ""
+
     sent = []
-    for path in sorted((root / "orchestrator/runs").glob("*.json")):
-        try:
-            run_record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+    for record in interview_run_records(root):
+        if not pending(record):
             continue
-        if not isinstance(run_record, dict) or not interview_answer_needs_reconciliation(run_record):
-            continue
-        at = last_human_message_at(run_record)
-        provider = run_record.get("actor")
-        run_id = str(run_record.get("run_id") or "")
-        if not at or run_record.get("reconcile_requested_for") == at or not isinstance(provider, str) or not run_id:
-            continue
+        run_id = record["run_id"]  # SAFE_ID-checked by interview_run_records
+        path = root / "orchestrator/runs" / f"{run_id}.json"
         with pane_send_lock(timeout=2.0):
-            pane_id = orch_provider_pane(provider, workspace)
+            try:  # re-read under the lock: another monitor may have sent it already
+                fresh = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            at = pending(fresh) if isinstance(fresh, dict) and fresh.get("run_id") == run_id else ""
+            if not at:
+                continue
+            pane_id = orch_provider_pane(fresh["actor"], workspace)
             if not pane_id:
-                continue  # busy or a dialog is open: try again next pass
+                continue  # no single idle bot pane (busy, dialog open, or unclear): stays on the person's list
             ok, _detail = send_prompt_to_pane(pane_id, interview_reconcile_prompt(run_id, at))
-        if ok:
-            run_record["reconcile_requested_for"] = at
-            run_record["reconcile_requested_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
-            atomic_write(path, run_record)
-            sent.append(run_id)
+            if not ok:
+                continue
+            with assignment_lock(root):  # add the flag to the latest record, not to our snapshot
+                latest = read_object(path, "run")
+                latest["reconcile_requested_for"] = at
+                latest["reconcile_requested_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                atomic_write(path, latest)
+        sent.append(run_id)
     return sent
 
 
@@ -1689,7 +1703,7 @@ def main() -> int:
                     except (OSError, subprocess.TimeoutExpired):
                         pass
                     try:
-                        deliver_interview_reconciliation(workflow_workspace, workflow_state_root)
+                        deliver_interview_reconciliation(workflow_workspace, workflow_state_root or None)
                     except (OSError, subprocess.TimeoutExpired, TimeoutError):
                         pass
             finally:
