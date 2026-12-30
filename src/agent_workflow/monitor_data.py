@@ -976,8 +976,14 @@ def stop_reason_ja(reason: object) -> str | None:
 def last_human_message_at(run: dict) -> str:
     messages = run.get("messages") if isinstance(run.get("messages"), list) else []
     last = messages[-1] if messages and isinstance(messages[-1], dict) else {}
-    # orchestrator_queue writes created_at; a message id is not stored, so the time identifies it
-    at = str(last.get("created_at") or last.get("at") or "") if last.get("role") == "human" else ""
+    # The unique command_id identifies the message (two answers can share a created_at second);
+    # older records without it fall back to the time.
+    if last.get("role") != "human":
+        return ""
+    command_id = str(last.get("command_id") or "")
+    if SAFE_ID.fullmatch(command_id):
+        return command_id
+    at = str(last.get("created_at") or last.get("at") or "")
     return at if SAFE_TEXT_AT.fullmatch(at) else ""
 
 

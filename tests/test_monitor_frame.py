@@ -787,7 +787,7 @@ class MonitorFrameTests(unittest.TestCase):
             run_path.write_text(json.dumps({
                 "run_id": "r1", "actor": "deepseek", "state": "awaiting_answer",
                 "messages": [{"role": "agent", "created_at": "2026-12-24T15:01:15+00:00"},
-                             {"role": "human", "created_at": "2026-12-25T05:46:55+00:00"}],
+                             {"role": "human", "created_at": "2026-12-25T05:46:55+00:00", "command_id": "c-1"}],
             }))
             sent = []
             with patch.object(STATUS, "orch_provider_pane", return_value="%9"), \
@@ -797,7 +797,14 @@ class MonitorFrameTests(unittest.TestCase):
                 self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), [])  # once
             self.assertEqual(len(sent), 1)
             self.assertIn("r1", sent[0][1])
-            self.assertEqual(json.loads(run_path.read_text())["reconcile_requested_for"], "2026-12-25T05:46:55+00:00")
+            self.assertEqual(json.loads(run_path.read_text())["reconcile_requested_for"], "c-1")
+            # a second answer in the same second is a new message: it is sent again
+            record = json.loads(run_path.read_text())
+            record["messages"].append({"role": "human", "created_at": "2026-12-25T05:46:55+00:00", "command_id": "c-2"})
+            run_path.write_text(json.dumps(record))
+            with patch.object(STATUS, "orch_provider_pane", return_value="%9"), \
+                    patch.object(STATUS, "send_prompt_to_pane", return_value=(True, "sent")):
+                self.assertEqual(STATUS.deliver_interview_reconciliation(tmp, None), ["r1"])
             # a busy pane or an open dialog: nothing is sent and nothing is recorded
             run_path.write_text(json.dumps({**json.loads(run_path.read_text()), "reconcile_requested_for": None}))
             with patch.object(STATUS, "orch_provider_pane", return_value=None), \

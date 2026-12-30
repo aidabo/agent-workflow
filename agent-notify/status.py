@@ -808,7 +808,7 @@ def orch_provider_pane(provider: str, workspace: str) -> str | None:
 
 
 def interview_reconcile_prompt(run_id: str, at: str) -> str:
-    return (f"@orch interview run {run_id} の最後の人のメッセージ（{at}）は、まだ回答記録に照合されていません。"
+    return (f"@orch interview run {run_id} の最後の人のメッセージ（id {at}）は、まだ回答記録に照合されていません。"
             "回答記録と照合し、要件が足りていれば summary を出し、足りなければ次の質問を 1 つだけ出してください。"
             "（monitor の bot が自動で送りました）")
 
@@ -850,7 +850,10 @@ def deliver_interview_reconciliation(workspace: str, state_root: str | None) -> 
             if not ok:
                 continue
             with assignment_lock(root):  # add the flag to the latest record, not to our snapshot
-                latest = read_object(path, "run")
+                try:
+                    latest = read_object(path, "run")
+                except (OSError, ValueError, TypeError):
+                    continue  # the run disappeared or broke after the send
                 latest["reconcile_requested_for"] = at
                 latest["reconcile_requested_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
                 atomic_write(path, latest)
