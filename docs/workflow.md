@@ -9,21 +9,21 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 
 人の通常の確認は、interview で要件を答えて確かめることのほかは、**計画の承認** と **PR のマージ** の 2 つ。ほかは @orch（controller の tick、60 秒ごと）と agent が進める。
 
-ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、docs PR がレビュー完了前にマージされた、止まった理由が出ている（monitor の「あなたの番」）。止めるときは `<state root>/automation.disabled` を置く。
+ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、docs PR がレビュー完了前にマージされた、止まった理由が出ている（monitor の「あなたの番」）。止めるときは `<state root>/automation.disabled` を置く（controller の tick、monitor の割り当て・pane への送信、COMMENT の自動承認がすべて止まる）。
 
 | 段階 | きっかけ | 動く者 | 人の確認 | 終わり |
 |---|---|---|---|---|
-| 要件（interview） | 人の `@orch interview` | bot が質問、人が答える | 要件の確認 | 要件が clarified |
-| 計画の草案 | 要件が clarified | agent（plan-work） | なし | docs PR を出す |
+| 要件（interview） | 人の `@orch interview` | bot が質問、人が答える | 要件の確認 | 要件が clarified で summary を人が confirm 済み |
+| 計画の草案 | 要件が clarified・confirm 済み | agent（plan-work） | なし | docs PR を出す |
 | 計画のレビュー | docs PR の新しい HEAD | cross-review（cron 2 分ごと） | なし | 全員の判定がそろう |
-| 計画の承認 | レビュー完了 | **人**（`@orch plan approve`）。自動承認オン・risk low/medium・止める指摘なしなら自動 | **あり** | plan が approved |
+| 計画の承認 | レビュー完了 | **人**（docs PR をマージ → `@orch plan approve`）。自動承認オン・risk low/medium・止める指摘なしなら自動（マージ前でも） | **あり** | plan が approved |
 | 割り当て | plan approved・依存 task が done | monitor が空いている pane の agent に | なし | task が in_progress |
 | 実装 | 割り当て | agent | なし | PR を出す |
-| 実装のレビュー | PR の新しい HEAD | cross-review | なし | 全員 APPROVE |
-| マージ | 全員 APPROVE | **人** | **あり** | MERGED → 次の task へ |
+| 実装のレビュー | PR の新しい HEAD | cross-review | なし | レビューが終端（APPROVED・REVIEWED・NEEDS YOU・follow-up 付き CHANGES REQUESTED）で agent を解放。依存の無い次の task はマージを待たずに割り当て |
+| マージ | レビュー終端 | **人** | **あり** | MERGED → その task に依存する task が割り当てられる |
 
 段階ごとの次に動く者と待てる時間は `src/agent_workflow/next_actor.py`、monitor の見方は [monitor.md](monitor.md)。
-次の文書は設計の歴史で、今の動きと違うところはこの表を正とする: orchestrator-interview-workflow-plan・orchestrator-ai-phase-plan・orchestrator-next-instruction-plan・orchestrator-improvement-plan。
+次の文書は設計の歴史で、今の動きと違うところはこの表を正とする: orchestrator-role（承認・割り当ての境界）・orchestrator-interview-workflow-plan・orchestrator-ai-phase-plan・orchestrator-next-instruction-plan・orchestrator-improvement-plan。
 
 ## workflow全体
 

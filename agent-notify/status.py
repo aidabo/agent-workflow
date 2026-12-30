@@ -1532,6 +1532,18 @@ def main() -> int:
             try:
                 PLAN_WORK_NOTICE = ""
                 WORKFLOW_PIPELINE_NOTICE = ""
+                # The single kill switch stops everything the monitor would change:
+                # tick, assign-ready, assign-plan-work and pane delivery.
+                try:
+                    from agent_workflow import orch_tick as _kill
+                    from agent_workflow.status import state_root as _kill_root
+                    stopped = _kill.automation_disabled(_kill_root(
+                        Path(workflow_workspace).expanduser().resolve(), workflow_state_root or None))
+                except (OSError, ValueError, TypeError):
+                    stopped = False
+                if stopped:
+                    WORKFLOW_PIPELINE_NOTICE = "自動は止めています（automation.disabled）"
+                    return
                 panes = agent_pane_states() if auto_advance else {}
                 assignment_agents = idle_auto_assign_agents(auto_agents, panes, workflow_workspace)
                 controller_drives = False
