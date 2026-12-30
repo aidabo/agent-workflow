@@ -1224,9 +1224,9 @@ def workflow_attention_actions(requirements: list[dict], plans: list[dict], task
         elif "docs PR未作成・内容確認" in fields:
             command = fields["docs PR未作成・内容確認"]
         elif "回答履歴あり" in fields:
-            command = "o キーで担当の orch pane へ移動し、回答記録の照合を依頼"
+            command = "orch paneで担当agentに回答記録の照合を依頼"
         elif "質問" in fields:
-            command = "o キーで回答する orch pane へ移動（戻り方は移動先に表示）"
+            command = "monitor で o キー → 質問を見て回答を入力、Enter で送信（Esc で戻る）"
         elif "確認" in fields:
             command = fields["確認"]
         elif "操作" in fields:

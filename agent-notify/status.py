@@ -830,71 +830,70 @@ def answer_pane_targets(root: Path, workspace: str) -> list[dict]:
                  else f"要件の確認: {spec.get('desired_outcome') or ''}")
         targets.append({"run_id": record["run_id"], "provider": provider,
                         "pane_id": panes[0][0] if len(panes) == 1 else None,
-                        "label": short_text(label or record["run_id"], 60)})
+                        "question": label, "label": short_text(label or record["run_id"], 60)})
     return targets
 
 
-def return_key_hint(pane_id: str, *, runner=subprocess.run) -> str:
-    """How to come back to the monitor from pane_id: depends on whether they share a session/window."""
-    monitor = os.environ.get("AGENT_WORKFLOW_MONITOR_PANE_ID") or os.environ.get("TMUX_PANE", "")
-
-    def where(target: str) -> str:
-        try:
-            result = runner(["tmux", "display-message", "-p", "-t", target, "#{session_id} #{window_id}"],
-                            capture_output=True, text=True, timeout=5, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            return ""
-        return result.stdout.strip() if result.returncode == 0 else ""
-
-    here, there = where(monitor) if monitor else "", where(pane_id)
-    if not here or not there:
-        return "prefix+L（前の session）"
-    if here == there:
-        return "prefix+;（前の pane）"
-    if here.split()[0] == there.split()[0]:
-        return "prefix+l（前の window）"
-    return "prefix+L（前の session）"
-
-
-def jump_to_pane(pane_id: str, *, runner=subprocess.run) -> tuple[bool, str]:
-    """Show pane_id in this tmux client (other session too) and tell, there, how to come back."""
-    hint = return_key_hint(pane_id, runner=runner)
-    for command in (["tmux", "switch-client", "-t", pane_id], ["tmux", "select-window", "-t", pane_id],
-                    ["tmux", "select-pane", "-t", pane_id],
-                    ["tmux", "display-message", "-d", "5000", f"回答して Enter。monitor に戻る: {hint}"]):
-        try:
-            result = runner(command, capture_output=True, text=True, timeout=5, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return False, str(exc)
-        if result.returncode != 0:
-            return False, (result.stderr or "").strip() or "tmux failed"
-    return True, hint
+def read_answer_line(fd: int, header: list[str], *, timeout: float = 600.0) -> str | None:
+    """A one-line answer typed in the monitor: Enter returns it, Esc (or timeout) returns None."""
+    text = ""
+    while True:
+        sys.stdout.write("\033[H\033[J" + "\n".join(header) + "\n\n回答> " + text)
+        sys.stdout.flush()
+        ready, _, _ = select.select([fd], [], [], timeout)
+        if not ready:
+            return None
+        chunk = os.read(fd, 1024).decode(errors="ignore")
+        if chunk == "\x1b":
+            return None                                   # Esc alone: back to the monitor
+        if chunk.startswith("\x1b"):
+            continue                                      # arrow keys etc.: ignored
+        chunk = chunk.replace("\x1b[200~", "").replace("\x1b[201~", "")
+        for char in chunk:
+            if char in "\r\n":
+                return text.strip()
+            if char in "\x7f\x08":
+                text = text[:-1]
+            elif char == "\x03":
+                return None
+            elif char.isprintable():
+                text += char
 
 
-def choose_and_jump_to_answer_pane(fd: int, workspace: str) -> str:
-    """o key: go to the pane where the person answers. One target: go at once; several: pick a number."""
+def answer_question_in_monitor(fd: int, workspace: str) -> str:
+    """o key: show the waiting question here, type the answer, Enter sends it to the @orch bot pane, Esc returns."""
     targets = answer_pane_targets(state_root(), workspace)
     if not targets:
         return "回答待ちの質問はありません"
-    usable = [item for item in targets if item["pane_id"]]
-    if not usable:
-        return f"{targets[0]['provider']} の @orch bot pane が 1 つに決まらないため移動できません"
-    if len(usable) == 1:
-        selected = usable[0]
+    if len(targets) == 1:
+        selected = targets[0]
     else:
-        lines = ["回答する pane へ移動", "番号で移動、ほかのキーで取消。戻り方は移動先に表示します。"]
-        lines += [f" {index}. {item['label']} → {item['provider']} pane {item['pane_id']}"
-                  for index, item in enumerate(usable[:9], 1)]
+        lines = ["どの質問に答えますか", "番号で選ぶ、Esc で monitor に戻る。"]
+        lines += [f" {index}. {item['label']}（{item['provider']}）" for index, item in enumerate(targets[:9], 1)]
         sys.stdout.write("\033[H\033[J" + "\n".join(lines) + "\n")
         sys.stdout.flush()
-        ready, _, _ = select.select([fd], [], [], 30)
+        ready, _, _ = select.select([fd], [], [], 60)
         key = os.read(fd, 32).decode(errors="ignore").strip() if ready else ""
-        if len(key) != 1 or key not in "123456789" or int(key) > len(usable[:9]):
-            return "移動を取消"
-        selected = usable[int(key) - 1]
-    ok, detail = jump_to_pane(selected["pane_id"])
-    return (f"{selected['provider']} pane {selected['pane_id']} へ移動（戻る: {detail}）"
-            if ok else f"移動に失敗: {short_text(detail, 120)}")
+        if len(key) != 1 or key not in "123456789" or int(key) > len(targets[:9]):
+            return "回答を取消"
+        selected = targets[int(key) - 1]
+    columns = shutil.get_terminal_size((120, 24)).columns
+    header = [f"{selected['provider']} の @orch bot からの質問（Enter で送信、Esc で monitor に戻る）", ""]
+    question = selected.get("question") or selected["label"]
+    header += [question[i:i + max(20, columns // 2)] for i in range(0, len(question), max(20, columns // 2))]
+    answer = read_answer_line(fd, header)
+    if not answer:
+        return "回答を取消（何も送っていません）"
+    try:
+        with pane_send_lock(timeout=2.0):
+            pane_id = orch_provider_pane(selected["provider"], workspace)   # only an idle, unique pane
+            if not pane_id:
+                return f"{selected['provider']} の bot が作業中か画面が開いているため未送信。少し待って o で再送してください"
+            ok, detail = send_prompt_to_pane(pane_id, f"（interview {selected['run_id']} への回答）{answer}")
+    except TimeoutError:
+        return "他の monitor が送信中のため未送信。もう一度 o を押してください"
+    return (f"回答を {selected['provider']} の bot に送りました" if ok
+            else f"送信に失敗: {short_text(detail, 120)}")
 
 
 def interview_reconcile_prompt(run_id: str, at: str) -> str:
@@ -1488,7 +1487,7 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     provider_lines = [truncate_ansi(f"{BOLD}{CYAN}provider{RESET} {line.lstrip()}", columns) for line in agents]
     view_label = "全task" if task_view_all else "割当・進行中"
     header_line = truncate_ansi(
-        f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  o:回答paneへ  r:更新  q:終了  tmux:prefix+L{RESET}", columns,
+        f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  o:質問に回答  r:更新  q:終了  tmux:prefix+L{RESET}", columns,
     )
     styled = [color_workflow_list_line(line) for line in workflow_lines]
     AGENT_ROWS[0] = len(agents)
@@ -1637,7 +1636,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
         for line in agents
     ]
     view_label = "全task" if task_view_all else "割当・進行中"
-    header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  o:回答paneへ  r:更新  q:終了  tmux:prefix+L{RESET}"
+    header_line = f"{DIM}{datetime.now():%H:%M:%S}  a:{view_label}  j/k・↑↓:上下  g/G:端  i:入力文送信  o:質問に回答  r:更新  q:終了  tmux:prefix+L{RESET}"
     if columns:
         header_line = truncate_ansi(header_line, columns)
     running_count = sum(1 for record in records if record.get("state") not in {"done", "stale"}
@@ -1854,7 +1853,7 @@ def main() -> int:
                         key_buffer = keys
                         continue
                     if action == "open_answer_pane":
-                        PROMPT_SEND_NOTICE = "移動: " + choose_and_jump_to_answer_pane(fd, workflow_workspace)
+                        PROMPT_SEND_NOTICE = "回答: " + answer_question_in_monitor(fd, workflow_workspace)
                         PROMPT_SEND_NOTICE_AT = time.time()
                         break
                     if action == "send_review_prompt":
