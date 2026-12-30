@@ -7,7 +7,9 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 
 ## 自動化の約束（2026-12-30〜、ここが正本）
 
-人がするのは、interview で要件を答えて確かめることのほかは、**計画の承認** と **PR のマージ** の 2 つだけ。ほかは @orch（controller の tick、60 秒ごと）と agent が進める。止めるときは `<state root>/automation.disabled` を置く。
+人の通常の確認は、interview で要件を答えて確かめることのほかは、**計画の承認** と **PR のマージ** の 2 つ。ほかは @orch（controller の tick、60 秒ごと）と agent が進める。
+
+ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、docs PR がレビュー完了前にマージされた、止まった理由が出ている（monitor の「あなたの番」）。止めるときは `<state root>/automation.disabled` を置く。
 
 | 段階 | きっかけ | 動く者 | 人の確認 | 終わり |
 |---|---|---|---|---|
