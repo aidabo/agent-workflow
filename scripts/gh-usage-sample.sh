@@ -11,10 +11,12 @@ fi
 interval="${1:-300}"; count="${2:-288}"
 [[ -s "$out" ]] || echo "time,core_used,core_limit,core_reset,graphql_used,graphql_limit,graphql_reset" > "$out"
 for ((i = 0; i < count; i++)); do
-  if row="$(gh api rate_limit --jq '[now, .resources.core.used, .resources.core.limit, .resources.core.reset, .resources.graphql.used, .resources.graphql.limit, .resources.graphql.reset] | map(tostring) | join(",")' 2>&1)"; then
-    echo "$row" >> "$out"
+  err="$(mktemp)"
+  if row="$(gh api rate_limit --jq '[now, .resources.core.used, .resources.core.limit, .resources.core.reset, .resources.graphql.used, .resources.graphql.limit, .resources.graphql.reset] | map(tostring) | join(",")' 2>"$err")" && [[ "$row" =~ ^[0-9.]+(,[0-9.]+){6}$ ]]; then
+    echo "$row" >> "$out"   # stdout only: warnings on stderr never reach the CSV
   else
-    echo "$(date '+%F %T') rate_limit failed: ${row//$'\n'/ }" >&2   # 抜けとして --summary に出る
+    echo "$(date '+%F %T') rate_limit failed: $(tr '\n' ' ' < "$err") ${row//$'\n'/ }" >&2   # 抜けとして --summary に出る
   fi
+  rm -f "$err"
   (( i + 1 < count )) && sleep "$interval"
 done

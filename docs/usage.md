@@ -206,6 +206,7 @@ orchestrator_provider: codex   # all（既定。agents.yaml の CLI agent 全員
 ## GitHub API の使用量を測る（S7）
 
 ```bash
+mkdir -p ~/.cache/agent-workflow
 nohup scripts/gh-usage-sample.sh 2>> ~/.cache/agent-workflow/gh-usage.log &   # 5 分ごと 24 時間、gh-usage.csv に記録。端末を閉じても続く
 scripts/gh-usage-sample.sh --summary   # 1 時間あたり: core は REST の回数、graphql は GitHub のポイント。期間・記録数・抜けも出る
 ```
