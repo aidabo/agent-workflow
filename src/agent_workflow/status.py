@@ -2105,6 +2105,65 @@ def command_task_track(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_plan_hold(args: argparse.Namespace) -> int:
+    """Undo for an approval made by mistake: stop the plan's not-started tasks, or (--resume) let them go again.
+
+    The plan stays approved (its docs PR is merged, so going back to draft would only be re-approved).
+    Tasks without an agent become paused with the reason; tasks an agent already works on are listed
+    for the person to stop by hand. --resume restores exactly what plan-hold changed.
+    """
+    plan_id = safe_id(args.plan_id, "plan_id")
+    reason = args.reason.strip()
+    reject_secret(reason, "reason")
+    if not args.resume and not reason:
+        raise ValueError("--reason is required (why the plan is held)")
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    path = plan_path(root, plan_id)
+    held, resumed, running = [], [], []
+    with assignment_lock(root):
+        plan = read_object(path, "plan")
+        if plan.get("status") != "approved":
+            raise ValueError(f"plan {plan_id} is not approved: {plan.get('status')}")
+        for task_path in sorted((root / "tasks").glob("*.json")):
+            try:
+                task = read_object(task_path, "task")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if task.get("plan_id") != plan_id or task.get("plan_work") is True or task.get("task_status") == "done":
+                continue
+            task_id = task.get("task_id") or task_path.stem
+            if args.resume:
+                if not isinstance(task.get("held_from"), dict):
+                    continue
+                before = task.pop("held_from")
+                task["lifecycle_status"] = before.get("lifecycle_status")
+                task["next_action"] = before.get("next_action")
+                resumed.append(task_id)
+            elif task.get("agent"):
+                running.append({"task_id": task_id, "agent": task.get("agent")})
+                continue
+            else:
+                if isinstance(task.get("held_from"), dict):
+                    continue                                # already held: keep the first saved state
+                task["held_from"] = {"lifecycle_status": task.get("lifecycle_status"),
+                                     "next_action": task.get("next_action"), "at": now()}
+                task["lifecycle_status"] = "paused"
+                task["next_action"] = f"計画を人が止めた: {reason}（再開: plan-hold --plan-id {plan_id} --resume）"
+                held.append(task_id)
+            task["updated_at"] = now()
+            write_assignment_record(task_path, task)
+        if args.resume:
+            plan.pop("on_hold", None)
+        else:
+            plan["on_hold"] = {"reason": reason, "at": now()}
+        plan["updated_at"] = now()
+        write_assignment_record(path, plan)
+    print(json.dumps({"plan_id": plan_id, "held": held, "resumed": resumed, "running_left_to_person": running},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 def command_unassign(args: argparse.Namespace) -> int:
     task_id = safe_id(args.task_id, "task_id")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -3947,6 +4006,12 @@ def main(argv: list[str] | None = None) -> int:
     assignment_parser(task_track)
     task_track.add_argument("--lifecycle-status", required=True, choices=sorted(LIFECYCLE_STATUSES))
     task_track.add_argument("--next-action", required=True)
+    plan_hold = sub.add_parser("plan-hold")
+    plan_hold.add_argument("--workspace", default=".")
+    plan_hold.add_argument("--state-root")
+    plan_hold.add_argument("--plan-id", required=True)
+    plan_hold.add_argument("--reason", default="")
+    plan_hold.add_argument("--resume", action="store_true")
     reconcile = sub.add_parser("reconcile")
     reconcile.add_argument("--workspace", default=".")
     reconcile.add_argument("--state-root")
@@ -4025,6 +4090,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_unassign(args)
         if args.command == "task-track":
             return command_task_track(args)
+        if args.command == "plan-hold":
+            return command_plan_hold(args)
         if args.command == "reconcile":
             return command_reconcile(args)
         if args.command == "sweep":
