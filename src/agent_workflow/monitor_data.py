@@ -10,7 +10,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 from .workflow_config import load_workspace_workflow_config
-from .task_lifecycle import tracking_missing
+from .task_lifecycle import DESIGN_PHASES, tracking_missing
 
 
 WORKFLOW_SEPARATOR = " ━━━▶ "
@@ -199,6 +199,10 @@ def unassigned_reason(task: dict, by_id: dict[str, dict], plans: dict[str, dict]
         return f"状態={task.get('state', '?')}/{task.get('task_status', '?')}"
     if tracking_missing(task):
         return "tracking=missing"
+    lifecycle = task.get("lifecycle_status")
+    if task.get("phase") in DESIGN_PHASES and lifecycle not in {None, "continue"}:
+        # task-track で止めた設計 task は割当候補にしない
+        return f"lifecycle={lifecycle}: {short_text(str(task.get('next_action') or ''), 40)}"
     plan_id = task.get("plan_id")
     plan = plans.get(plan_id) if isinstance(plan_id, str) else None
     if not isinstance(plan, dict):
@@ -1143,7 +1147,18 @@ def workflow_attention_entries(requirements: list[dict], plans: list[dict], task
         elif task.get("state") not in {"done", "busy"} and task.get("task_status") not in {"done", "in_progress"} \
                 and not task.get("agent") and task.get("plan_work") is not True and task.get("pipeline_managed"):
             reason = unassigned_reason(task, tasks_by_id, plans_by_id, tasks)
-            if reason != "空きagent待ち" and not reason.startswith(("依存待ち=", "revision-review=pending", "plan=draft")):
+            if reason == "tracking=missing":
+                # 古い設計 task: 続けるか止めるかと次の行動を書けば、また割り当てられる
+                workspace_path = Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE", os.getcwd())).expanduser().resolve()
+                where = f"--workspace {shlex.quote(str(workspace_path))}"
+                if os.environ.get("AGENT_WORKFLOW_STATE_ROOT"):
+                    explicit_root = Path(os.environ["AGENT_WORKFLOW_STATE_ROOT"]).expanduser().resolve()
+                    if explicit_root != workspace_path / ".agent-workflow" / "state":
+                        where += f" --state-root {shlex.quote(str(explicit_root))}"
+                entries[("task", task_id)] = workflow_attention_entry(
+                    label, "確認", f"agent-status task-track {where} --task-id {copyable_id(task_id)} "
+                    "--lifecycle-status continue --next-action '次の行動'", width)
+            elif reason != "空きagent待ち" and not reason.startswith(("依存待ち=", "revision-review=pending", "plan=draft")):
                 entries[("task", task_id)] = workflow_attention_entry(label, "確認", f"@orch task {copyable_id(task_id)}", width)
     return entries
 

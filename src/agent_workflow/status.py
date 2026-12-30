@@ -23,7 +23,7 @@ from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
 from .workflow_config import load_workspace_workflow_config
 from .next_actor import stage_actor
-from .task_lifecycle import LIFECYCLE_STATUSES, assignment_error, lifecycle_error
+from .task_lifecycle import DESIGN_PHASES, LIFECYCLE_STATUSES, assignment_error, is_cross_review_task, lifecycle_error
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -2038,6 +2038,36 @@ def command_assign(args: argparse.Namespace) -> int:
     return 0
 
 
+def requires_tracking(task: dict[str, Any]) -> bool:
+    """Only unfinished, non-review design tasks carry a continue/stop decision."""
+    return (task.get("phase") in DESIGN_PHASES and not is_cross_review_task(task)
+            and task.get("task_status") != "done" and task.get("state") != "done")
+
+
+def command_task_track(args: argparse.Namespace) -> int:
+    """Fill the continue/stop decision of an unassigned (often older) design task so it can move again."""
+    task_id = safe_id(args.task_id, "task_id")
+    next_action = args.next_action.strip()
+    if not next_action:
+        raise ValueError("--next-action must not be empty")
+    reject_secret(next_action, "next_action")
+    workspace = Path(args.workspace).expanduser().resolve()
+    root = state_root(workspace, args.state_root)
+    task_path = path_for(root, "tasks", task_id)
+    with assignment_lock(root):
+        task = read_object(task_path, "task")
+        if task.get("agent"):
+            raise ValueError(f"task {task_id} is assigned to {task['agent']}; that agent records it with status update")
+        if not requires_tracking(task):
+            raise ValueError(f"task {task_id} is not an unfinished design task (phase {task.get('phase')})")
+        task["lifecycle_status"] = args.lifecycle_status
+        task["next_action"] = next_action
+        task["updated_at"] = now()
+        write_assignment_record(task_path, task)
+    print(json.dumps({"task": task}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def command_unassign(args: argparse.Namespace) -> int:
     task_id = safe_id(args.task_id, "task_id")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -3758,6 +3788,10 @@ def main(argv: list[str] | None = None) -> int:
     plan_review_import_parser(plan_review_import)
     unassign = sub.add_parser("unassign")
     assignment_parser(unassign)
+    task_track = sub.add_parser("task-track")
+    assignment_parser(task_track)
+    task_track.add_argument("--lifecycle-status", required=True, choices=sorted(LIFECYCLE_STATUSES))
+    task_track.add_argument("--next-action", required=True)
     reconcile = sub.add_parser("reconcile")
     reconcile.add_argument("--workspace", default=".")
     reconcile.add_argument("--state-root")
@@ -3834,6 +3868,8 @@ def main(argv: list[str] | None = None) -> int:
             return command_plan_review_import(args)
         if args.command == "unassign":
             return command_unassign(args)
+        if args.command == "task-track":
+            return command_task_track(args)
         if args.command == "reconcile":
             return command_reconcile(args)
         if args.command == "sweep":
