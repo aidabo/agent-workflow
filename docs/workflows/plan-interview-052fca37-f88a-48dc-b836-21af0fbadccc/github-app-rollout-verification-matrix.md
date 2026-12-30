@@ -19,8 +19,8 @@ G1から先は将来の高リスク実装planの実施案であり、このPhase
 
 ```mermaid
 flowchart LR
-  P0[Phase 0 docs + baseline evidence] --> G0{Human Go/no-go<br/>all gates recorded?}
-  G0[ G0: PAT measurement + reduction ] --> G1{ G1: human decision<br/>all gates recorded? }
+  P0[Phase 0 docs + baseline evidence] --> G0[G0: PAT measurement + reduction]
+  G0 --> G1{G1: human decision<br/>all gates recorded?}
   G1 -->|no-go / TBD| H[Hold or no-go<br/>no App / no auth change]
   G1 -->|App rollout selected| HP[Separate high-risk plan<br/>human approval + rollback rehearsal]
   HP --> G2[G2: t07 one selected repository<br/>read-only dry-run]
@@ -33,7 +33,7 @@ flowchart LR
 
 ## Smoke と故障fixture matrix
 
-全caseのfixtureは後続high-risk planの隔離test harness/fake GitHub APIで実装する。live GitHubに対して権限不足、期限切れ、rate limit、secret漏えいを意図的に起こす試験はしない。G1のlive dry-runは承認済みのallowlist repoでread-onlyに限る。
+全caseのfixtureは後続high-risk planの隔離test harness/fake GitHub APIで実装する。live GitHubに対して権限不足、期限切れ、rate limit、secret漏えいを意図的に起こす試験はしない。G2のlive dry-runは、G1でApp段階導入が選択され、別high-risk plan・rollback訓練・1repo allowlistが承認済みの場合だけread-onlyで行う。
 
 | ID | 対象/fixture | 検証手順 | 期待結果 | Evidence / gate |
 |---|---|---|---|---|

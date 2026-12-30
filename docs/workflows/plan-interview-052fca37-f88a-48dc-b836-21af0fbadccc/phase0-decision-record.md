@@ -8,7 +8,8 @@
 |---|---|
 | workflow plan approval | approved（docs/review作業の範囲） |
 | GitHub App rollout decision | 保留。G0/G1 evidence待ち |
-| plan draft PR #242 | canonical summaryではopen、Codex review未完了。remote状態はAPI/SSH DNS障害で未確認。#242を変更・mergeした扱いにしない |
+| plan draft PR #242 | merged。remoteで確認済み。canonical cross-review metadataはCodex reviewer不足の`needs_human`であり、mergeをreview承認とみなさない |
+| artifact PR #284 | open、別branch `docs/ghapp-phase0-artifacts-010a7091`。head `762db2397ef3d9bbd2a08cc3a3c69403919a8432`にClaude/DeepSeekのchanges requestedがあり、その指摘を修正中。Codex reviewと修正後HEADの再レビューは未完了 |
 | decision owner/date | G1判断時に人が記録。現時点では未記入 |
 | measurement window / machine / repo / tenant | 先行inventoryに従って全対象を記録。t01/live設定、観測外期間等の未確認を成功扱いしない |
 | thresholds / request budget | `cost-effectiveness.md` のG0前・G1前基準。実測を始める前に必要項目を記入 |
@@ -39,7 +40,8 @@ G0/G1の正式条件は先行 [cost-effectiveness](../plan-interview-2c874345-15
 
 ## Artifact PR / review record
 
-- Plan draft PR #242はplan review用であり、このdecision/artifact内容をそのbranchへpushしない。canonical summaryはCodex review未完了を示す。#242のreview状態とmergeはremote metadataで確認し、実成果物PRへ流用しない。
-- 実成果物はplan approval後に作成した別branch・別PRでcross-reviewする。review reportは同じPR HEADに紐づけ、changes requested / missing reviewerがある間はmerge-readyまたはPhase 0 completeとしない。
-- 実成果物PR URL/number、reviewer別status、reviewed HEAD、human disposition、残余riskはPRが確認可能になってから追記する。秘密値やtokenは記録しない。
+- Plan draft PR #242はplan review用としてmergedだが、Codex reviewer不足のcanonical `needs_human`は未解消。mergeを承認とみなさず、#242のbranchは実成果物に再利用しない。
+- 実成果物PR #284はplan approval後に作成した別branchのPR。最後にレビューされたHEADは`762db2397ef3d9bbd2a08cc3a3c69403919a8432`で、Claude/DeepSeekがchanges requested、Codex reviewは未完了。指摘修正後のHEADへ全reviewを取り直す。
+- `workflow.json.docs_pr`はplan承認ゲート用の#242を保持し、`workflow.json.artifact_pr`は実成果物PR #284を保持する。両方を相互に置換しない。
+- 秘密値やtokenを記録しない。human dispositionと残余riskは不足reviewの扱いを人が判断した後に追記する。
 - PRのmergeは人の操作とする。本taskはPR作成・review追跡を準備し、mergeを実行しない。

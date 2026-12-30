@@ -32,6 +32,7 @@ GitHub App Installation access tokenの有効期間は1時間で、token request
 
 ```mermaid
 stateDiagram-v2
+    [*] --> error: 初回発行 / preflight失敗
     [*] --> valid: brokerがtokenを発行しscope/expiryを検証
     valid --> expiring: now >= expires_at - refresh_threshold
     expiring --> refreshing: brokerがrenewal開始
