@@ -700,6 +700,10 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
               f" · 待ち {counts['Queued']} · 完了 {counts['Done']}")
     records = {("plan", key): value for key, value in plans_by_id.items()}
     records.update({("task", key): value for key, value in tasks_by_id.items()})
+    # For "N日待ち" only: requirement and interview-run rows wait on a person too
+    waited_records = {**records,
+                      **{("requirement", str(key)): value for key, value in requirements_by_id.items() if key},
+                      **{("run", key): value for key, value in runs_by_id.items()}}
     compact_stage = width < 150
     stage_width = 12 if compact_stage else 34
     next_width = max(26, min(40, width // 4))
@@ -717,9 +721,15 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             stage = workflow_item_stage(source[0], records.get(source, {}), name, next_step)
             if agent and agent not in {"—", "-"}:
                 title = f"{title} [{agent}]"
+            next_label = workflow_next_label(next_step, agent)
+            if name == "Needs you":
+                waited = workflow_waited_hours(waited_records.get(source, {}))
+                if waited is not None:
+                    # past the human limit (48 h): short form so it survives truncation
+                    next_label = f"{waited // 24}日待ち · {next_label}"
             body.append("  ".join((cell(WORKFLOW_GROUP_BADGES[name], 10), cell(identity, 16),
                                    cell(title, title_width), cell(workflow_stage_label(stage, compact_stage), stage_width),
-                                   truncate_display(workflow_next_label(next_step, agent), next_width))))
+                                   truncate_display(next_label, next_width))))
             if name != "Needs you" or actions is None:
                 continue
             action = actions.get(source) or {}
@@ -765,6 +775,24 @@ def workflow_wrap_command(line: str, width: int, indent: str = "      ") -> list
 
 
 WORKFLOW_GROUP_BADGES = {"Needs you": "あなたの番", "Active": "進行中", "Queued": "待ち", "Done": "完了"}
+
+
+def workflow_waited_hours(record: dict, now: "datetime | None" = None) -> int | None:
+    """Hours a あなたの番 item has waited, once it is past the human limit (S4 next_actor table); else None."""
+    from datetime import datetime, timezone
+
+    from .next_actor import HUMAN, STAGES, overdue
+
+    limit = min(hours for actor, hours, _ in STAGES.values() if actor == HUMAN and hours)
+    blocked = (record.get("workflow_automation") or {}).get("blocked") if isinstance(record.get("workflow_automation"), dict) else None
+    since = (blocked or {}).get("blocked_at") if isinstance(blocked, dict) else None
+    since = since or record.get("updated_at")
+    if not isinstance(since, str) or not overdue(limit, since, now):
+        return None
+    started = datetime.fromisoformat(since.replace("Z", "+00:00"))
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return int(((now or datetime.now(timezone.utc)) - started).total_seconds() // 3600)
 WORKFLOW_STAGES = ("要件", "計画", "レビュー", "承認", "作業", "PR")
 WORKFLOW_STAGE_MARKS = "①②③④⑤⑥"
 

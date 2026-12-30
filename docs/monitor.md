@@ -325,3 +325,6 @@ life または next_action が欠落した非cross-reviewの設計taskは tracki
 - `<state root>/automation.disabled` を置くと、tick はすべて止まる。
 - controller の `advance` には割り当て先を渡さない（pane が空いているかは tmux を見る monitor にしか分からない）。controller が進めている間、monitor は空いている pane の agent だけで `assign-ready` を行う。
 - `automation.disabled` を置くと、monitor の `assign-ready`・自分で進める tick も止まる。
+
+「あなたの番」の項目が、人の待てる時間（`next_actor.py` の表、48 時間）を過ぎると、次にやることの前に `N日待ち` と出る
+（例: `3日待ち · あなた: PRを確認してマージ`）。時刻は停止した時（`blocked_at`）、無ければ最後の更新（`updated_at`）から数える。
