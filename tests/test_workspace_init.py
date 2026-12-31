@@ -33,6 +33,19 @@ class WorkspaceInitTest(unittest.TestCase):
                 self.assertEqual(config.read_text(), text)       # nothing new: unchanged
                 self.assertEqual((ws / "agents.yaml").read_text(), "agents: []\n")   # never overwritten
 
+    def test_unsafe_names_and_lookalike_hosts_are_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "ws"
+            for name, url in (("bad$(x)", "git@github.com:acme/bad.git"), ("fake", "https://notgithub.com/acme/fake")):
+                subprocess.run(["git", "init", "-q", str(ws / name)], check=True)
+                subprocess.run(["git", "-C", str(ws / name), "remote", "add", "origin", url], check=True)
+            self.assertEqual(workspace_init.workspace_repos(ws), [])
+            config = Path(tmp) / "config.local.sh"
+            with patch.dict(os.environ, {"CROSS_REVIEW_CONFIG": str(config)}), \
+                    patch.object(workspace_init, "installed_providers", return_value=[]):
+                workspace_init.main(["--workspace", str(ws), "--yes"])
+            self.assertFalse(config.exists())                  # nothing to review: no empty REPOS=()
+
 
 if __name__ == "__main__":
     unittest.main()

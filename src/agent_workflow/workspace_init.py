@@ -21,7 +21,11 @@ from pathlib import Path
 from .providers import installed_providers
 
 ROOT = Path(__file__).resolve().parents[2]
-GITHUB = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+GITHUB = re.compile(r"(?:^|[@/])github\.com(?::\d+)?[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+# config.local.sh is sourced by bash: only plain names and paths go into it (no quotes, $, backticks).
+SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+SAFE_GH = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+SAFE_PATH = re.compile(r"^[A-Za-z0-9._/ -]+$")
 ENTRY = re.compile(r'^\s*"([^"|]*)\|([^"|]*)\|[^"]*"\s*$')
 
 
@@ -40,6 +44,11 @@ def workspace_repos(workspace: Path) -> list[dict[str, str]]:
         url = subprocess.run(["git", "-C", str(child), "remote", "get-url", "origin"],
                              capture_output=True, text=True, check=False).stdout.strip()
         match = GITHUB.search(url)
+        if not match:
+            continue
+        if not (SAFE_NAME.match(child.name) and SAFE_GH.match(match.group(1)) and SAFE_PATH.match(str(child))):
+            print(f"スキップ（名前やパスに使えない文字）: {child}", file=sys.stderr)
+            continue
         if match:
             repos.append({"name": child.name, "gh": match.group(1), "path": child})
     return repos
@@ -72,8 +81,8 @@ def plan_config(config: Path, repos: list[dict[str, str]]) -> tuple[str | None, 
             continue
         path = home_relative(repo["path"])
         added.append(f'  "{repo["name"]}|{repo["gh"]}|{path}|{path}-agent-workflow-review"')
-    if not added and config.is_file():
-        return None, []
+    if not added and (config.is_file() or not repos):
+        return None, []                                # no GitHub repo and no config: write nothing
     new_body = "\n".join(lines + added) + "\n"
     return text[:span[0]] + new_body + text[span[1]:], added
 
@@ -102,6 +111,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"workspace: {workspace}")
     print(f"GitHub の repo: {len(repos)} 個（{', '.join(r['name'] for r in repos) or 'なし'}）")
+    if not repos and not config.is_file():
+        print("cross-review の対象が無いので config.local.sh は作りません（GitHub の repo を workspace に clone してから再実行）")
     if new_config is not None:
         verb = "に足す" if config.is_file() else "を作る"
         print(f"\n[cross-review の対象] {config} {verb}:")
