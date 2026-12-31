@@ -76,6 +76,18 @@ DEEPSEEK_LAUNCHER="${DEEPSEEK_LAUNCHER:-}"
 # cron から呼ばれたときに PATH の先頭へ足すディレクトリ（: 区切り）。空なら nvm の最新 node を探す。
 EXTRA_PATH=""
 
+# node の bin（codex など npm の CLI）: nvm の default（nvm alias default）を使う。
+# バージョンを書かないので、nvm で切り替えても設定を直さなくてよい。nvm が無ければ一番新しい版。
+nvm_default_bin() {
+  local dir="${NVM_DIR:-$HOME/.nvm}" bin=""
+  if [[ -s "$dir/nvm.sh" ]]; then
+    bin="$(NVM_DIR="$dir" bash -c '. "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1; nvm which default 2>/dev/null' || true)"
+    bin="${bin:+$(dirname "$bin")}"
+  fi
+  [[ -d "$bin" ]] || bin="$(ls -d "$dir"/versions/node/*/bin 2>/dev/null | sort -V | tail -1)"
+  printf '%s' "$bin"
+}
+
 # レビュー結果の置き場: REPORT_DIR があればそれ。無ければリポジトリのワークスペース（作業ツリーから上へたどって
 # agents.yaml がある所、例 ~/work/legacy）の .agent-workflow/reviews/。どれでもなければ
 # ~/.cache/agent-workflow/cross-review/reports。
