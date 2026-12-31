@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             link.symlink_to(target, target_is_directory=True)
         if todo:
             names = sorted({row[0] for row in todo})
-            print(f"[agent-workflow] skill を {len(todo)} 件入れました（{', '.join(names)}）。起動する CLI から使えます。")
+            print(f"[agent-workflow] skill を {len(names)} 個入れました（{', '.join(names)}）。起動する CLI から使えます。")
         return 0
     print(f"workspace: {workspace}")
     print(f"skill: {len(skills)} 個（{', '.join(skills) or 'なし'}）")
