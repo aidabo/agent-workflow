@@ -19,11 +19,19 @@ current_crontab() { crontab -l 2>/dev/null || true; }
 
 case "$mode" in
   check)
-    if current_crontab | grep -Fq "$marker"; then
+    if current_crontab | grep -Fxq "$line"; then
       echo "observer cron: installed"
+    elif current_crontab | grep -Fq "$marker"; then
+      echo "observer cron: installed but stale (another path or schedule): run agent-workflow cron install"
+      exit 1
     else
       echo "observer cron: not installed"
     fi
+    ;;
+  ensure)
+    # agent start: nothing to do when the exact line is there; otherwise (missing, or an old clone's path) install.
+    current_crontab | grep -Fxq "$line" && exit 0
+    "$0" install
     ;;
   install)
     mkdir -p "$log_dir"
@@ -43,7 +51,7 @@ case "$mode" in
     echo "observer cron: uninstalled"
     ;;
   *)
-    echo "usage: $0 {check|install|uninstall}" >&2
+    echo "usage: $0 {check|install|ensure|uninstall}" >&2
     exit 64
     ;;
 esac

@@ -15,6 +15,7 @@ case "${1:-}" in
   "") ;;
   --check) mode="check" ;;
   --uninstall) mode="uninstall" ;;
+  --ensure) mode="ensure" ;;     # agent start: quiet when the exact line is there, else install
   -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
   *) echo "unknown option: $1 (use --check or --uninstall)" >&2; exit 1 ;;
 esac
@@ -52,6 +53,11 @@ current_crontab() { crontab -l 2>/dev/null || true; }
 without_own_cron() {
   current_crontab | grep -vF "$cron_marker" | grep -vF "$cron_path" | grep -vF "$cron_path_abs" || true
 }
+if [[ "$mode" == "ensure" ]]; then
+  if current_crontab | grep -Fxq "$cron_line"; then exit 0; fi
+  mode="install"
+  echo "[agent-workflow] cross-review の cron が無いか古いので入れ直します（元の crontab は $cache に保存）"
+fi
 write_crontab() {   # stdin → crontab（crontab <file> は長いパスを切り詰めるので stdin で渡す）
   mkdir -p "$cache"
   current_crontab > "$cache/crontab.bak.$(date +%Y%m%d%H%M%S)"

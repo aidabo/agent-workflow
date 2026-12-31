@@ -79,7 +79,7 @@ REPOS=(
 | `gate` | 1件のPRをdry-run判定する | 1件の`ELIGIBLE`/`BLOCKED`確認 |
 | `observe` | `automation:auto-merge`ラベル付きopen PRを一括観測する | cron、夜間のdry-run観測 |
 | `cron check` | cross-reviewとobserverのcron登録状態を確認する | 初回設定の確認 |
-| `cron install` | cross-review watchとobserverをcrontabへ登録する | 自動レビュー・夜間観測を有効化 |
+| `cron install` | cross-review watchとobserverをcrontabへ登録する（`agent` の起動時にも、無い・古いパスなら自動で入れ直す。止めるのは `AGENT_WORKFLOW_NO_CRON=1`） | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
 | `pane-restore [役目か pane 名]` | 閉じた worker pane を印と CLI 付きで作り直す（`@orch pane-restore` も同じ） | pane を間違えて閉じたとき |
 | `tag-pane <役目>` | 手で作った pane に役目の印（claude・codex・deepseek）を付ける | 手で pane を作ったとき（CLI 起動の前） |

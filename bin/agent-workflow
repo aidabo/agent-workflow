@@ -119,6 +119,12 @@ case "$command_name" in
   check) check_config full ;;
   agent)
     check_config agent
+    # Cron (cross-review watch every 2 min, merge observer every 5 min) is installed or repaired here,
+    # so a new or moved clone needs no separate step. Off: AGENT_WORKFLOW_NO_CRON=1.
+    if [[ "${AGENT_WORKFLOW_NO_CRON:-}" != "1" ]] && command -v crontab >/dev/null 2>&1; then
+      "$root/cross-review/install.sh" --ensure || echo "[agent-workflow] WARNING: cross-review cron could not be installed (agent-workflow cron check)" >&2
+      "$root/scripts/agent-workflow-cron.sh" ensure >/dev/null || echo "[agent-workflow] WARNING: observer cron could not be installed (agent-workflow cron check)" >&2
+    fi
     if [[ "${1:-}" == "orch" || "${1:-}" == "orchestrator" ]]; then
       shift
       agent_workspace="$(find_agent_workspace)"
