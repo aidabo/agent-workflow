@@ -19,6 +19,7 @@ Claude・Codex・DeepSeek などの AI agent を tmux の pane で並べて動�
 ## 1. 初回設定
 
 上から順に行います。どれも何度実行しても安全です。
+コマンドのパス（`bin/…`・`cross-review/…`）は **この repo（`<workspace>/11-agent-workflow`）の中** から見たものです。手順 5 だけ workspace のフォルダで実行します。
 
 | # | やること | コマンド・確認 |
 |---|---|---|
@@ -26,7 +27,7 @@ Claude・Codex・DeepSeek などの AI agent を tmux の pane で並べて動�
 | 2 | AI の CLI を入れてログイン | 使うものだけ: `claude`、`codex`（npm。nvm なら default の版に入れる）、DeepSeek は claude CLI を DeepSeek に向ける起動スクリプト `deepseek` を PATH に置く（`DEEPSEEK_API_KEY` はそのスクリプトか環境で設定） |
 | 3 | GitHub にログイン | `gh auth login`（下の「2. GitHub の設定」） |
 | 4 | この repo を workspace に clone | `git clone <this repo> <workspace>/11-agent-workflow` |
-| 5 | workspace を用意 | workspace のフォルダで `11-agent-workflow/bin/agent-workflow init`。GitHub の repo を cross-review の対象（`cross-review/config.local.sh`）に、使える CLI で `agents.yaml` を作る。中身を見せてから書き、あるファイルは上書きしない |
+| 5 | workspace を用意 | `cd <workspace> && 11-agent-workflow/bin/agent-workflow init`、終わったら `cd 11-agent-workflow` に戻る。GitHub の repo を cross-review の対象（`cross-review/config.local.sh`）に、使える CLI で `agents.yaml` を作る。中身を見せてから書き、あるファイルは上書きしない |
 | 6 | テストを走らせたい repo を書く | 任意: `cross-review/config.local.sh` の `test_cmds_for` |
 | 7 | 確認 | `bin/agent-workflow check`（gh・道具・REPOS）、`cross-review/install.sh --check`（cron から CLI が見つかるか） |
 | 8 | skill を入れる | 任意: `bin/agent-workflow skills install`。workspace の repo にある `skills/*`（例: 計画の説明動画）を各 CLI にリンクで入れる |
