@@ -82,6 +82,13 @@ check_config() {
   fi
   CROSS_REVIEW_CONFIG="$config" source "$root/cross-review/config.sh"
   (( ${#REPOS[@]} > 0 )) || { echo "REPOS is empty in $config" >&2; return "$CONFIG_ERROR"; }
+  local entry template=0
+  for entry in "${REPOS[@]}"; do
+    [[ "$(cut -d'|' -f2 <<<"$entry")" == me/* ]] && template=$((template + 1))
+  done
+  if (( template && !quiet )); then
+    echo "WARNING: REPOS still has $template template entr$( ((template == 1)) && echo y || echo ies) (me/...) in $config: write your repositories there (cross-review won't review them)" >&2
+  fi
   if (( !quiet )); then
     echo "OK: config=$config repos=${#REPOS[@]} python3=$(command -v python3)"
   fi
