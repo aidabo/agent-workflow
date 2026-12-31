@@ -25,6 +25,7 @@ workspace context の解決方法とpath制約は[context and references](contex
 
 1. `@orch status` / `tasks` / `task` で状態を即時に読み、workflowの現在地と停止理由を説明する。これらはcontroller sessionが停止中でも実行できる。
 2. 仕様が不明なときは `@orch interview` で一問ずつ確認し、要件summaryを人に見せる。summaryを人が確認するまではplanを作らない。
+   決まった質問表は使わず、会話に合わせる。ソース・履歴・docs・過去の要件や計画で分かることは先に読んで（読むだけ）「何を見て何が分かったか」を 1 行で伝え、分からないことだけ聞く。途中で「〇〇を見て」「比べて」「そこは飛ばして」と言われたらそれに従う。
 3. 明確な要件からdraft planとtaskを整え、依存関係・対象repository・完了条件・verification evidenceを揃える。
 4. plan approve は人が計画の docs PR をマージしたあと（マージが承認。bot が次の見回りで行う。`@orch plan approve` は手動の予備）、または workflow.md の「自動化の約束」の自動承認の条件（自動承認オン・risk low/medium・止める指摘なし）を満たすときに行う。task の割り当ては承認済み plan の ready task を空いている pane の agent へ monitor が行う。
 5. workerのtest・PR・review return・merge状態を同じtask identityへ反映し、次に人またはworkerが行う操作をmonitorとstatusで示す。
