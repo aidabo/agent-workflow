@@ -13,6 +13,7 @@ commands:
   check       validate local tools and cross-review configuration
   agent [orch] validate configuration and start configured tmux agents; orch also starts the orchestrator session
   start       start configured tmux agents (auto-resume eligible checkpoints)
+  pane-restore [name|cli]  re-make closed worker panes with their job and CLI (also: @orch pane-restore)
   tag-pane    inside a hand-made pane: give it a job (claude|codex|deepseek) so its task resumes
   monitor     open the agent monitor
   start-orchestrator
@@ -48,7 +49,9 @@ commands:
   途中の task を見る            agent-workflow resume
   判断待ち・棚上げ・質問         monitor で o キー
   止まった task を再開           monitor で o キー（担当がいれば、その agent の pane で伝える）
-  担当なしの設計 task を再開・中止 agent-status task-track --task-id <id> --lifecycle-status continue|cancelled --next-action "<次・理由>"
+  担当なしの設計 task を再開      agent-status task-track --task-id <id> --lifecycle-status continue --next-action "<次>"
+  担当なしの設計 task をやめる    agent-status task-track --task-id <id> --lifecycle-status cancelled --next-action "<理由>"
+  pane を間違えて閉じた         @orch pane-restore   （shell の pane か agent の入力欄で。1 つだけなら役目を付ける）
   間違えて承認した計画を止める    agent-status plan-hold --plan-id <id> --reason "<理由>"   （戻すのは --resume）
   bot を全部止める              touch <state root>/automation.disabled
 EOF
@@ -119,6 +122,12 @@ case "$command_name" in
     exec "$root/bin/agent-start" "$@"
     ;;
   start) exec "$root/bin/agent-start" "$@" ;;
+  pane-restore)
+    # Re-make the worker panes that were closed (by mistake), with their job tag and CLI:
+    #   agent-workflow pane-restore            every missing pane
+    #   agent-workflow pane-restore deepseek   only this one (agents.yaml name or cli)
+    only="$(IFS=,; echo "$*")"
+    exec "$root/bin/agent-start" "--restore${only:+=$only}" ;;
   tag-pane)
     # Give a hand-made pane its job (e.g. after closing a pane by mistake), then start the CLI in it:
     #   agent-workflow tag-pane deepseek     (run inside the new pane)

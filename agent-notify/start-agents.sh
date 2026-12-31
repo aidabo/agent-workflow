@@ -12,8 +12,12 @@ with_monitor=false
 # Session name: argument > AGENTS_SESSION > `session:` in agents.yaml > "<workspace folder>-agent-workflow-agents"
 session="${AGENTS_SESSION:-}"
 
+restore=false
+restore_only=()
 for arg in "$@"; do
   case "$arg" in
+    --restore) restore=true ;;
+    --restore=*) restore=true; IFS=, read -r -a restore_only <<< "${arg#--restore=}" ;;
     --force)   force_new=true ;;
     --no-resume) auto_resume=false ;;
     --resume) auto_resume=true ;;
@@ -270,7 +274,11 @@ fi
 # task when this launcher re-attaches.
 
 # ── Re-attach check ───────────────────────────────────────────
-if [[ "$force_new" != "true" ]] && tmux has-session -t "$session" 2>/dev/null; then
+if [[ "$restore" == "true" ]] && ! tmux has-session -t "=$session" 2>/dev/null; then
+  echo "[pane-restore] worker のセッション '$session' がありません。agent-workflow agent で起動してください。" >&2
+  exit 1
+fi
+if [[ "$restore" != "true" && "$force_new" != "true" ]] && tmux has-session -t "$session" 2>/dev/null; then
   pane_count="$(tmux list-panes -t "$session" -F '#{pane_id}' 2>/dev/null | wc -l | tr -d ' ')"
   if [[ "$pane_count" == "$expected_panes" ]]; then
     tmux set-environment -t "$session" AGENT_WORKFLOW_WORKSPACE "$repo_root"
@@ -306,7 +314,7 @@ PY
 fi
 
 launch_session="$session"
-if tmux has-session -t "$session" 2>/dev/null; then
+if [[ "$restore" != "true" ]] && tmux has-session -t "$session" 2>/dev/null; then
   launch_session="${session}-$(date +%Y%m%d%H%M%S)"
 fi
 
@@ -456,6 +464,59 @@ send_resume_prompt() {
   resume_prompt_file=""
 }
 
+declare -a AGENT_PANE_IDS=()
+declare -a AGENT_TARGETS=()
+monitor_pane_id=""
+
+if [[ "$restore" == "true" ]]; then
+  # ── pane-restore: make only the missing panes of the running session ──
+  # A pane is known by its @aw_name tag, else by the title start sets ("<name> — ").
+  declare -A present=()
+  untagged=0
+  while IFS=$'\t' read -r p_id p_name p_title; do
+    matched=""
+    if [[ -n "$p_name" ]]; then
+      matched="$p_name"
+    else
+      for n in "${AGENT_NAMES[@]}"; do [[ "$p_title" == "$n — "* ]] && matched="$n"; done
+    fi
+    if [[ -n "$matched" ]]; then present["$matched"]="$p_id"; else untagged=$((untagged + 1)); fi
+  done < <(tmux list-panes -s -t "=$session" -F $'#{pane_id}\t#{@aw_name}\t#{pane_title}')
+  wanted=()
+  for idx in "${!AGENT_NAMES[@]}"; do
+    n="${AGENT_NAMES[$idx]}"
+    if ((${#restore_only[@]})); then
+      for w in "${restore_only[@]}"; do [[ "$w" == "$n" || "$w" == "${AGENT_CLIS[$idx]}" ]] && wanted+=("$idx"); done
+    elif [[ -z "${present[$n]:-}" ]]; then
+      wanted+=("$idx")
+    fi
+  done
+  if ((${#restore_only[@]} == 0 && untagged > 0 && ${#wanted[@]} > 0)); then
+    have="$(tmux list-panes -s -t "=$session" -F x | wc -l | tr -d ' ')"
+    if ((have >= N)); then
+      echo "[pane-restore] 足りない pane はありません（$have 個）。"
+      exit 0
+    fi
+    echo "[pane-restore] どの pane が無いか分かりません（印の無い pane が $untagged 個）。名前か役目を指定してください:" >&2
+    for idx in "${!AGENT_NAMES[@]}"; do echo "  @orch pane-restore ${AGENT_CLIS[$idx]:-${AGENT_NAMES[$idx]}}    # ${AGENT_NAMES[$idx]}" >&2; done
+    exit 2
+  fi
+  if ((${#wanted[@]} == 0)); then
+    echo "[pane-restore] 足りない pane はありません。"
+    exit 0
+  fi
+  last_pane="$(tmux list-panes -t "=$session" -F '#{pane_id}' | tail -1)"
+  for idx in "${!AGENT_NAMES[@]}"; do AGENT_PANE_IDS+=(""); done
+  for idx in "${wanted[@]}"; do
+    new_id="$(tmux split-window -P -F '#{pane_id}' -t "$last_pane" -c "$repo_root")" || { echo "[pane-restore] pane を作れませんでした" >&2; exit 1; }
+    AGENT_PANE_IDS[$idx]="$new_id"
+    last_pane="$new_id"
+    tmux select-layout -t "=$session" tiled >/dev/null 2>&1 || true
+    echo "[pane-restore] ${AGENT_NAMES[$idx]}（${AGENT_CLIS[$idx]:-shell}）を作り直します: $new_id"
+  done
+  launch_session="$session"
+else
+
 # ── Create tmux session ───────────────────────────────────────
 echo "[start-agents] Creating session: $launch_session"
 tmux new-session -d -s "$launch_session" -n agents -c "$repo_root" || cleanup_and_exit "Failed to create session"
@@ -471,10 +532,6 @@ tmux set-window-option -t "$launch_session" pane-border-format '#{pane_title}  (
 # ── Build pane layout ─────────────────────────────────────────
 # One pane per agent, plus a monitor pane when --monitor is given.
 # 2 panes side by side; 3+ panes tiled (4 → 2x2 grid).
-
-declare -a AGENT_PANE_IDS=()
-declare -a AGENT_TARGETS=()
-monitor_pane_id=""
 
 # The first pane already exists from new-session
 first_pane_id="$(capture_pane_id "$launch_session" 2>/dev/null || true)"
@@ -505,6 +562,7 @@ if [[ "$expected_panes" -eq 2 ]]; then
 elif [[ "$expected_panes" -ge 3 ]]; then
   tmux select-layout -t "$launch_session" tiled
 fi
+fi   # end of new-session layout (pane-restore made its panes above)
 
 # ── Configure each agent pane ─────────────────────────────────
 for agent_idx in "${!AGENT_NAMES[@]}"; do
@@ -516,13 +574,14 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
   pane_id="${AGENT_PANE_IDS[$agent_idx]:-}"
 
   if [[ -z "$pane_id" ]]; then
-    echo "[start-agents] WARNING: no pane for agent '$name' (index $agent_idx)" >&2
-    continue
+    [[ "$restore" == "true" ]] || echo "[start-agents] WARNING: no pane for agent '$name' (index $agent_idx)" >&2
+    continue                                    # pane-restore: this pane is still there
   fi
 
   # Set pane title (displayed in the pane border status bar)
   pane_title="$name — $role [provider=$cli]"
   tmux select-pane -t "$pane_id" -T "$pane_title" 2>/dev/null || true
+  tmux set-option -p -t "$pane_id" @aw_name "$name" 2>/dev/null || true
   # The pane's job, independent of which CLI or LLM runs in it (claude CLI may run DeepSeek's model).
   # The monitor finds the pane by this tag, and resumes its task when the CLI in it restarts.
   if [[ "$cli" != "none" && -n "$cli" ]]; then
@@ -631,6 +690,11 @@ if [[ -f "$HOME/.notify/stop-notify.json" && -f "$HOME/.notify/stop-notify.env" 
   done
 else
   echo "[start-agents] SKIP route binding: $HOME/.notify/stop-notify.{json,env} not found"
+fi
+
+if [[ "$restore" == "true" ]]; then
+  echo "[pane-restore] 完了。続きの task があれば、その pane に送りました（無ければ monitor の割り当てを待ちます）。"
+  exit 0                                        # already inside tmux: no monitor start, no attach
 fi
 
 # ── Status board in its own session (monitor.sh; switch to it when you want to look) ─
