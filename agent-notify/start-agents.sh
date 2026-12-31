@@ -49,6 +49,8 @@ find_workspace() {
 }
 if [[ -n "${AGENTS_PROJECT_ROOT:-}" ]]; then
   repo_root="$(cd "$AGENTS_PROJECT_ROOT" && pwd)"
+elif [[ "$restore" == "true" && -n "${AGENT_WORKFLOW_WORKSPACE:-}" && -f "$AGENT_WORKFLOW_WORKSPACE/agents.yaml" ]]; then
+  repo_root="$(cd "$AGENT_WORKFLOW_WORKSPACE" && pwd)"   # the pane's workspace, wherever its shell has cd'd
 else
   repo_root="$(find_workspace || { cd "$script_dir/../.." && pwd; })"
 fi
@@ -261,7 +263,9 @@ PY
 )"
 [[ "$auto_assign" == "true" ]] || configured_auto_assign_agents=""
 auto_assign_disabled_marker="$workflow_state_root/auto-assign.disabled"
-if [[ "$auto_assign" == "true" ]]; then
+if [[ "$restore" == "true" ]]; then
+  :                                             # pane-restore keeps the current auto-assign switch
+elif [[ "$auto_assign" == "true" ]]; then
   rm -f "$auto_assign_disabled_marker"
 else
   mkdir -p "$workflow_state_root"
@@ -473,7 +477,9 @@ if [[ "$restore" == "true" ]]; then
   # A pane is known by its @aw_name tag, else by the title start sets ("<name> — ").
   declare -A present=()
   untagged=0
-  while IFS=$'\t' read -r p_id p_name p_title; do
+  while IFS= read -r p_line; do
+    # Split by hand: `read` with IFS=tab merges empty fields, and tmux escapes other control bytes.
+    p_id="${p_line%%$'\t'*}"; p_rest="${p_line#*$'\t'}"; p_name="${p_rest%%$'\t'*}"; p_title="${p_rest#*$'\t'}"
     matched=""
     if [[ -n "$p_name" ]]; then
       matched="$p_name"
@@ -499,12 +505,12 @@ if [[ "$restore" == "true" ]]; then
       wanted+=("$idx")
     fi
   done
+  for w in "${restore_only[@]}"; do
+    known=false
+    for idx in "${!AGENT_NAMES[@]}"; do [[ "$w" == "${AGENT_NAMES[$idx]}" || "$w" == "${AGENT_CLIS[$idx]}" ]] && known=true; done
+    $known || { echo "[pane-restore] agents.yaml に '$w' はありません（pane の名前か cli: を指定）。" >&2; exit 2; }
+  done
   if ((${#restore_only[@]} == 0 && untagged > 0 && ${#wanted[@]} > 0)); then
-    have="$(tmux list-panes -s -t "=$session" -F x | wc -l | tr -d ' ')"
-    if ((have >= N)); then
-      echo "[pane-restore] 足りない pane はありません（$have 個）。"
-      exit 0
-    fi
     echo "[pane-restore] どの pane が無いか分かりません（印の無い pane が $untagged 個）。名前か役目を指定してください:" >&2
     for idx in "${!AGENT_NAMES[@]}"; do echo "  @orch pane-restore ${AGENT_CLIS[$idx]:-${AGENT_NAMES[$idx]}}    # ${AGENT_NAMES[$idx]}" >&2; done
     exit 2
@@ -603,7 +609,7 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
 
   # Capture target
   target="$(tmux display-message -p -t "$pane_id" -F '#{session_name}:#{window_index}.#{pane_index}' 2>/dev/null || true)"
-  AGENT_TARGETS+=("$target")
+  AGENT_TARGETS[$agent_idx]="$target"          # by index: pane-restore fills only some
 
   # Export identity env vars (before `clear`, so the long export line doesn't stay on screen)
   identity_export="$(build_identity_export "$launch_session" "$role" "$target" "$pane_id" "$name" "$cli")"

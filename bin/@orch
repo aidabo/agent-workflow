@@ -70,7 +70,7 @@ case "${1:-}" in
   pane-restore)
     shift
     # Runs here, at once (tmux work in the worker session; nothing for the controller queue).
-    exec "$here/agent-workflow" pane-restore "$@"
+    AGENT_WORKFLOW_WORKSPACE="$workspace" exec "$here/agent-workflow" pane-restore "$@"
     ;;
   stop|down)
     shift
