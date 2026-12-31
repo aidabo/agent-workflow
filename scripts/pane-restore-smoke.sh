@@ -15,4 +15,6 @@ out="$("$here/bin/@orch" pane-restore </dev/null 2>&1)"; grep -q "pane1（claude
 sleep 1
 panes="$(tmux list-panes -s -t prt-agents -F '#{@aw_name} #{@aw_role} #{@aw_provider} #{pane_current_command}')"; grep -qx "pane1 worker claude sleep" <<< "$panes"
 out="$("$here/bin/@orch" pane-restore </dev/null 2>&1)"; grep -q "足りない pane はありません" <<< "$out"
+out="$("$here/bin/@orch" pane-restore claude </dev/null 2>&1)"; grep -q "pane1 はもうあります" <<< "$out"
+[[ "$(tmux list-panes -s -t prt-agents -F x | wc -l | tr -d ' ')" == 2 ]]       # no duplicate pane
 echo "[OK] pane-restore"

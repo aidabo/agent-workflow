@@ -486,7 +486,15 @@ if [[ "$restore" == "true" ]]; then
   for idx in "${!AGENT_NAMES[@]}"; do
     n="${AGENT_NAMES[$idx]}"
     if ((${#restore_only[@]})); then
-      for w in "${restore_only[@]}"; do [[ "$w" == "$n" || "$w" == "${AGENT_CLIS[$idx]}" ]] && wanted+=("$idx"); done
+      for w in "${restore_only[@]}"; do
+        [[ "$w" == "$n" || "$w" == "${AGENT_CLIS[$idx]}" ]] || continue
+        if [[ -n "${present[$n]:-}" ]]; then
+          echo "[pane-restore] $n はもうあります（${present[$n]}）。作りません。"
+        else
+          wanted+=("$idx")              # named on purpose: also used when old untagged panes hide which one is gone
+        fi
+        break
+      done
     elif [[ -z "${present[$n]:-}" ]]; then
       wanted+=("$idx")
     fi
