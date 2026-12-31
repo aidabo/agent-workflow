@@ -480,20 +480,23 @@ def resume_restarted_panes(workspace: str, state_root_arg: str | None, runner=su
                 cli_pid = _cli_process(int(shell_pid))
                 if not cli_pid or resumed.startswith(f"{cli_pid}:"):
                     continue
-                taken = {p[4].split(":", 1)[1] for p in _worker_panes(scope) if ":" in p[4]}
+                # Only marks of the CLI now running in each pane: this pane's own old mark must not block its task.
+                taken = {p[4].split(":", 1)[1] for p in _worker_panes(scope)
+                         if ":" in p[4] and p[0] != pane_id and p[4].split(":", 1)[0] == _cli_process(int(p[1]))}
                 candidates = _resume_candidates(workspace, state_root_arg, runner)
                 for item in candidates:
                     # The pane of this very job came back: a task stale only because its agent stopped is resumed.
                     if item.get("agent") == provider and item.get("warning") == [STALE_WARNING]:
                         item["auto_resume"] = True
                 candidate = select_candidate({"resume_candidates": candidates}, {provider}, root, taken)
-                # Nothing to resume still marks this CLI as handled, so it is not asked again every tick.
-                run("tmux", "set-option", "-p", "-t", pane_id, "@aw_resumed",
-                    f"{cli_pid}:{candidate['task_id'] if candidate else ''}")
                 if candidate:
                     ok, _detail = send_prompt_to_pane(pane_id, candidate["prompt"])
-                    if ok:
-                        sent.append(f"{pane_id}:{candidate['task_id']}")
+                    if not ok:
+                        continue                            # not marked: tried again next tick
+                    sent.append(f"{pane_id}:{candidate['task_id']}")
+                # Marked only after a send (or when nothing is to resume, so it is not asked every tick).
+                run("tmux", "set-option", "-p", "-t", pane_id, "@aw_resumed",
+                    f"{cli_pid}:{candidate['task_id'] if candidate else ''}")
         except TimeoutError:
             continue
     return sent
