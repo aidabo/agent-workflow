@@ -54,12 +54,15 @@ session_name_from_config=""
 if [[ -f "$workspace/agents.yaml" ]]; then
   session_name_from_config="$(sed -n 's/^session:[[:space:]]*//p' "$workspace/agents.yaml" | head -1 | tr -d "\"'")"
 fi
+config_get() { "$(dirname "$(readlink -f "$0")")/agent-workflow-config" --workspace "$workspace" --get "$1" 2>/dev/null || true; }
+[[ -n "$session_name_from_config" ]] || session_name_from_config="$(config_get worker_session)"
 worker_session="${explicit_session:-${AGENTS_SESSION:-${session_name_from_config:-$(basename "$workspace" | tr '.:' '__')-agent-workflow-agents}}}"
 current_session="$(tmux display-message -p '#S' 2>/dev/null || true)"
 current_workspace="$(tmux show-environment -t "=${current_session}" -v AGENT_ORCHESTRATOR_WORKSPACE 2>/dev/null || true)"
 current_worker_workspace="$(tmux show-environment -t "=${current_session}" -v AGENT_WORKFLOW_WORKSPACE 2>/dev/null || true)"
 current_worker_session="$(tmux show-environment -t "=${current_session}" -v AGENT_WORKER_SESSION 2>/dev/null || true)"
-monitor_session="${AGENTS_MONITOR_SESSION:-agent-workflow-monitor}"
+monitor_session="${AGENTS_MONITOR_SESSION:-$(config_get monitor_session)}"
+monitor_session="${monitor_session:-agent-workflow-monitor}"
 declare -a sessions=()
 add_session() {
   local candidate="$1" existing
