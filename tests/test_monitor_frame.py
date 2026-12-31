@@ -1976,11 +1976,29 @@ class MonitorFrameTests(unittest.TestCase):
             lines = STATUS.frame(_EmptyReviews()).splitlines()
         self.assertLessEqual(len(lines), 24)
 
-    def test_board_is_used_on_a_freshly_opened_monitor(self):
-        # The board pane of a new monitor is a bit shorter than 32 rows: the board must still be used.
-        self.assertLessEqual(STATUS.BOARD_MIN_ROWS, 24)
-        self.assertLessEqual(STATUS.BOARD_MIN_COLUMNS, 120)
-
+    def test_board_on_a_short_pane_keeps_its_rows_over_reviews(self):
+        # A freshly opened monitor's board pane is shorter than it used to need: the board is used,
+        # and on a 16-row pane the review list gives up rows so the plan row is not cut.
+        class _ManyReviews(_EmptyReviews):
+            def render(self):
+                return ([" Open"] + [f"  ● IN REVIEW repo #{n} title" for n in range(4)]
+                        + [" Done (last 3 days · 9)"] + [f"  ✓ MERGED repo #{n} title" for n in range(9)])
+        with tempfile.TemporaryDirectory() as tmp:
+            records = [{"task_id": f"task-{c}", "plan_id": "plan-a", "pipeline_managed": True,
+                        "agent": "codex", "state": "busy", "task_status": "in_progress"} for c in "abc"]
+            plans = [{"plan_id": "plan-a", "status": "approved", "task_ids": ["task-a", "task-b", "task-c"]}]
+            for size in ((100, 16), (120, 16), (179, 31)):
+                with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                     patch.object(STATUS, "task_records", return_value=records), \
+                     patch.object(STATUS, "state_records", side_effect=lambda kind: plans if kind == "plans" else []), \
+                     patch.object(STATUS, "agent_lines", return_value=["  1.1 claude 待機", "  1.2 codex 作業中"]), \
+                     patch.object(STATUS.sys, "stdout", _TTY()), \
+                     patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size(size)):
+                    rendered = STATUS.ANSI.sub("", STATUS.frame(_ManyReviews()))
+                self.assertIn("計画・設計・タスク", rendered, size)
+                self.assertIn("plan-a", rendered, size)
+                self.assertIn("task-a", rendered, size)            # the table keeps its 4 rows
+                self.assertLessEqual(len(rendered.splitlines()), size[1], size)
 
 if __name__ == "__main__":
     unittest.main()

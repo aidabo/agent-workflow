@@ -1697,6 +1697,10 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     auto_assign_enabled = (os.environ.get("AGENT_WORKFLOW_AUTO_ADVANCE", "1") != "0"
                            and bool(os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS", "").strip())
                            and not (state_root() / "auto-assign.disabled").exists())
+    if rows - fixed < 4:                       # short pane: give the table its 4 rows from the review list
+        cut = min(review_count, 4 - (rows - fixed))
+        review_count -= cut
+        fixed -= cut
     list_budget = max(4, rows - fixed)
     runs = interview_run_records(state_root())
     actions = workflow_attention_actions(requirements, plans, records, auto_assign_enabled, runs)
