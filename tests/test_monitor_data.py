@@ -1762,6 +1762,19 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("@orch assign t1", text)
         self.assertNotIn("plan-findings-ack", text)
 
+    def test_shelved_items_leave_needs_you_but_stay_answerable(self):
+        plan = {"plan_id": "p1", "status": "approved"}
+        at = "2026-01-01T00:00:00+00:00"
+        task = {"task_id": "t1", "plan_id": "p1", "phase": "docs", "state": "idle", "task_status": "ready", "agent": None,
+                "pipeline_managed": True, "lifecycle_status": "paused", "next_action": "A か B", "updated_at": at,
+                "shelved": {"at": "2026-01-04T00:00:00+00:00", "since": at}}
+        run = {"run_id": "r1", "state": "awaiting_answer", "updated_at": at, "questions": [{"text": "q?"}],
+               "shelved": {"at": "2026-01-04T00:00:00+00:00", "since": at}}
+        lines, _ = workflow_list_lines([], [plan], [task], 220, 10, runs=[run])
+        text = "\n".join(lines)
+        self.assertIn("あなたの番 0", text)
+        self.assertEqual(text.count("棚上げ中（o キーで再開）"), 2)
+
     def test_task_waiting_for_a_decision_points_to_o_key(self):
         plan = {"plan_id": "p1", "status": "approved"}
         task = {"task_id": "t1", "plan_id": "p1", "phase": "docs", "state": "idle", "task_status": "ready", "agent": None,
