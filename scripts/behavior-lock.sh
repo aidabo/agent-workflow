@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-./scripts/check-copy-manifest.sh
 make check
 
 echo '[OK] behavior-lock prerequisites passed'

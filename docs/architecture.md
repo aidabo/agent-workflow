@@ -31,41 +31,7 @@ flowchart LR
 
 taskの状態、reviewの状態、checkpointは別の情報として保存する。monitorはそれらを一つの画面へ集約し、設定済みagentの一意なidle paneに限って検証済みassignment eventを配送する。
 
-### 移行中
-
-```mermaid
-flowchart TB
-  subgraph APP["application repositories"]
-    CODE["source / tests / docs"]
-    PR["GitHub PR"]
-  end
-  subgraph AW["11-agent-workflow (standalone)"]
-    TASK["task store\nJSON metadata"]
-    CTX["context resolver\nrefs / screenshots"]
-    HS["heartbeat/status\n11-agent-workflow state"]
-    MON["monitor adapter\nagent + task + PR"]
-  end
-  subgraph TOOLS["10-agent-tools (migration source)"]
-    TMUX["tmux launcher / panes"]
-    CR["cross-review\nwatch / status / inbox"]
-    LIVE["review live log"]
-  end
-  H["human"]
-
-  H --> TASK
-  TASK --> CTX
-  CTX --> TMUX
-  A["agent / status CLI"] --> HS
-  HS --> MON
-  CR --> MON
-  LIVE --> MON
-  CODE --> PR
-  PR --> CR
-  MON --> H
-  H --> PR
-```
-
-### 移行後の目標
+### 構成
 
 ```mermaid
 flowchart TB
@@ -83,9 +49,6 @@ flowchart TB
   H["human"] --> MON
   H --> APP
 ```
-
-移行後はTMUX/CR/LIVEも`11-agent-workflow`内のcopyが実行主体になり、`10-agent-tools`は
-read-only archiveになる。
 
 ## 責務境界
 
@@ -105,16 +68,13 @@ task JSONが状態の正であり、agent JSONはactive taskの索引である�
 task JSONはtaskごとに分かれるため、複数taskのstatus更新は互いに独立する。monitorのGitHub/
 cross-review取得はstatus書き込みと別adapter/cacheで実行し、外部API待ちがagent更新を止めない。
 
-### 移行後にagent-workflowが持つもの
+### 実行基盤として持つもの
 
 - tmux session/paneの起動
 - paneへの通知
 - cross-reviewのcron/watch
 - reviewer選択、secret scan、inbox、PRコメント
 - `PROTOCOL.md`のレビュー運用
-
-移行中はcopy元との差分を小さく保ち、copy後にstandalone codeとして動かす。
-`10-agent-tools`のruntime state、local config、secret、`.git`、cacheはcopyしない。
 
 ## データの流れ
 
@@ -163,12 +123,6 @@ checkpointはheartbeatごとには保存しない。phase変更、test結果、r
 
 ```mermaid
 flowchart TB
-  subgraph OLD[10-agent-tools]
-    OREPORT[.agent-tools/reviews]
-    OSTATE[~/.cache/cross-review]
-    OWT[project-review]
-    OTMUX[旧tmux session]
-  end
   subgraph NEW[11-agent-workflow]
     NREPORT[.agent-workflow/reviews]
     NSTATE[~/.cache/agent-workflow/cross-review]
@@ -176,7 +130,6 @@ flowchart TB
     NWT[project-agent-workflow-review]
     NTMUX[agent-workflow sessions]
   end
-  OLD -. rollback only .- OLD
   NEW -. active runtime .- NEW
 ```
 

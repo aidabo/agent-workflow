@@ -26,7 +26,7 @@ flowchart LR
 <workspace>/.agent-workflow/state/checkpoints/<task-id>.json
 ```
 
-checkpointはtask stateと同じworkspaceに置く。旧`10-agent-tools`のstateやreportとは共有しない。
+checkpointはtask stateと同じworkspaceに置く。
 directoryは`0700`、fileは`0600`を維持する。
 
 ## checkpointの内容

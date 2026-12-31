@@ -44,7 +44,7 @@ KNOWN_PANE_ENV = {
     "AGENT_WORKFLOW_STATE_ROOT": "/live/state", "AGENT_WORKFLOW_WORKSPACE": "/live", "WORKSPACE": "/live",
     "AGENT_WORKFLOW_HOME": "/live/11-agent-workflow", "AGENT_WORKFLOW_MONITOR_PANE_ID": "%9",
     "AGENT_ORCHESTRATOR_SESSION": "agents", "AGENTS_YAML": "/live/agents.yaml", "AGENTS_PROJECT_ROOT": "/live",
-    "CROSS_REVIEW_HOME": "/live/cross-review", "AGENT_TOOLS_HOME": "/live/11-agent-workflow",
+    "CROSS_REVIEW_HOME": "/live/cross-review",
     "CLAWHIP_NOTIFY_STATE_ROOT": "/live/state", "CLAWHIP_NOTIFY_PROJECT_ROOT": "/live",
     "CLAWHIP_NOTIFY_SESSION": "agents", "CLAWHIP_NOTIFY_PANE_ID": "%1",
     "TMUX": "/tmp/tmux-1000/default,1,0", "TMUX_PANE": "%1",

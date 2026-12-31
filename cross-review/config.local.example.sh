@@ -5,13 +5,6 @@
 # 1 か所に固定したいときだけ書く。
 # REPORT_DIR="$HOME/work/reviews/cross"
 
-# 旧10-agent-toolsの完了履歴をMERGED/CLOSED表示にだけ使う読み取り専用fallback。
-# 未指定なら、各REPOSのworkspace（agents.yamlと.agent-tools/reviewsがある場所）を個別に自動検出する。
-# 移行完了後に旧履歴を表示しない場合は LEGACY_FALLBACK=0 にする。
-# LEGACY_STATE_DIR="$HOME/.cache/cross-review/state"
-# LEGACY_REPORT_DIR="$HOME/work/legacy/.agent-tools/reviews"
-# LEGACY_FALLBACK=0
-
 # このマシンでcross-reviewを担当するrepositoryだけを登録する。
 # machine:<name> labelはPR作成元の表示情報であり、review runnerの選別には使わない。
 # 複数マシンでcronを動かす場合はREPOSをrepository単位で分担する。同じrepositoryを重複登録すると、

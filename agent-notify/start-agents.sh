@@ -29,10 +29,10 @@ for arg in "$@"; do
 done
 
 script_dir="$(dirname "$(readlink -f "$0")")"
-# This clone (…/10-agent-tools). Panes get it, so an agent finds cross-review/PROTOCOL.md
+# This clone (…/11-agent-workflow). Panes get it, so an agent finds cross-review/PROTOCOL.md
 # and its inbox wherever the clone lives (another workspace, another machine).
-agent_tools_home="$(dirname "$script_dir")"
-cross_review_home="$agent_tools_home/cross-review"
+agent_workflow_home="$(dirname "$script_dir")"
+cross_review_home="$agent_workflow_home/cross-review"
 
 # Workspace = a folder holding several repos (e.g. ~/work/legacy), marked by its agents.yaml.
 # Panes start there and notify state lives in <workspace>/.omx/notify-state.
@@ -239,7 +239,7 @@ if [[ -z "$session" ]]; then
   session="$(awk -F $'\x1e' '$1 == "S" { print $2 }' "$parsed_file")"
 fi
 # workflow.yaml (the workspace's one place for session names) comes after agents.yaml `session:`.
-config_get() { "$agent_tools_home/bin/agent-workflow-config" --workspace "$repo_root" --get "$1" 2>/dev/null || true; }
+config_get() { "$agent_workflow_home/bin/agent-workflow-config" --workspace "$repo_root" --get "$1" 2>/dev/null || true; }
 if [[ -z "$session" ]]; then
   session="$(config_get worker_session)"
 fi
@@ -376,8 +376,8 @@ build_identity_export() {
   local pane_index="${target##*.}"
   window_index="${window_index%%.*}"
 
-  printf 'export CLAWHIP_NOTIFY_SESSION=%q CLAWHIP_NOTIFY_PANE_ROLE=%q CLAWHIP_NOTIFY_PANE_TARGET=%q CLAWHIP_NOTIFY_PANE_ID=%q CLAWHIP_NOTIFY_PANE_TITLE=%q CLAWHIP_NOTIFY_WINDOW_INDEX=%q CLAWHIP_NOTIFY_PANE_INDEX=%q CLAWHIP_NOTIFY_STATE_ROOT=%q CLAWHIP_NOTIFY_PROJECT_ROOT=%q AGENT_TOOLS_HOME=%q CROSS_REVIEW_HOME=%q AGENT_WORKFLOW_HOME=%q AGENT_WORKFLOW_WORKSPACE=%q AGENT_WORKFLOW_STATE_ROOT=%q AGENT_WORKFLOW_PROVIDER=%q PATH=%q' \
-    "$session_name" "$role" "$target" "$pane_id" "$title" "$window_index" "$pane_index" "$notify_state_root" "$repo_root" "$agent_tools_home" "$cross_review_home" "$agent_tools_home" "$repo_root" "$workflow_state_root" "$provider" "$agent_tools_home/bin:$PATH"
+  printf 'export CLAWHIP_NOTIFY_SESSION=%q CLAWHIP_NOTIFY_PANE_ROLE=%q CLAWHIP_NOTIFY_PANE_TARGET=%q CLAWHIP_NOTIFY_PANE_ID=%q CLAWHIP_NOTIFY_PANE_TITLE=%q CLAWHIP_NOTIFY_WINDOW_INDEX=%q CLAWHIP_NOTIFY_PANE_INDEX=%q CLAWHIP_NOTIFY_STATE_ROOT=%q CLAWHIP_NOTIFY_PROJECT_ROOT=%q CROSS_REVIEW_HOME=%q AGENT_WORKFLOW_HOME=%q AGENT_WORKFLOW_WORKSPACE=%q AGENT_WORKFLOW_STATE_ROOT=%q AGENT_WORKFLOW_PROVIDER=%q PATH=%q' \
+    "$session_name" "$role" "$target" "$pane_id" "$title" "$window_index" "$pane_index" "$notify_state_root" "$repo_root" "$cross_review_home" "$agent_workflow_home" "$repo_root" "$workflow_state_root" "$provider" "$agent_workflow_home/bin:$PATH"
 }
 
 # ── Cleanup helper ────────────────────────────────────────────
@@ -435,7 +435,7 @@ done
 resume_prompt_for() {
   local name="$1" role="$2" cli="$3" state_dir="$4" excluded_ids="$5"
   [[ "$auto_resume" == "true" && -n "$resume_json" ]] || return 1
-  python3 "$agent_tools_home/src/agent_workflow/resume_select.py" \
+  python3 "$agent_workflow_home/src/agent_workflow/resume_select.py" \
     "$resume_json" "$state_dir" "$excluded_ids" "$name" "$role" "$cli"
 }
 
