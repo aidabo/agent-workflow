@@ -39,6 +39,10 @@ class _EmptyReviews:
         return []
 
 
+# These tests cover the compact legacy layout, which is now used only below the board's minimum size.
+LEGACY_LAYOUT = lambda test: patch.object(STATUS, "BOARD_MIN_COLUMNS", 160)(patch.object(STATUS, "BOARD_MIN_ROWS", 32)(test))
+
+
 class MonitorFrameTests(unittest.TestCase):
     def setUp(self):
         self.monitor_state_tmp = tempfile.TemporaryDirectory()
@@ -403,6 +407,8 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertNotIn(STATUS.YELLOW + STATUS.BOLD + "provider[codex/done]", colored)
         self.assertIn(STATUS.GREEN + "provider[codex/done]", colored)
 
+    @LEGACY_LAYOUT
+
     def test_workflow_flow_is_kept_on_its_own_row(self):
         with patch.object(STATUS, "task_records", return_value=[]), \
              patch.object(STATUS, "state_records", side_effect=lambda kind: [{"plan_id": "plan", "status": "draft"}] if kind == "plans" else []), \
@@ -411,6 +417,8 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.sys, "stdout", _TTY()):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
         self.assertIn("FLOW interview(要件)", rendered)
+
+    @LEGACY_LAYOUT
 
     def test_all_task_view_replaces_wide_workflow_card_with_full_task_list(self):
         records = [
@@ -437,6 +445,8 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.decode_monitor_key("i"), "send_review_prompt")
         self.assertEqual(STATUS.decode_monitor_key("G"), "end")
 
+    @LEGACY_LAYOUT
+
     def test_frame_names_the_review_plan_assignment_and_execution_sections(self):
         records = [{"task_id": "task", "plan_id": "plan", "pipeline_managed": True,
                     "agent": None, "state": "idle", "task_status": "ready"}]
@@ -452,6 +462,8 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("対象要件", rendered)
         self.assertNotIn("実装・割り当て", rendered)
         self.assertNotIn("実装taskの進捗", rendered)
+
+    @LEGACY_LAYOUT
 
     def test_wide_plan_frame_keeps_stale_visible_and_excludes_it_from_running(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -522,6 +534,8 @@ class MonitorFrameTests(unittest.TestCase):
                 self.assertNotIn("Active / Pending", rendered)
                 self.assertNotIn("Recent Pipeline Events", rendered)
 
+    @LEGACY_LAYOUT
+
     def test_plan_approval_command_stays_visible_with_pipeline_panel(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"
@@ -581,6 +595,8 @@ class MonitorFrameTests(unittest.TestCase):
                 if "task 未割当" in rendered:
                     self.assertLess(rendered.index("PLAN plan ID"), rendered.index("task 未割当"))
 
+    @LEGACY_LAYOUT
+
     def test_workflow_table_headers_have_distinct_colors(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -615,6 +631,8 @@ class MonitorFrameTests(unittest.TestCase):
              patch.object(STATUS.sys, "stdout", _TTY()):
             rendered = STATUS.ANSI.sub("", STATUS.frame(_EmptyReviews()))
         self.assertNotIn("─" * 30, rendered)
+
+    @LEGACY_LAYOUT
 
     def test_workflow_table_uses_compact_rows_below_size_threshold(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -671,6 +689,8 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("計画 plan", rendered)
         self.assertIn("次=agent:指摘修正→再レビュー", rendered)
         self.assertNotIn("案内:", rendered)
+
+    @LEGACY_LAYOUT
 
     def test_normal_width_flow_keeps_and_colors_human_review_command(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1784,6 +1804,8 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertIn("割当・進行中taskなし（aで全task表示）", rendered)
         self.assertNotIn("Completed only task", rendered)
 
+    @LEGACY_LAYOUT
+
     def test_wide_workflow_artifacts_hide_done_tasks_in_default_view(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1810,6 +1832,8 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertEqual(STATUS.recent_done_review_count(["PR #2 Done (last 3 days · 99)", "Done (last 3 days · 2)"]), 2)
         self.assertEqual(STATUS.recent_done_review_count(["Done (last 3 days · 0)"]), 0)
         self.assertEqual(STATUS.recent_done_review_count(["Done (last 0.5 days · 5)"]), 5)
+
+    @LEGACY_LAYOUT
 
     def test_medium_pane_keeps_plan_command_and_returns_unused_review_space(self):
         review = SimpleNamespace(render=lambda: ["summary", "Open", *(f"PR #{index}" for index in range(10))])
@@ -1844,6 +1868,8 @@ class MonitorFrameTests(unittest.TestCase):
             rendered = STATUS.ANSI.sub("", STATUS.frame(SimpleNamespace(render=lambda: ["summary", "Open", "PR #1"])))
         self.assertIn("active-2", rendered)
         self.assertIn("PR #1", rendered)
+
+    @LEGACY_LAYOUT
 
     def test_short_board_keeps_copyable_plan_command_with_task_rows(self):
         records = [
@@ -1950,6 +1976,29 @@ class MonitorFrameTests(unittest.TestCase):
             lines = STATUS.frame(_EmptyReviews()).splitlines()
         self.assertLessEqual(len(lines), 24)
 
+    def test_board_on_a_short_pane_keeps_its_rows_over_reviews(self):
+        # A freshly opened monitor's board pane is shorter than it used to need: the board is used,
+        # and on a 16-row pane the review list gives up rows so the plan row is not cut.
+        class _ManyReviews(_EmptyReviews):
+            def render(self):
+                return ([" Open"] + [f"  ● IN REVIEW repo #{n} title" for n in range(4)]
+                        + [" Done (last 3 days · 9)"] + [f"  ✓ MERGED repo #{n} title" for n in range(9)])
+        with tempfile.TemporaryDirectory() as tmp:
+            records = [{"task_id": f"task-{c}", "plan_id": "plan-a", "pipeline_managed": True,
+                        "agent": "codex", "state": "busy", "task_status": "in_progress"} for c in "abc"]
+            plans = [{"plan_id": "plan-a", "status": "approved", "task_ids": ["task-a", "task-b", "task-c"]}]
+            for size in ((100, 16), (120, 16), (179, 31)):
+                with patch.dict(os.environ, {"AGENT_WORKFLOW_STATE_ROOT": tmp}), \
+                     patch.object(STATUS, "task_records", return_value=records), \
+                     patch.object(STATUS, "state_records", side_effect=lambda kind: plans if kind == "plans" else []), \
+                     patch.object(STATUS, "agent_lines", return_value=["  1.1 claude 待機", "  1.2 codex 作業中"]), \
+                     patch.object(STATUS.sys, "stdout", _TTY()), \
+                     patch.object(STATUS.os, "get_terminal_size", return_value=os.terminal_size(size)):
+                    rendered = STATUS.ANSI.sub("", STATUS.frame(_ManyReviews()))
+                self.assertIn("計画・設計・タスク", rendered, size)
+                self.assertIn("plan-a", rendered, size)
+                self.assertIn("task-a", rendered, size)            # the table keeps its 4 rows
+                self.assertLessEqual(len(rendered.splitlines()), size[1], size)
 
 if __name__ == "__main__":
     unittest.main()
