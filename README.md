@@ -295,7 +295,7 @@ bin/agent-workflow cron install
 bin/agent-workflow cron uninstall
 ```
 
-`agent`や`monitor`を起動するだけならcronは不要です。`cron install`は11側のmarker付き行と11側observerだけを管理し、10-agent-toolsのcron行は変更しません。
+`agent` を起動すると、cron（cross-review の巡回 2 分ごと・merge observer 5 分ごと）が無いか、別の clone の古いパスを指していれば自動で入れ直します（元の crontab は `~/.cache/agent-workflow/` に保存。止めるのは `cron uninstall`。`cron install` するまで自動では入れ直さない。一時的に止めるなら `AGENT_WORKFLOW_NO_CRON=1`）。`cron install` は marker 付きの自分の行だけを管理し、ほかの cron 行は変えません。`cron check` は古いパスを「stale」と表示し、observer が無いか stale なら exit 1 です。
 
 ## 7. 保存場所と旧runtimeからの切り替え
 

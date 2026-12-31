@@ -79,8 +79,8 @@ REPOS=(
 | `gate` | 1件のPRをdry-run判定する | 1件の`ELIGIBLE`/`BLOCKED`確認 |
 | `observe` | `automation:auto-merge`ラベル付きopen PRを一括観測する | cron、夜間のdry-run観測 |
 | `cron check` | cross-reviewとobserverのcron登録状態を確認する | 初回設定の確認 |
-| `cron install` | cross-review watchとobserverをcrontabへ登録する | 自動レビュー・夜間観測を有効化 |
-| `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
+| `cron install` | cross-review watchとobserverをcrontabへ登録する（`agent` の起動時にも、無い・古いパスなら自動で入れ直す。止めるのは `AGENT_WORKFLOW_NO_CRON=1`） | 自動レビュー・夜間観測を有効化 |
+| `cron uninstall` | 上記cron登録を解除する | 自動実行を止める（`agent` 起動時の自動登録も、`cron install` するまで止まる） |
 | `pane-restore [役目か pane 名]` | 閉じた worker pane を印と CLI 付きで作り直す（`@orch pane-restore` も同じ） | pane を間違えて閉じたとき |
 | `tag-pane <役目>` | 手で作った pane に役目の印（claude・codex・deepseek）を付ける | 手で pane を作ったとき（CLI 起動の前） |
 | `status plan-hold --plan-id <id> --reason <理由>` | 計画を保留にして割り当てを止める（`--resume` で戻す） | 間違えて承認（マージ）した計画を止めるとき |
@@ -163,7 +163,7 @@ cronは2種類ある。
 | cross-review watch | `cross-review/watch.sh` | 未レビューPRを探し、reviewerを起動する | 深夜もPRレビューを自動継続する場合は必要 |
 | merge observer | `agent-workflow observe` | opt-in PRのdry-run判定を記録する | 夜間の判定ログを取る場合だけ必要 |
 
-`agent`、`monitor`、手動の`review`/`gate`だけを使う場合、最初からcronを設定する必要はない。
+`agent` を起動すると両方の cron が自動で入る（無いときや別の clone を指すときだけ。分の設定は変えない）。要らなければ `cron uninstall`（以後 `agent` 起動でも入れ直さない）。
 
 まず設定を確認する。
 

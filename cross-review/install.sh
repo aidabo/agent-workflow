@@ -3,7 +3,8 @@
 #
 #   install.sh              cron の巡回（2 分ごとに watch.sh、CR_WATCH_CRON_MINUTES）を入れ、足りないものを確認して表示する
 #   install.sh --check      確認だけ（何も変えない）
-#   install.sh --uninstall  cron の巡回を外す（レビュー結果・設定は残す）
+#   install.sh --uninstall  cron の巡回を外す（レビュー結果・設定は残す）。agent 起動時の自動登録も止まる
+#   install.sh --ensure     agent 起動時に使う: この clone の巡回行があれば何もしない（分の設定は変えない）。無ければ入れる
 #
 # パスの設定は要らない: この install.sh の場所から watch.sh の場所を決める（どこに clone してもよい）。
 # このruntimeのmarker付き行と、このcloneの旧watch.sh行だけを更新する。10-agent-toolsなど別runtimeのcron行は触らない。
@@ -11,12 +12,14 @@
 set -uo pipefail
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 mode="install"
+cron_failed=0
 case "${1:-}" in
   "") ;;
   --check) mode="check" ;;
   --uninstall) mode="uninstall" ;;
+  --ensure) mode="ensure" ;;     # agent start: quiet when the exact line is there, else install
   -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
-  *) echo "unknown option: $1 (use --check or --uninstall)" >&2; exit 1 ;;
+  *) echo "unknown option: $1 (use --check, --ensure or --uninstall)" >&2; exit 1 ;;
 esac
 
 if [[ -t 1 ]]; then G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; B=$'\e[1m'; Z=$'\e[0m'; else G=""; Y=""; R=""; B=""; Z=""; fi
@@ -52,6 +55,12 @@ current_crontab() { crontab -l 2>/dev/null || true; }
 without_own_cron() {
   current_crontab | grep -vF "$cron_marker" | grep -vF "$cron_path" | grep -vF "$cron_path_abs" || true
 }
+if [[ "$mode" == "ensure" ]]; then
+  # Same clone's watch.sh with our marker: keep it, whatever minutes CR_WATCH_CRON_MINUTES gave it.
+  if current_crontab | grep -F "$cron_marker" | grep -Fq "${here/#$HOME/\$HOME}/watch.sh"; then exit 0; fi
+  mode="install"
+  echo "[agent-workflow] cross-review の cron が無いか古いので入れ直します（元の crontab は $cache に保存）"
+fi
 write_crontab() {   # stdin → crontab（crontab <file> は長いパスを切り詰めるので stdin で渡す）
   mkdir -p "$cache"
   current_crontab > "$cache/crontab.bak.$(date +%Y%m%d%H%M%S)"
@@ -60,6 +69,7 @@ write_crontab() {   # stdin → crontab（crontab <file> は長いパスを切�
 
 if [[ "$mode" == "uninstall" ]]; then
   echo "${B}cross-review: uninstall${Z}"
+  mkdir -p "$HOME/.cache/agent-workflow" && touch "$HOME/.cache/agent-workflow/cron-off"   # agent start no longer re-installs it
   if current_crontab | grep -qF "$cron_marker" || current_crontab | grep -qF "$cron_path" || current_crontab | grep -qF "$cron_path_abs"; then
     without_own_cron | write_crontab && ok "agent-workflowのcron巡回を外しました（前のcrontabは $cache/crontab.bak.* ）"
   else
@@ -73,7 +83,7 @@ echo "${B}cross-review: ${mode}${Z}  ($here)"
 
 echo "${B}cron${Z}"
 if ! command -v crontab >/dev/null 2>&1; then
-  bad "crontab がありません（Debian/Ubuntu: sudo apt install cron）"
+  bad "crontab がありません（Debian/Ubuntu: sudo apt install cron）"; cron_failed=1
 elif current_crontab | grep -qxF "$cron_line"; then
   ok "巡回は入っています: $cron_line"
 elif [[ "$mode" == "check" ]]; then
@@ -87,7 +97,8 @@ elif [[ "$mode" == "check" ]]; then
 else
   mkdir -p "$cache"
   { without_own_cron; echo "$cron_line"; } | write_crontab \
-    && ok "巡回を入れました（${watch_minutes} 分ごと）: $cron_line" || bad "crontab に書けませんでした"
+    && ok "巡回を入れました（${watch_minutes} 分ごと）: $cron_line" || { bad "crontab に書けませんでした"; cron_failed=1; }
+  rm -f "$HOME/.cache/agent-workflow/cron-off"
 fi
 if pgrep -x cron >/dev/null 2>&1 || pgrep -x crond >/dev/null 2>&1; then
   ok "cron は動いています"
@@ -173,4 +184,4 @@ if [[ $problems -eq 0 ]]; then
 else
   echo "${Y}${B}確認が必要なものが ${problems} 件あります（上の ! と ✗）。${Z}"
 fi
-exit 0
+exit $cron_failed   # 1 only when the cron line could not be written
