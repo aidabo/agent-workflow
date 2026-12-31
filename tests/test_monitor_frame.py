@@ -1372,6 +1372,12 @@ class MonitorFrameTests(unittest.TestCase):
         self.assertTrue(any("assign-plan-work" in call for call in calls))
         deliver.assert_not_called()
 
+    def test_video_task_prompt_says_no_branch(self):
+        prompt = STATUS.assignment_prompt({"task_id": "video-plan-1-abc", "summary": "計画の説明動画", "goal": "Make it",
+                                           "task_kind": "video"})
+        self.assertIn("branch・commit・PRは作らず", prompt)
+        self.assertNotIn("専用branchを作成", prompt)
+
     def test_assignment_prompt_contains_work_context(self):
         prompt = STATUS.assignment_prompt({
             "task_id": "task-1", "assignment_id": "current-assignment", "plan_id": "plan-1", "summary": "Implement", "goal": "Done",

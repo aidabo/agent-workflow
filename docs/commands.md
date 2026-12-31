@@ -8,6 +8,8 @@
 
 | こんなとき | コマンド |
 |---|---|
+| workspace の skill（90-ghost-skill の動画づくりなど）を各 AI の CLI で使えるようにする | `agent-workflow skills install`（リンクで入れるので、skill を直せばすぐ反映） |
+| 承認済みの計画の要点を動画で説明してほしい | `@orch explain-video`（空いている agent が作り、`.agent-workflow/state/videos/` に置く） |
 | はじめて使う workspace を用意する（cross-review の対象 repo と pane の一覧を作る） | workspace のフォルダで `agent-workflow init`（中身を見せてから書く。あるファイルは上書きしない） |
 | 朝、作業を始める（worker pane と @orch・monitor をまとめて起動） | `agent-workflow agent orch` |
 | worker pane だけ起動する | `agent-workflow agent` |

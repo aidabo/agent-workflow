@@ -51,6 +51,18 @@ workspace（例: `${WORKSPACE}`）はgit管理外で、repositoryごとの設定
 }
 ```
 
+## 動画の置き場（任意）
+
+`@orch explain-video` で出来た動画を人が見る場所にもコピーしたいときだけ書く。
+
+```json
+{ "temporary_dirs": { "videos": "/mnt/c/temp/videos" } }
+```
+
+- 参照パスと同じ確かめ方をする: `~`・環境変数を展開、相対なら workspace 基準、`.ssh` などの秘密のフォルダは不可、workspace の外は `allow_external_nonsecret: true` のときだけ、フォルダが存在すること。
+- `C:\\temp\\videos` や `/c:/temp/videos` は WSL の `/mnt/c/temp/videos` に直す。
+- 使えない値なら黙ってコピーしない（agent には渡さない）。
+
 ## task固有設定
 
 ```json

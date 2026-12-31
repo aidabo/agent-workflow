@@ -1069,6 +1069,46 @@ agents:
             self.assertEqual(request["spec"]["desired_outcome"], "demo")
             self.assertEqual([task["task_id"] for task in request["tasks"]], ["task-in"])
             self.assertTrue(list((root / "orchestrator/video-requests").glob("*.json")))
+            # ...and a ready task for an idle agent to make the video (assigned like any plan task)
+            video = json.loads((tasks / f"{result['result']['task_id']}.json").read_text())
+            self.assertEqual((video["plan_id"], video["task_status"], video["pipeline_managed"]), ("plan-1", "ready", True))
+            self.assertNotIn("agent", video)
+            self.assertIn("product-intro-video", video["goal"])
+            self.assertTrue(video["video_output"].startswith(str(root / "videos")))
+            self.assertEqual(video["task_kind"], "video")          # no branch/PR: prompt, resume, cleanup skip it
+            self.assertIn("No plan.md was found", video["goal"])     # no repo docs here: the request JSON is used
+            self.assertNotIn("video_copy", video)                     # no temporary_dirs.videos: no copy
+
+    def test_video_task_finds_plan_docs_under_a_relative_repo_dir(self):
+        from agent_workflow.orchestrator_queue import video_task
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            docs = workspace / "repos" / "app" / "docs" / "workflows" / "plan-1"
+            docs.mkdir(parents=True)
+            (docs / "plan.md").write_text("# Plan: demo\n")
+            request = {"request_id": "abcdef1234", "workspace": str(workspace), "source": {"plan_id": "plan-1"},
+                       "tasks": [{"task_id": "t", "repo_dir": "repos/app"}]}
+            task = video_task(workspace / ".agent-workflow/state", request, workspace / "req.json")
+            self.assertIn(f"Plan documents: {docs.resolve()}", task["goal"])
+
+    def test_video_copy_dir_checks_the_path_like_context_references(self):
+        from agent_workflow.orchestrator_queue import video_copy_dir
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / "videos").mkdir()
+            (workspace / ".ssh").mkdir()
+            outside = tempfile.mkdtemp()
+            cases = (("videos", None, str((workspace / "videos").resolve())),       # relative to the workspace
+                     (".ssh", None, None),                                           # credential folder: refused
+                     ("videos\nrm -rf /", None, None),                               # a newline: refused
+                     ("missing", None, None),                                        # must exist
+                     (outside, None, None),                                          # outside: only when allowed
+                     (outside, True, str(Path(outside).resolve())),
+                     ("", None, None))
+            for value, allow, expected in cases:
+                context = {"temporary_dirs": {"videos": value}, **({"allow_external_nonsecret": True} if allow else {})}
+                (workspace / "agent-context.json").write_text(json.dumps(context))
+                self.assertEqual(video_copy_dir(workspace), expected, value)
 
     def test_explain_video_rejects_workspace_external_bgm(self):
         with tempfile.TemporaryDirectory() as tmp:

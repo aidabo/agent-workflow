@@ -973,10 +973,101 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             "created_at": now(),
         }
         request_path = queue_root(root) / "video-requests" / f"{command['command_id']}.json"
+        task = video_task(root, request, request_path)
         with assignment_lock(root):
             atomic_write(request_path, request)
-        return {"video_request": request}
+            task_path = root / "tasks" / f"{task['task_id']}.json"
+            if not task_path.exists():              # a retried command keeps the first task
+                atomic_write(task_path, task)
+        return {"video_request": request, "task_id": task["task_id"]}
     raise ValueError(f"unsupported orchestrator command: {verb}")
+
+
+def video_copy_dir(workspace: Path) -> str | None:
+    """agent-context.json temporary_dirs.videos: a folder where people watch the videos (optional).
+
+    Checked like the context's reference paths: `~`/variables expanded, relative to the workspace,
+    no credential folders, outside the workspace only with allow_external_nonsecret, must exist.
+    A Windows path (C:\\temp\\videos, /c:/temp/videos) is turned into its WSL path (/mnt/c/temp/videos).
+    An unusable value is ignored (no copy), never passed to the agent.
+    """
+    from .context import check_path, expand_path
+    try:
+        context = json.loads((workspace / "agent-context.json").read_text(encoding="utf-8"))
+        value = context.get("temporary_dirs", {}).get("videos")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(value, str) or not value.strip() or any(ch in value for ch in "\r\n\t\0"):
+        return None
+    value = value.strip()
+    drive = re.match(r"^/?([A-Za-z]):[\\/]*(.*)$", value)
+    if drive:
+        value = f"/mnt/{drive.group(1).lower()}/" + drive.group(2).replace("\\", "/").strip("/")
+    try:
+        path = expand_path(value, workspace.resolve())
+        check_path(path, workspace.resolve(), allow_external=bool(context.get("allow_external_nonsecret")))
+    except (OSError, ValueError):
+        return None
+    return str(path) if path.is_dir() else None
+
+
+def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[str, Any]:
+    """A ready task that the monitor assigns to an idle agent: make the plan's explainer video.
+
+    The agent uses the product-intro-video skill in plan mode (install it with `agent-workflow skills install`).
+    The video and its work files stay under the state folder; nothing is committed.
+    """
+    plan_id = str(request["source"]["plan_id"])
+    task_id = safe_id(f"video-{plan_id}"[:60] + "-" + str(request["request_id"])[:8], "task_id")
+    out_dir = root / "videos" / task_id
+    # The plan's docs live in a repository of the workspace (or its -workflow-<plan_id> worktree).
+    workspace = Path(str(request["workspace"]))
+    # Same places the docs PR uses: each plan task's repo_dir, the workspace itself, then its repositories.
+    from .context import expand_path
+    roots: list[Path] = []
+    for item in request.get("tasks", []):
+        try:
+            if item.get("repo_dir"):
+                roots.append(expand_path(str(item["repo_dir"]), workspace))   # relative = from the workspace
+        except (OSError, ValueError):
+            continue
+    try:
+        roots += [workspace, *sorted(p for p in workspace.iterdir() if p.is_dir())]
+    except OSError:
+        roots.append(workspace)                    # unreadable workspace: the request JSON is used
+    docs = next((root_dir / "docs" / "workflows" / plan_id for root_dir in roots
+                 if (root_dir / "docs" / "workflows" / plan_id / "plan.md").is_file()), None)
+    copy_dir = video_copy_dir(workspace)
+    options = ", ".join(f"{key}={request[key]}" for key in ("language", "voice", "bgm") if request.get(key))
+    return {
+        "task_id": task_id,
+        "plan_id": plan_id,
+        "purpose_key": task_id,                    # its own work folder; never reuse the plan's worktree
+        "task_kind": "video",                      # no repo/branch/PR: prompt, resume, cleanup and monitor know
+        "summary": f"計画の説明動画: {plan_id}",
+        "goal": (f"Make a short video that explains the core of approved plan {plan_id} with the "
+                 f"product-intro-video skill in plan mode (scripts/plan-scenes.mjs, references/plan-explainer.md). "
+                 + (f"Plan documents: {docs}. " if docs else f"No plan.md was found: use the plan and tasks in {request_path}. ")
+                 + f"Options: {options or 'defaults'}. "
+                 f"Work and write the video only in {out_dir}; commit nothing. No personal data, no secrets."
+                 + (f" When done, also copy plan.mp4 to {copy_dir}/{task_id}.mp4 for people to watch." if copy_dir else "")),
+        "acceptance_criteria": [
+            f"{out_dir}/plan.mp4 exists, 1.5-3 minutes, narrated, explains why / what changes / done when / tasks",
+            "frames checked (no clipped text or black frames) and loudness about -16 LUFS",
+            "the cards say only what the plan says",
+            *([f"copied to {copy_dir}/{task_id}.mp4"] if copy_dir else []),
+        ],
+        "next_action": f"product-intro-video の plan mode で動画を作り、{out_dir}/plan.mp4 に置いて status end で完了にする",
+        "video_request": str(request_path),
+        "video_output": str(out_dir / "plan.mp4"),
+        **({"video_copy": f"{copy_dir}/{task_id}.mp4"} if copy_dir else {}),
+        "phase": "coding",
+        "state": "idle",
+        "task_status": "ready",
+        "pipeline_managed": True,
+        "created_at": now(),
+        "updated_at": now(),
+    }
 
 
 def _expired(command: dict[str, Any]) -> bool:
