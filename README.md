@@ -105,6 +105,8 @@ worker のどの pane からでも `@orch` で bot に頼めます（session を
 
 `agents.yaml` は `AGENTS_YAML` → workspace 直下 → `agent-notify/agents.yaml`（ひな形）の順に探します。
 
+**保存場所**: task・計画などの状態は `<workspace>/.agent-workflow/state/`、レビュー結果は `<workspace>/.agent-workflow/reviews/`、cross-review の作業用の状態とログは `~/.cache/agent-workflow/` です。どれも git には入りません。
+
 ## 6. 詳細資料
 
 - [docs/commands.md](docs/commands.md)：よく使うコマンド（こんなときはこれ）
@@ -114,6 +116,5 @@ worker のどの pane からでも `@orch` で bot に頼めます（session を
 - [docs/interview-plan-task-video.md](docs/interview-plan-task-video.md)：interview から計画・task・動画まで
 - [docs/monitor.md](docs/monitor.md)：monitor の見方
 - [docs/architecture.md](docs/architecture.md)：構成と repo の境界
-- [docs/storage-separation.md](docs/storage-separation.md)：保存場所（旧 runtime からの切り替えを含む）
 - [cross-review/README.md](cross-review/README.md)・[cross-review/PROTOCOL.md](cross-review/PROTOCOL.md)：cross-review
 - [tmux/README.md](tmux/README.md)：tmux 設定・音声入力
