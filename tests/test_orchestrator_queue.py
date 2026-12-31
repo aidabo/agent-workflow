@@ -1077,6 +1077,16 @@ agents:
             self.assertTrue(video["video_output"].startswith(str(root / "videos")))
             self.assertEqual(video["task_kind"], "video")          # no branch/PR: prompt, resume, cleanup skip it
             self.assertIn("No plan.md was found", video["goal"])     # no repo docs here: the request JSON is used
+            self.assertNotIn("video_copy", video)                     # no temporary_dirs.videos: no copy
+
+    def test_video_copy_dir_reads_agent_context_and_windows_paths(self):
+        from agent_workflow.orchestrator_queue import video_copy_dir
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            for value, expected in (("C:\\temp\\videos", "/mnt/c/temp/videos"), ("/c:/temp/videos", "/mnt/c/temp/videos"),
+                                    ("/srv/videos", "/srv/videos"), ("", None)):
+                (workspace / "agent-context.json").write_text(json.dumps({"temporary_dirs": {"videos": value}}))
+                self.assertEqual(video_copy_dir(workspace), expected, value)
 
     def test_explain_video_rejects_workspace_external_bgm(self):
         with tempfile.TemporaryDirectory() as tmp:

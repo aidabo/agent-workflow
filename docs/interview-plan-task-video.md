@@ -143,7 +143,7 @@ interview終了後、plan作成・承認・task割り当てを行う。確定し
 @orch explain-video --lang ja --voice voicevox:84 --bgm assets/bgm.mp3
 ```
 
-`--plan-id`は任意で、省略時は最新のapproved planが使われる。動画は仕様・plan・plan所属taskを説明するためのもので、未確定仕様や未承認planからは作らない。workflow controllerはmanifestと一緒に「動画を作る」taskを作り、monitorが空いているagentへ割り当てる。agentは`product-intro-video` skillのplan mode（plan.mdから文字カードの下書きを作り、聞く人向けに書き直して声・描画・音量・画面確認）で動画を作り、`.agent-workflow/state/videos/<task-id>/plan.mp4`に置く（commitしない）。skillは`agent-workflow skills install`で各CLIに入れておく。plan作成・承認・task割り当ての詳細は[workflow](workflow.md)を参照する。
+`--plan-id`は任意で、省略時は最新のapproved planが使われる。動画は仕様・plan・plan所属taskを説明するためのもので、未確定仕様や未承認planからは作らない。workflow controllerはmanifestと一緒に「動画を作る」taskを作り、monitorが空いているagentへ割り当てる。agentは`product-intro-video` skillのplan mode（plan.mdから文字カードの下書きを作り、聞く人向けに書き直して声・描画・音量・画面確認）で動画を作り、`.agent-workflow/state/videos/<task-id>/plan.mp4`に置く（commitしない）。skillは`agent-workflow skills install`で各CLIに入れておく。`agent-context.json`の`temporary_dirs.videos`（画像の`temporary_dirs.screenshots`と同じ考え方。例: `/mnt/c/temp/videos`、`C:\temp\videos`はWSLのパスに直す）があれば、出来た動画をそこにも`<task-id>.mp4`でコピーする。plan作成・承認・task割り当ての詳細は[workflow](workflow.md)を参照する。
 
 ## レビュー後の継続
 

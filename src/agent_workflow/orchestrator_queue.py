@@ -983,6 +983,24 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
     raise ValueError(f"unsupported orchestrator command: {verb}")
 
 
+def video_copy_dir(workspace: Path) -> str | None:
+    """agent-context.json temporary_dirs.videos (like temporary_dirs.screenshots): where people look at videos.
+
+    A Windows path (C:\\temp\\videos, /c:/temp/videos) is turned into its WSL path (/mnt/c/temp/videos).
+    """
+    try:
+        context = json.loads((workspace / "agent-context.json").read_text(encoding="utf-8"))
+        value = context.get("temporary_dirs", {}).get("videos")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    drive = re.match(r"^/?([A-Za-z]):[\\/]*(.*)$", value.strip())
+    if drive:
+        return f"/mnt/{drive.group(1).lower()}/" + drive.group(2).replace("\\", "/").strip("/")
+    return value.strip()
+
+
 def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[str, Any]:
     """A ready task that the monitor assigns to an idle agent: make the plan's explainer video.
 
@@ -996,6 +1014,7 @@ def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[
     workspace = Path(str(request["workspace"]))
     found = sorted(workspace.glob(f"*/docs/workflows/{plan_id}/plan.md"))
     docs = found[0].parent if found else None
+    copy_dir = video_copy_dir(workspace)
     options = ", ".join(f"{key}={request[key]}" for key in ("language", "voice", "bgm") if request.get(key))
     return {
         "task_id": task_id,
@@ -1007,15 +1026,18 @@ def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[
                  f"product-intro-video skill in plan mode (scripts/plan-scenes.mjs, references/plan-explainer.md). "
                  + (f"Plan documents: {docs}. " if docs else f"No plan.md was found: use the plan and tasks in {request_path}. ")
                  + f"Options: {options or 'defaults'}. "
-                 f"Work and write the video only in {out_dir}; commit nothing. No personal data, no secrets."),
+                 f"Work and write the video only in {out_dir}; commit nothing. No personal data, no secrets."
+                 + (f" When done, also copy plan.mp4 to {copy_dir}/{task_id}.mp4 for people to watch." if copy_dir else "")),
         "acceptance_criteria": [
             f"{out_dir}/plan.mp4 exists, 1.5-3 minutes, narrated, explains why / what changes / done when / tasks",
             "frames checked (no clipped text or black frames) and loudness about -16 LUFS",
             "the cards say only what the plan says",
+            *([f"copied to {copy_dir}/{task_id}.mp4"] if copy_dir else []),
         ],
         "next_action": f"product-intro-video の plan mode で動画を作り、{out_dir}/plan.mp4 に置いて status end で完了にする",
         "video_request": str(request_path),
         "video_output": str(out_dir / "plan.mp4"),
+        **({"video_copy": f"{copy_dir}/{task_id}.mp4"} if copy_dir else {}),
         "phase": "coding",
         "state": "idle",
         "task_status": "ready",
