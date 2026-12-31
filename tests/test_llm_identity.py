@@ -28,6 +28,7 @@ class LlmIdentityTest(unittest.TestCase):
         # agents.yaml `cli: claude` but the claude CLI talks to DeepSeek: the author is deepseek.
         pane = {**DEEPSEEK_IN_CLAUDE_CLI, "AGENT_WORKFLOW_PROVIDER": "claude"}
         self.assertEqual(resolve("claude", pane, None), ("deepseek", ""))
+        self.assertEqual(resolve("deepseek", pane, None), ("deepseek", ""))   # status begin --agent deepseek works
 
     def test_unrelated_codex_variables_are_not_codex(self):
         self.assertEqual(resolve("claude", {"CODEX_HOME": "/x"}, None), ("claude", ""))

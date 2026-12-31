@@ -6,8 +6,8 @@ ANTHROPIC_BASE_URL at DeepSeek. A model running inside the claude CLI also tends
 
 Rule:
   - the pane's provider is what `start` exported (AGENT_WORKFLOW_PROVIDER), else the pane tag @aw_provider
-  - a name given by the caller (CROSS_REVIEW_AGENT / --agent) that differs from the pane's provider is
-    refused: the agent overrode its own identity
+  - a name given by the caller (CROSS_REVIEW_AGENT / --agent) that is neither the pane's provider nor the
+    real LLM is refused: the agent overrode its own identity
   - the provider is then the LLM endpoint the process inherited (ANTHROPIC_BASE_URL / ANTHROPIC_MODEL,
     Codex's own variables) when it can be told, else the pane's provider, else the caller's name
     (outside any agent pane)
@@ -52,10 +52,10 @@ def pane_tag(env: Mapping[str, str]) -> str | None:
 def resolve(claimed: str | None, env: Mapping[str, str], tag: str | None) -> tuple[str | None, str]:
     """(provider, "") or (None, reason). `claimed` is what the caller said it is."""
     pane = env.get("AGENT_WORKFLOW_PROVIDER") or tag
-    if claimed and pane and claimed != pane:
+    llm = llm_from_env(env)
+    if claimed and pane and claimed != pane and claimed != llm:   # naming the real LLM is always fine
         return None, (f"provider mismatch: this pane is {pane} but the command says {claimed}. "
                       "The PR author is the LLM, not the CLI; do not override CROSS_REVIEW_AGENT/--agent.")
-    llm = llm_from_env(env)
     if claimed and not pane and llm and claimed != llm:
         return None, f"provider mismatch: the LLM is {llm} but the command says {claimed}."
     provider = llm or pane or claimed
