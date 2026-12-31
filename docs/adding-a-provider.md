@@ -1,7 +1,7 @@
 # 新しい AI の CLI を足す（gemini など）
 
-今は claude・codex・deepseek の名前が 12 か所に書かれていて、足すときに漏れやすい。
-**名前の一覧は 1 か所にまとめ、CLI ごとに動かし方が違う所（3 か所）だけ手で書く** 形にする計画。
+今は claude・codex・deepseek の名前がたくさんの所に書かれていて、足すときに漏れやすい。
+**名前の一覧は 1 か所にまとめ、CLI ごとに動かし方が違う所だけ手で書く** 形にする計画。
 
 ## いま名前が書かれている所
 
@@ -16,9 +16,19 @@
 | | `agent-notify/monitor.sh` | monitor に出す CLI |
 | | `cross-review/notify.sh` | レビュー通知を送る相手 |
 | | `bin/agent-pr-create`・`bin/agent-workflow-docs-pr` | 名乗りの確認 |
-| | `bin/agent-orchestrator-session`・`agent-notify/start-agents.sh:419` | pane に付ける名前 |
+| | `bin/agent-orchestrator-session` | orch に使える名前 |
+| | `agent-notify/start-agents.sh:419` `provider_command_matches` | cli と起動コマンドの組み合わせの確認 |
+| | `bin/agent-orchestrator-adapter`（`PROVIDERS`） | interview などを頼める CLI |
+| | `agent-notify/status.py:319` | 見分けられる provider の名前 |
+| | `bin/agent-workflow`（`tag-pane`） | pane の印に使える名前 |
+| | `src/agent_workflow/status.py`（docs-pr の確認） | 計画の docs PR を作れる名前 |
+| | `cross-review/status.py`（既定のレビュー担当・足りない担当） | monitor のレビュー欄 |
+| | `cross-review/install.sh`（`reviewers_for` を確かめる一覧） | cron の確認 |
+| | `cross-review/cross-review.sh`（`--author` の形） | 作者の名前の確認 |
 | | `cross-review/config.sh` `reviewers_for` | 作者ごとのレビュー担当 |
-| CLI ごとに違う（手で書く） | `cross-review/cross-review.sh:499-` | レビューを頼むときのコマンドと引数 |
+| CLI ごとに違う（手で書く） | `cross-review/cross-review.sh`（起動スクリプトの判定・レビューを頼むコマンドと引数・結果の読み方） | レビューを頼む |
+| | `cross-review/live.py`・`cross-review/status.py`（出力のイベントの読み方） | レビュー中の様子 |
+| | `src/agent_workflow/provider_wrapper.py`（CLI ごとの分岐・`AGENT_WORKFLOW_*_COMMAND`） | interview や計画を頼む |
 | | `bin/agent-orchestrator-provider:125-`・`agent-notify/start-agents.sh:635-` | 起動のしかた |
 | | `src/agent_workflow/llm_identity.py` `llm_from_env` | 環境変数から本当の LLM を見分ける方法 |
 
@@ -28,10 +38,11 @@
 2. **レビュー担当を自動で**: `reviewers_for` を「作者以外の、入っている CLI」にする（並び順は一覧の順）。
 3. **gemini を足す**: 一覧に 1 行、上の「手で書く」3 か所に gemini の分を足す。試験と README の CLI 一覧も。
 
-足すときの確認（3 の後は、これだけで済むはず）:
+足すときの確認:
 
 - [ ] `providers.conf` に 1 行
-- [ ] `cross-review.sh` にレビューの頼み方
+- [ ] `cross-review.sh` にレビューの頼み方と結果の読み方、`live.py`・`cross-review/status.py` に出力の読み方
+- [ ] `provider_wrapper.py` に interview・計画の頼み方
 - [ ] 起動のしかた（orchestrator-provider・start-agents.sh）
 - [ ] `llm_identity.py` の見分け方
 - [ ] `make check`、`bin/agent-workflow check`、試しに PR を 1 つ作ってラベルとレビューを見る
