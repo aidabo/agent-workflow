@@ -15,7 +15,9 @@ class CheckTemplateWarningTest(unittest.TestCase):
     """`agent-workflow check` warns when REPOS still has the example (me/...) entries."""
 
     def run_check(self, repos: list[str], mode: str = "full") -> subprocess.CompletedProcess:
-        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        holder = tempfile.TemporaryDirectory()      # enterContext() needs Python 3.11; README asks for 3.10+
+        self.addCleanup(holder.cleanup)
+        tmp = Path(holder.name)
         fake = tmp / "bin"
         fake.mkdir()
         for name in ("gh", "tmux", "flock"):      # stand-ins: gh auth status succeeds, nothing touches GitHub
