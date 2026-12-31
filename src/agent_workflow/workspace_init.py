@@ -23,9 +23,9 @@ from .providers import installed_providers
 ROOT = Path(__file__).resolve().parents[2]
 GITHUB = re.compile(r"(?:^|[@/])github\.com(?::\d+)?[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 # config.local.sh is sourced by bash: only plain names and paths go into it (no quotes, $, backticks).
-SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
-SAFE_GH = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
-SAFE_PATH = re.compile(r"^[A-Za-z0-9._/ -]+$")
+SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+\Z")
+SAFE_GH = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\Z")
+SAFE_PATH = re.compile(r"^[A-Za-z0-9._/ -]+\Z")
 ENTRY = re.compile(r'^\s*"([^"|]*)\|([^"|]*)\|[^"]*"\s*$')
 
 
