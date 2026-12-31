@@ -984,21 +984,31 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
 
 
 def video_copy_dir(workspace: Path) -> str | None:
-    """agent-context.json temporary_dirs.videos (like temporary_dirs.screenshots): where people look at videos.
+    """agent-context.json temporary_dirs.videos: a folder where people watch the videos (optional).
 
+    Checked like the context's reference paths: `~`/variables expanded, relative to the workspace,
+    no credential folders, outside the workspace only with allow_external_nonsecret, must exist.
     A Windows path (C:\\temp\\videos, /c:/temp/videos) is turned into its WSL path (/mnt/c/temp/videos).
+    An unusable value is ignored (no copy), never passed to the agent.
     """
+    from .context import check_path, expand_path
     try:
         context = json.loads((workspace / "agent-context.json").read_text(encoding="utf-8"))
         value = context.get("temporary_dirs", {}).get("videos")
     except (OSError, ValueError, AttributeError):
         return None
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str) or not value.strip() or any(ch in value for ch in "\r\n\t\0"):
         return None
-    drive = re.match(r"^/?([A-Za-z]):[\\/]*(.*)$", value.strip())
+    value = value.strip()
+    drive = re.match(r"^/?([A-Za-z]):[\\/]*(.*)$", value)
     if drive:
-        return f"/mnt/{drive.group(1).lower()}/" + drive.group(2).replace("\\", "/").strip("/")
-    return value.strip()
+        value = f"/mnt/{drive.group(1).lower()}/" + drive.group(2).replace("\\", "/").strip("/")
+    try:
+        path = expand_path(value, workspace.resolve())
+        check_path(path, workspace.resolve(), allow_external=bool(context.get("allow_external_nonsecret")))
+    except (OSError, ValueError):
+        return None
+    return str(path) if path.is_dir() else None
 
 
 def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[str, Any]:
@@ -1012,8 +1022,11 @@ def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[
     out_dir = root / "videos" / task_id
     # The plan's docs live in a repository of the workspace (or its -workflow-<plan_id> worktree).
     workspace = Path(str(request["workspace"]))
-    found = sorted(workspace.glob(f"*/docs/workflows/{plan_id}/plan.md"))
-    docs = found[0].parent if found else None
+    # Same places the docs PR uses: each plan task's repo_dir, the workspace itself, then its repositories.
+    roots = [Path(str(task["repo_dir"])) for task in request.get("tasks", []) if task.get("repo_dir")]
+    roots += [workspace, *sorted(p for p in workspace.iterdir() if p.is_dir())] if workspace.is_dir() else []
+    docs = next((root_dir / "docs" / "workflows" / plan_id for root_dir in roots
+                 if (root_dir / "docs" / "workflows" / plan_id / "plan.md").is_file()), None)
     copy_dir = video_copy_dir(workspace)
     options = ", ".join(f"{key}={request[key]}" for key in ("language", "voice", "bgm") if request.get(key))
     return {

@@ -1079,13 +1079,23 @@ agents:
             self.assertIn("No plan.md was found", video["goal"])     # no repo docs here: the request JSON is used
             self.assertNotIn("video_copy", video)                     # no temporary_dirs.videos: no copy
 
-    def test_video_copy_dir_reads_agent_context_and_windows_paths(self):
+    def test_video_copy_dir_checks_the_path_like_context_references(self):
         from agent_workflow.orchestrator_queue import video_copy_dir
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
-            for value, expected in (("C:\\temp\\videos", "/mnt/c/temp/videos"), ("/c:/temp/videos", "/mnt/c/temp/videos"),
-                                    ("/srv/videos", "/srv/videos"), ("", None)):
-                (workspace / "agent-context.json").write_text(json.dumps({"temporary_dirs": {"videos": value}}))
+            (workspace / "videos").mkdir()
+            (workspace / ".ssh").mkdir()
+            outside = tempfile.mkdtemp()
+            cases = (("videos", None, str((workspace / "videos").resolve())),       # relative to the workspace
+                     (".ssh", None, None),                                           # credential folder: refused
+                     ("videos\nrm -rf /", None, None),                               # a newline: refused
+                     ("missing", None, None),                                        # must exist
+                     (outside, None, None),                                          # outside: only when allowed
+                     (outside, True, str(Path(outside).resolve())),
+                     ("", None, None))
+            for value, allow, expected in cases:
+                context = {"temporary_dirs": {"videos": value}, **({"allow_external_nonsecret": True} if allow else {})}
+                (workspace / "agent-context.json").write_text(json.dumps(context))
                 self.assertEqual(video_copy_dir(workspace), expected, value)
 
     def test_explain_video_rejects_workspace_external_bgm(self):
