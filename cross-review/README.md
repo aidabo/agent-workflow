@@ -194,9 +194,7 @@ PR のコードはこの PC でテストとして実行され（`.env` も見え
 | 巡回のログ | `~/.cache/agent-workflow/cross-review/watch.log` |
 | 実行中の様子 | レビュー用 worktree `<configured-worktree>-pr<N>` の `.cross-review/`（`phase`、`<reviewer>.events.jsonl`。レビュー完了時に削除） |
 
-旧10-agent-toolsの完了履歴は、MERGED/CLOSED行と`status.sh <repo> <PR>`の履歴表示に限り読み取り専用でfallbackする。workspaceごとの`.agent-tools/reviews/`を自動検出し、`LEGACY_STATE_DIR` / `LEGACY_REPORT_DIR`で上書きできる。`LEGACY_FALLBACK=0`で無効化できる。新規reviewの判定には使わない。
-
-すべてこの PC のファイル（と GitHub の PR コメント）で、agent-tools のリポジトリには入れない（公開リポジトリなので、
+すべてこの PC のファイル（と GitHub の PR コメント）で、agent-workflow のリポジトリには入れない（公開リポジトリなので、
 private リポジトリのコードを引用するレビューを載せない）。エージェントのセッションが切れても、PC・WSL を再起動しても残る。cron が 2 分ごとに見直すので、
 途中で止まったレビュー（`.done` が無い）は次の巡回でやり直し、作者が対応していない inbox は新しいセッションに送り直す。
 
@@ -225,7 +223,7 @@ label値は `claude`、`codex`、`deepseek` のいずれかに限定されます
 ```
 
 - パスの設定は要らない。install.sh の場所から watch.sh の場所を決めるので、どこに clone してもよい。
-  11-agent-workflow自身のmarker付きcron行と、このcloneの旧watch.sh行だけを更新する。10-agent-toolsのcron行は変更しない。変える前のcrontabは
+  11-agent-workflow自身のmarker付きcron行と、このcloneの旧watch.sh行だけを更新する。変える前のcrontabは
   `~/.cache/agent-workflow/cross-review/crontab.bak.<日時>` に残る。何度実行してもよい。
 - 確認すること: cron が動いているか（WSL は `/etc/wsl.conf` の `[boot] systemd=true`）、`config.local.sh`
   （無ければひな形を作る）と `REPOS` の作業ツリー、`git gh python3 flock tmux timeout`、`gh` のログイン、

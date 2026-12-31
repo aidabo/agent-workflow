@@ -7,7 +7,7 @@
 #   install.sh --ensure     agent 起動時に使う: この clone の巡回行があれば何もしない（分の設定は変えない）。無ければ入れる
 #
 # パスの設定は要らない: この install.sh の場所から watch.sh の場所を決める（どこに clone してもよい）。
-# このruntimeのmarker付き行と、このcloneの旧watch.sh行だけを更新する。10-agent-toolsなど別runtimeのcron行は触らない。
+# このruntimeのmarker付き行と、このcloneの旧watch.sh行だけを更新する。別runtimeのcron行は触らない。
 # 変える前のcrontabは ~/.cache/agent-workflow/cross-review/crontab.bak.<日時> に残す。
 set -uo pipefail
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"

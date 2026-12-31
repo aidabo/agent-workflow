@@ -9,8 +9,8 @@
   DeepSeek は Claude Code の上で動くが、起動スクリプトが `CROSS_REVIEW_AGENT=deepseek` を設定する。
 - **重要:** 実行CLI名や `Co-Authored-By` は provider identity ではありません（DeepSeek は claude CLI の上で動く）。PR作者は **実際に動いている LLM** です。`agent-pr-create` は、CLI から受け継いだ LLM の行き先（`ANTHROPIC_BASE_URL` など）で決め、分からなければ pane の `AGENT_WORKFLOW_PROVIDER` を使います。task の担当は割り当てに使う pane の名前のままです。
 - コマンドで `CROSS_REVIEW_AGENT` や `--agent` を pane と違う名前に変えてはいけません（止まります）。pane の値をそのまま使ってください。
-- この決まりは clone した agent-tools の `cross-review/PROTOCOL.md`。pane では `start-agents.sh` が
-  `CROSS_REVIEW_HOME`（= `<clone>/cross-review`）と `AGENT_TOOLS_HOME` を export する。
+- この決まりは clone した agent-workflow の `cross-review/PROTOCOL.md`。pane では `start-agents.sh` が
+  `CROSS_REVIEW_HOME`（= `<clone>/cross-review`）と `AGENT_WORKFLOW_HOME` を export する。
   下の `<clone>` はその値、手元ではこのファイルと同じフォルダ。
 - `CROSS_REVIEW_ROLE=reviewer` のときは **レビュアーとして呼ばれている**。この決まりの 1〜3 は行わない
   （inbox を見ない、PR を作らない、ファイルを変更しない）。頼まれたレビューを返すだけ。

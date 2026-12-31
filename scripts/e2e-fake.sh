@@ -18,7 +18,7 @@ unset AGENTS_YAML AGENT_WORKFLOW_CONFIG AGENT_WORKFLOW_AUTO_ADVANCE AGENT_WORKFL
       AGENT_WORKFLOW_AUTO_NOTIFY_ASSIGNMENTS AGENT_WORKFLOW_ORCH_TICK_INTERVAL
 # cross-review は空の設定と一時フォルダ: monitor が本物の REPOS の PR を gh で読んだり、共有キャッシュに書いたりしない
 printf 'REPOS=()\n' > "$tmp/cross-review.sh"
-export CROSS_REVIEW_CONFIG="$tmp/cross-review.sh" CROSS_REVIEW_STATE_DIR="$tmp/cr-state" CROSS_REVIEW_LEGACY_STATE_DIR="$tmp/cr-legacy"
+export CROSS_REVIEW_CONFIG="$tmp/cross-review.sh" CROSS_REVIEW_STATE_DIR="$tmp/cr-state"
 as="$home/bin/agent-status"
 for name in claude codex; do printf '#!/bin/sh\nexec python3 %q "$@"\n' "$here/e2e/fake_worker.py" > "$tmp/bin/$name"; chmod +x "$tmp/bin/$name"; done
 printf 'agents:\n  - name: shell\n    cli: none\n' > "$tmp/agents-orch.yaml"
@@ -40,7 +40,7 @@ done
 AGENTS_YAML="$tmp/agents-orch.yaml" "$home/bin/agent-orchestrator-session" --workspace "$ws" --with-agents --detach >/dev/null
 monitor="$(tmux split-window -v -P -F '#{pane_id}' -t "=$workers:" -c "$ws")"
 tmux set-option -p -t "$monitor" @aw_role monitor
-tmux send-keys -t "$monitor" "export CROSS_REVIEW_CONFIG=$(printf %q "$CROSS_REVIEW_CONFIG") CROSS_REVIEW_STATE_DIR=$(printf %q "$CROSS_REVIEW_STATE_DIR") CROSS_REVIEW_LEGACY_STATE_DIR=$(printf %q "$CROSS_REVIEW_LEGACY_STATE_DIR") AGENT_WORKFLOW_WORKSPACE=$(printf %q "$ws") AGENT_WORKFLOW_STATE_ROOT=$(printf %q "$AGENT_WORKFLOW_STATE_ROOT") AGENT_WORKFLOW_MONITOR_PANE_ID=$monitor; python3 $(printf %q "$home/agent-notify/status.py")" C-m
+tmux send-keys -t "$monitor" "export CROSS_REVIEW_CONFIG=$(printf %q "$CROSS_REVIEW_CONFIG") CROSS_REVIEW_STATE_DIR=$(printf %q "$CROSS_REVIEW_STATE_DIR") AGENT_WORKFLOW_WORKSPACE=$(printf %q "$ws") AGENT_WORKFLOW_STATE_ROOT=$(printf %q "$AGENT_WORKFLOW_STATE_ROOT") AGENT_WORKFLOW_MONITOR_PANE_ID=$monitor; python3 $(printf %q "$home/agent-notify/status.py")" C-m
 
 start=$(date +%s)
 while (( $(date +%s) - start < wait_seconds )); do

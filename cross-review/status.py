@@ -383,23 +383,6 @@ def review_rounds(cfg: dict, repo: str, num: int) -> list[tuple[str, float, dict
     return sorted(((sha, w, revs) for sha, (w, revs) in rounds.items()), key=lambda x: x[1])
 
 
-def review_source(cfg: dict, repo: str, num: int, state: str) -> tuple[list[tuple[str, float, dict[str, dict]]], str]:
-    """Return rounds and the report directory used, with legacy only for history rows."""
-    rounds = review_rounds(cfg, repo, num)
-    if rounds or state not in ("MERGED", "CLOSED"):
-        return rounds, cfg["report_dir"]
-    legacy_state = cfg.get("legacy_state_dir", "")
-    legacy_report = cfg.get("legacy_report_dir", "")
-    if not legacy_state or not legacy_report:
-        return rounds, cfg["report_dir"]
-    legacy_cfg = dict(cfg, state_dir=legacy_state, report_dir=legacy_report)
-    return review_rounds(legacy_cfg, repo, num), legacy_report
-
-
-def review_rounds_with_legacy_fallback(cfg: dict, repo: str, num: int, state: str) -> list[tuple[str, float, dict[str, dict]]]:
-    return review_source(cfg, repo, num, state)[0]
-
-
 def all_approved(revs: dict[str, dict]) -> bool:
     return bool(revs) and all(s["verdict"] == "APPROVE" and not s["tests_failed"] and not s.get("secrets")
                               for s in revs.values())
@@ -435,7 +418,7 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
     machine = next((l.split(":", 1)[1] for l in labels if l.startswith("machine:")), "")
     author_login = (pr.get("author") or {}).get("login", "")
     agent = next((l.split(":", 1)[1] for l in labels if l.startswith("author:")), "")
-    rounds = review_rounds_with_legacy_fallback(cfg, repo, num, pr["state"])
+    rounds = review_rounds(cfg, repo, num)
     reviews: dict[str, dict] = next((revs for s, _, revs in rounds if s == sha), {})
     # when the current head has no review (stopped, skipped, waiting), the last result is the newest earlier round
     earlier = [r for r in rounds if r[0] != sha]
@@ -541,7 +524,7 @@ def history(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     head = (pr.get("headRefOid") or "")[:8]
     print(f"{BOLD}{repo} #{num}{RESET} {pr.get('title', '')}  {DIM}{pr.get('state', '?')} · head {head or '?'}"
           f" · {pr.get('commitCount', 0)} commits{RESET}")
-    rounds, report_dir = review_source(cfg, repo, num, pr.get("state", ""))
+    rounds, report_dir = review_rounds(cfg, repo, num), cfg["report_dir"]
     if not rounds:
         print(f"  {DIM}まだレビューされていません{RESET}")
         return 0
@@ -573,7 +556,7 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
         print(json.dumps({"error": f"GitHub PR lookup failed: {str(exc).splitlines()[0]}"}))
         return 2
     head = str(pr.get("headRefOid") or "")
-    rounds, report_dir = review_source(cfg, repo, num, pr.get("state", ""))
+    rounds, report_dir = review_rounds(cfg, repo, num), cfg["report_dir"]
     reviews = next((items for sha, _when, items in reversed(rounds) if sha == head[:8]), {})
     for provider, summary in reviews.items():
         summary["report"] = str(Path(report_dir) / f"{repo}-pr{num}-{head[:8]}-{provider}.md")
@@ -633,16 +616,14 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
 
 
 def main() -> int:
-    # name|gh repo|review worktree|report dir|legacy report dir (per workspace)
-    repos = [(line.split("|") + ["", "", ""])[:5] for line in os.environ.get("CR_REPOS", "").splitlines() if "|" in line]
-    base = {k: os.environ.get(f"CR_{k.upper()}", "") for k in ("state_dir", "inbox_dir", "trusted",
-                                                                  "legacy_state_dir", "legacy_report_dir")}
+    # name|gh repo|review worktree|report dir
+    repos = [(line.split("|") + ["", ""])[:4] for line in os.environ.get("CR_REPOS", "").splitlines() if "|" in line]
+    base = {k: os.environ.get(f"CR_{k.upper()}", "") for k in ("state_dir", "inbox_dir", "trusted")}
     if os.environ.get("CR_HISTORY"):                       # status.sh <repo> <PR>
         want_repo, want_num = os.environ["CR_HISTORY"].split("|")
-        for name, gh_repo, wt, report_dir, legacy_report_dir in repos:
+        for name, gh_repo, wt, report_dir in repos:
             if name == want_repo or gh_repo == want_repo:
-                cfg = dict(base, report_dir=report_dir,
-                           legacy_report_dir=legacy_report_dir or base["legacy_report_dir"])
+                cfg = dict(base, report_dir=report_dir)
                 if os.environ.get("CR_WORKFLOW_JSON") == "1":
                     return workflow_review_json(name, int(want_num), gh_repo, cfg)
                 return history(name, int(want_num), gh_repo, cfg)
@@ -656,9 +637,8 @@ def main() -> int:
     uncached_repos: list[str] = []
     cooldown = cooldown_remaining()
     cooldown_kind = cooldown_reason() if cooldown else ""
-    for name, gh_repo, wt, report_dir, legacy_report_dir in repos:
+    for name, gh_repo, wt, report_dir in repos:
         cfg = dict(base, name=name, wt=wt, report_dir=report_dir,
-                   legacy_report_dir=legacy_report_dir or base["legacy_report_dir"],
                    trusted=base["trusted"] or gh_repo.split("/")[0])
         try:
             gh_timeout = float(os.environ.get("CR_GH_TIMEOUT", "12"))
