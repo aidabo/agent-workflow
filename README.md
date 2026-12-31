@@ -10,7 +10,7 @@ Claude・Codex・DeepSeek などの AI agent を tmux の pane で並べて動�
 <workspace>/
 ├── agents.yaml          # pane の一覧（agent-workflow init が作る）
 ├── workflow.yaml        # 任意。無ければ既定値
-├── agent-context.json   # 任意。スクショや参照資料の置き場など
+├── agent-context.json   # 任意。スクショ・参照資料・動画の置き場など
 ├── 11-agent-workflow/   # この repo
 ├── your-app/            # 対象の repo（いくつでも）
 └── ...
@@ -30,7 +30,8 @@ Claude・Codex・DeepSeek などの AI agent を tmux の pane で並べて動�
 | 5 | workspace を用意 | `cd <workspace> && 11-agent-workflow/bin/agent-workflow init`、終わったら `cd 11-agent-workflow` に戻る。GitHub の repo を cross-review の対象（`cross-review/config.local.sh`）に、使える CLI で `agents.yaml` を作る。中身を見せてから書き、あるファイルは上書きしない |
 | 6 | テストを走らせたい repo を書く | 任意: `cross-review/config.local.sh` の `test_cmds_for` |
 | 7 | 確認 | `bin/agent-workflow check`（gh・道具・REPOS）、`cross-review/install.sh --check`（cron から CLI が見つかるか） |
-| 8 | 起動 | `bin/agent-workflow agent orch` と、別の端末で `bin/agent-workflow monitor` |
+| 8 | skill を入れる | 任意: `bin/agent-workflow skills install`。workspace の repo にある `skills/*`（例: 計画の説明動画を作る `product-intro-video`）を、入っている CLI（claude・codex）にリンクで入れる。skill を直せばすぐ反映 |
+| 9 | 起動 | `bin/agent-workflow agent orch` と、別の端末で `bin/agent-workflow monitor` |
 
 起動すると cron（cross-review の巡回 2 分ごと・merge observer 5 分ごと）が自動で入ります。要らなければ `bin/agent-workflow cron uninstall`（以後は自動で入れ直さない）。
 
@@ -77,6 +78,7 @@ worker のどの pane からでも `@orch` で bot に頼めます（session を
 |---|---|
 | やりたいことがある | `@orch interview`。一問ずつ聞かれ、ソースや docs で分かることは先に調べてくれる。最後に要約を確認すると計画ができる |
 | 計画を承認する | 計画の docs PR をマージする（これが承認。bot が task を作って空いた agent に割り当てる） |
+| 計画の要点を動画で説明してほしい | `@orch explain-video`（`--lang en` なども可）。空いた agent が 1.5〜3 分の動画を作り、`.agent-workflow/state/videos/` に置く |
 | 状態を見る | monitor、または `@orch status` / `@orch tasks` |
 | PR を見る | monitor の PR 欄。レビューは自動、マージは人 |
 | pane を閉じてしまった | `@orch pane-restore` |
@@ -101,7 +103,7 @@ worker のどの pane からでも `@orch` で bot に頼めます（session を
 | `<workspace>/agents.yaml` | pane の一覧（`cli:` は claude・codex・deepseek・none） | `agent-workflow init` |
 | `cross-review/config.local.sh` | cross-review の対象 repo（`REPOS`）、テスト、`EXTRA_PATH` | `agent-workflow init`（git には入れない。`CROSS_REVIEW_CONFIG` で別の場所も可） |
 | `<workspace>/workflow.yaml` | session 名・自動進行の方針など | 任意。`workflow.yaml.example` を写す。確認は `bin/agent-workflow config` |
-| `<workspace>/agent-context.json` | スクショ（`default_screenshot_dirs`）や参照資料（`default_reference_dirs`）の置き場、project ごとの設定 | 任意。[docs/context-and-references.md](docs/context-and-references.md) |
+| `<workspace>/agent-context.json` | スクショ（`default_screenshot_dirs`）や参照資料（`default_reference_dirs`）の置き場、project ごとの設定、出来た動画のコピー先（`temporary_dirs.videos`） | 任意。[docs/context-and-references.md](docs/context-and-references.md) |
 
 `agents.yaml` は `AGENTS_YAML` → workspace 直下 → `agent-notify/agents.yaml`（ひな形）の順に探します。
 
