@@ -147,14 +147,14 @@ if command -v gh >/dev/null 2>&1; then
 fi
 # cron は PATH が最小なので、watch.sh と同じ PATH で探す
 cron_path="$HOME/.local/bin${EXTRA_PATH:+:$EXTRA_PATH}"
-[[ -z "$EXTRA_PATH" ]] && cron_path+=":$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1)"
+[[ -z "$EXTRA_PATH" ]] && cron_path+=":$(nvm_default_bin)"
 cron_path+=":/usr/local/bin:/usr/bin:/bin"
 for r in claude codex; do
   [[ " $reviewers_used " == *" $r "* ]] || continue
   if PATH="$cron_path" command -v "$r" >/dev/null 2>&1; then
     ok "$r（cron からも見つかる）"
   elif command -v "$r" >/dev/null 2>&1; then
-    warn "$r は今のシェルにはあるが cron からは見つからない（config.local.sh の EXTRA_PATH に $(dirname "$(command -v "$r")") を足す）"
+    warn "$r は今のシェルにはあるが cron からは見つからない（nvm なら nvm alias default をその版にする。ほかは config.local.sh の EXTRA_PATH に $(dirname "$(command -v "$r")") を足す）"
   else
     bad "$r がありません（レビュアーに使っています）"
   fi

@@ -8,7 +8,7 @@ here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 source "$here/config.sh"
 # cron は PATH が最小なので、gh / claude / codex(nvm) / node を明示する
 if [[ -z "$EXTRA_PATH" ]]; then
-  EXTRA_PATH="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1)"
+  EXTRA_PATH="$(nvm_default_bin)"
 fi
 export PATH="$HOME/.local/bin${EXTRA_PATH:+:$EXTRA_PATH}:/usr/local/bin:/usr/bin:/bin:$PATH"
 mkdir -p "$STATE_DIR"
