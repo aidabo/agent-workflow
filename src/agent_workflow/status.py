@@ -2989,6 +2989,8 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
         owner, reason = resolve(agent, os.environ, pane_tag(os.environ))
         if owner is None and "mismatch" in reason:
             raise ValueError(f"begin --agent {agent}: {reason}")
+        if owner and owner != agent:
+            raise ValueError(f"begin --agent {agent}: this pane's LLM is {owner}; use --agent {owner}")
         state = state or "busy"
         task_status = task_status or "in_progress"
     elif args.command == "heartbeat":

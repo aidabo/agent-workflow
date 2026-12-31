@@ -2,13 +2,15 @@
 
 The same CLI can run different LLMs: the claude CLI runs DeepSeek's model when its launcher points
 ANTHROPIC_BASE_URL at DeepSeek. A model running inside the claude CLI also tends to call itself
-"claude", so a provider name typed in a command (CROSS_REVIEW_AGENT=claude ...) is not trusted on its own.
+"claude" and type CROSS_REVIEW_AGENT=claude into a command, so a typed name is not trusted on its own.
 
-Sources, strongest first:
-  1. the LLM endpoint this process inherited from its CLI (ANTHROPIC_BASE_URL / ANTHROPIC_MODEL, CODEX_*)
-  2. the pane's job tag (@aw_provider, set by `agent-workflow start` / `tag-pane`)
-  3. AGENT_WORKFLOW_PROVIDER (exported into the pane by start)
-A name given by the caller (CROSS_REVIEW_AGENT or --agent) must agree with whichever of these exist.
+Rule:
+  - the pane's provider is what `start` exported (AGENT_WORKFLOW_PROVIDER), else the pane tag @aw_provider
+  - a name given by the caller (CROSS_REVIEW_AGENT / --agent) that differs from the pane's provider is
+    refused: the agent overrode its own identity
+  - the provider is then the LLM endpoint the process inherited (ANTHROPIC_BASE_URL / ANTHROPIC_MODEL,
+    Codex's own variables) when it can be told, else the pane's provider, else the caller's name
+    (outside any agent pane)
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import sys
 from typing import Mapping
 
 KNOWN = ("claude", "codex", "deepseek")
+CODEX_CHILD_ENV = ("CODEX_MANAGED_BY_NPM", "CODEX_MANAGED_PACKAGE_ROOT")   # set by the codex CLI for its children
 
 
 def llm_from_env(env: Mapping[str, str]) -> str | None:
@@ -26,41 +29,38 @@ def llm_from_env(env: Mapping[str, str]) -> str | None:
     model = env.get("ANTHROPIC_MODEL", "").lower()
     if "deepseek" in base_url or model.startswith("deepseek"):
         return "deepseek"
-    if any(key.startswith("CODEX_") for key in env) and not env.get("CLAUDECODE"):
+    if env.get("CLAUDECODE"):
+        return "claude" if not base_url or "anthropic.com" in base_url else None
+    if any(env.get(key) for key in CODEX_CHILD_ENV):
         return "codex"
-    if env.get("CLAUDECODE") and (not base_url or "anthropic.com" in base_url):
-        return "claude"
     return None
 
 
 def pane_tag(env: Mapping[str, str]) -> str | None:
+    """The pane's @aw_provider: `deepseek` on worker panes, `<name> — <cli>` on orchestrator panes."""
     pane = env.get("TMUX_PANE")
     if not pane:
         return None
     try:
         value = subprocess.run(["tmux", "show-options", "-p", "-t", pane, "-v", "@aw_provider"],
-                               capture_output=True, text=True, timeout=5, check=False).stdout.strip()
+                               capture_output=True, text=True, timeout=5, check=False).stdout.split()
     except (OSError, subprocess.SubprocessError):
         return None
-    return value or None
+    return value[-1] if value else None
 
 
 def resolve(claimed: str | None, env: Mapping[str, str], tag: str | None) -> tuple[str | None, str]:
     """(provider, "") or (None, reason). `claimed` is what the caller said it is."""
-    sources = [("LLM endpoint", llm_from_env(env)), ("pane tag @aw_provider", tag),
-               ("AGENT_WORKFLOW_PROVIDER", env.get("AGENT_WORKFLOW_PROVIDER") or None)]
-    found = [(label, value) for label, value in sources if value]
-    if not found:
-        if claimed in KNOWN:
-            return claimed, ""                              # outside any agent pane: the caller's word only
+    pane = env.get("AGENT_WORKFLOW_PROVIDER") or tag
+    if claimed and pane and claimed != pane:
+        return None, (f"provider mismatch: this pane is {pane} but the command says {claimed}. "
+                      "The PR author is the LLM, not the CLI; do not override CROSS_REVIEW_AGENT/--agent.")
+    llm = llm_from_env(env)
+    if claimed and not pane and llm and claimed != llm:
+        return None, f"provider mismatch: the LLM is {llm} but the command says {claimed}."
+    provider = llm or pane or claimed
+    if not provider:
         return None, "provider unknown: run inside an agent pane, or set CROSS_REVIEW_AGENT=claude|codex|deepseek"
-    provider = found[0][1]
-    disagree = [f"{label}={value}" for label, value in found if value != provider]
-    if claimed and claimed != provider:
-        disagree.append(f"claimed={claimed}")
-    if disagree:
-        return None, (f"provider mismatch: {found[0][0]}={provider}, " + ", ".join(disagree)
-                      + ". The PR author is the LLM, not the CLI; do not override CROSS_REVIEW_AGENT/--agent.")
     if provider not in KNOWN:
         return None, f"unknown provider: {provider}"
     return provider, ""

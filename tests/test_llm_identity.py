@@ -17,10 +17,20 @@ class LlmIdentityTest(unittest.TestCase):
         self.assertIsNone(provider)
         self.assertIn("mismatch", reason)
 
-    def test_pane_tag_and_env_must_agree(self):
+    def test_overriding_the_panes_name_is_refused(self):
+        pane = {**DEEPSEEK_IN_CLAUDE_CLI, "AGENT_WORKFLOW_PROVIDER": "deepseek"}
+        self.assertIsNone(resolve("claude", pane, None)[0])                      # the #1549 case
+        self.assertEqual(resolve("deepseek", pane, None), ("deepseek", ""))
         self.assertEqual(resolve("claude", {"CLAUDECODE": "1"}, "claude"), ("claude", ""))
-        self.assertIsNone(resolve(None, {"CLAUDECODE": "1"}, "deepseek")[0])   # claude LLM in a deepseek pane
         self.assertEqual(resolve(None, {"CODEX_MANAGED_BY_NPM": "1"}, "codex"), ("codex", ""))
+
+    def test_llm_wins_over_a_pane_set_up_with_the_cli_name(self):
+        # agents.yaml `cli: claude` but the claude CLI talks to DeepSeek: the author is deepseek.
+        pane = {**DEEPSEEK_IN_CLAUDE_CLI, "AGENT_WORKFLOW_PROVIDER": "claude"}
+        self.assertEqual(resolve("claude", pane, None), ("deepseek", ""))
+
+    def test_unrelated_codex_variables_are_not_codex(self):
+        self.assertEqual(resolve("claude", {"CODEX_HOME": "/x"}, None), ("claude", ""))
 
     def test_outside_a_pane_only_a_known_name_is_accepted(self):
         self.assertEqual(resolve("codex", {}, None), ("codex", ""))
