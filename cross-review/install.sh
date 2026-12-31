@@ -69,8 +69,9 @@ write_crontab() {   # stdin → crontab（crontab <file> は長いパスを切�
 
 if [[ "$mode" == "uninstall" ]]; then
   echo "${B}cross-review: uninstall${Z}"
+  mkdir -p "$HOME/.cache/agent-workflow" && touch "$HOME/.cache/agent-workflow/cron-off"   # agent start no longer re-installs it
   if current_crontab | grep -qF "$cron_marker" || current_crontab | grep -qF "$cron_path" || current_crontab | grep -qF "$cron_path_abs"; then
-    without_own_cron | write_crontab && touch "$HOME/.cache/agent-workflow/cron-off" && ok "agent-workflowのcron巡回を外しました（前のcrontabは $cache/crontab.bak.* ）"
+    without_own_cron | write_crontab && ok "agent-workflowのcron巡回を外しました（前のcrontabは $cache/crontab.bak.* ）"
   else
     ok "cron に巡回は入っていません"
   fi
