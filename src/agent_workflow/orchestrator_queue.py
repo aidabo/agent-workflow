@@ -973,10 +973,51 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
             "created_at": now(),
         }
         request_path = queue_root(root) / "video-requests" / f"{command['command_id']}.json"
+        task = video_task(root, request, request_path)
         with assignment_lock(root):
             atomic_write(request_path, request)
-        return {"video_request": request}
+            task_path = root / "tasks" / f"{task['task_id']}.json"
+            if not task_path.exists():              # a retried command keeps the first task
+                atomic_write(task_path, task)
+        return {"video_request": request, "task_id": task["task_id"]}
     raise ValueError(f"unsupported orchestrator command: {verb}")
+
+
+def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[str, Any]:
+    """A ready task that the monitor assigns to an idle agent: make the plan's explainer video.
+
+    The agent uses the product-intro-video skill in plan mode (install it with `agent-workflow skills install`).
+    The video and its work files stay under the state folder; nothing is committed.
+    """
+    plan_id = str(request["source"]["plan_id"])
+    task_id = safe_id(f"video-{plan_id}"[:60] + "-" + str(request["request_id"])[:8], "task_id")
+    out_dir = root / "videos" / task_id
+    docs = Path(str(request["workspace"])) / "docs" / "workflows" / plan_id
+    options = ", ".join(f"{key}={request[key]}" for key in ("language", "voice", "bgm") if request.get(key))
+    return {
+        "task_id": task_id,
+        "plan_id": plan_id,
+        "purpose_key": task_id,                    # its own work folder; never reuse the plan's worktree
+        "summary": f"計画の説明動画: {plan_id}",
+        "goal": (f"Make a short video that explains the core of approved plan {plan_id} with the "
+                 f"product-intro-video skill in plan mode (scripts/plan-scenes.mjs, references/plan-explainer.md). "
+                 f"Plan documents: {docs} (if missing, use the plan in {request_path}). Options: {options or 'defaults'}. "
+                 f"Work and write the video only in {out_dir}; commit nothing. No personal data, no secrets."),
+        "acceptance_criteria": [
+            f"{out_dir}/plan.mp4 exists, 1.5-3 minutes, narrated, explains why / what changes / done when / tasks",
+            "frames checked (no clipped text or black frames) and loudness about -16 LUFS",
+            "the cards say only what the plan says",
+        ],
+        "next_action": f"product-intro-video の plan mode で動画を作り、{out_dir}/plan.mp4 に置いて status end で完了にする",
+        "video_request": str(request_path),
+        "video_output": str(out_dir / "plan.mp4"),
+        "phase": "coding",
+        "state": "idle",
+        "task_status": "ready",
+        "pipeline_managed": True,
+        "created_at": now(),
+        "updated_at": now(),
+    }
 
 
 def _expired(command: dict[str, Any]) -> bool:

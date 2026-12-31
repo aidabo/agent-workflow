@@ -1069,6 +1069,12 @@ agents:
             self.assertEqual(request["spec"]["desired_outcome"], "demo")
             self.assertEqual([task["task_id"] for task in request["tasks"]], ["task-in"])
             self.assertTrue(list((root / "orchestrator/video-requests").glob("*.json")))
+            # ...and a ready task for an idle agent to make the video (assigned like any plan task)
+            video = json.loads((tasks / f"{result['result']['task_id']}.json").read_text())
+            self.assertEqual((video["plan_id"], video["task_status"], video["pipeline_managed"]), ("plan-1", "ready", True))
+            self.assertNotIn("agent", video)
+            self.assertIn("product-intro-video", video["goal"])
+            self.assertTrue(video["video_output"].startswith(str(root / "videos")))
 
     def test_explain_video_rejects_workspace_external_bgm(self):
         with tempfile.TemporaryDirectory() as tmp:
