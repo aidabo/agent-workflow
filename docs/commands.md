@@ -1,6 +1,7 @@
 # よく使うコマンド（こんなとき）
 
 困ったときに引くページ。`agent-workflow` は `bin/agent-workflow`、`agent-status` は `bin/agent-status`（どちらも 11-agent-workflow の中）。要約は `agent-workflow help` の最後にも出る。
+`@orch …` は orchestrator のセッションに切り替えなくてよい: worker セッションの shell の pane（いちばん速い。agent の作業を止めない）か、待機中の agent の入力欄で打つ。
 ふだんは monitor を見ていれば足りる。monitor の「あなたの番」に出た行は、たいてい monitor の `o` キーか、行に出ているコマンド 1 行で片付く。
 
 ## 起動・停止
@@ -20,6 +21,9 @@
 | こんなとき | どうする |
 |---|---|
 | PC を再起動した | `agent-workflow agent orch`。続きのある task は各 pane へ自動で送られる |
+| pane を間違えて閉じた | 残っている pane で `@orch pane-restore`（足りない pane を全部）。1 つだけなら `@orch pane-restore deepseek` のように役目か pane 名を付ける。役目の印と CLI 付きで作り直し、続きの task が届く |
+| CLI が落ちた・CLI を起こし直した | 同じ pane で CLI を起動すれば、monitor が続きの task を送る（何もしなくてよい） |
+| 手で作った pane を worker として使う | その pane で `agent-workflow tag-pane <claude|codex|deepseek>` → CLI を起動 |
 | 何の task が途中か見たい | `agent-workflow resume`（task ごとの再開の文と、送らない理由） |
 | 1 つの task の再開の文だけ欲しい | `agent-workflow resume --task-id <id>` |
 

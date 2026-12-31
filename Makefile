@@ -6,6 +6,7 @@ test:
 
 check: test
 	bash scripts/check-syntax.sh
+	if command -v tmux >/dev/null; then bash scripts/pane-restore-smoke.sh; fi
 
 migration-check:
 	bash scripts/check-copy-manifest.sh
