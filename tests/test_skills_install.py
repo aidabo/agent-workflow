@@ -38,6 +38,32 @@ class SkillsInstallTest(unittest.TestCase):
                 skills_install.main(["--workspace", str(ws), "--yes"])
                 self.assertEqual((home / ".codex/skills/demo2").resolve(), elsewhere.resolve())
 
+    def test_quiet_links_new_skills_and_says_nothing_when_all_are_in(self):
+        import io
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as tmp:
+            ws, home = Path(tmp) / "ws", Path(tmp) / "home"
+            skill = ws / "skills-repo" / "skills" / "demo"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("x")
+            subprocess.run(["git", "init", "-q", str(ws / "skills-repo")], check=True)
+            (home / ".claude/skills/mine").mkdir(parents=True)                      # the user's own skill
+            (ws / "skills-repo/skills/mine").mkdir()
+            (ws / "skills-repo/skills/mine/SKILL.md").write_text("x")
+            which = lambda cli: "/bin/x" if cli == "claude" else None
+            with patch.object(skills_install.Path, "home", return_value=home), \
+                    patch.object(skills_install.shutil, "which", side_effect=which):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(skills_install.main(["--workspace", str(ws), "--quiet"]), 0)
+                self.assertIn("1 件入れました（demo）", out.getvalue())
+                self.assertEqual((home / ".claude/skills/demo").resolve(), skill.resolve())
+                self.assertFalse((home / ".claude/skills/mine").is_symlink())          # never replaced
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    skills_install.main(["--workspace", str(ws), "--quiet"])
+                self.assertEqual(out.getvalue(), "")                                    # nothing new: silent
+
 
 if __name__ == "__main__":
     unittest.main()

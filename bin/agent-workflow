@@ -128,6 +128,12 @@ case "$command_name" in
       "$root/cross-review/install.sh" --ensure || echo "[agent-workflow] WARNING: cross-review cron could not be installed (agent-workflow cron check)" >&2
       "$root/scripts/agent-workflow-cron.sh" ensure >/dev/null || echo "[agent-workflow] WARNING: observer cron could not be installed (agent-workflow cron check)" >&2
     fi
+    # Workspace skills (<repo>/skills/*/SKILL.md) are linked into the installed CLIs here, so a new skill
+    # needs no separate step. Never replaces the user's own skill of the same name. Off: AGENT_WORKFLOW_NO_SKILLS=1.
+    if [[ "${AGENT_WORKFLOW_NO_SKILLS:-}" != "1" ]] && skills_workspace="$(find_agent_workspace 2>/dev/null)"; then
+      PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m agent_workflow.skills_install --workspace "$skills_workspace" --quiet \
+        || echo "[agent-workflow] WARNING: skills could not be linked (agent-workflow skills install)" >&2
+    fi
     if [[ "${1:-}" == "orch" || "${1:-}" == "orchestrator" ]]; then
       shift
       agent_workspace="$(find_agent_workspace)"

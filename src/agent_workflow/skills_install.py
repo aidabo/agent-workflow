@@ -55,10 +55,23 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agent-workflow skills install", description=__doc__.splitlines()[0])
     parser.add_argument("--workspace", default=os.environ.get("AGENT_WORKFLOW_WORKSPACE") or ".")
     parser.add_argument("--yes", action="store_true", help="write without asking")
+    parser.add_argument("--quiet", action="store_true",
+                        help="for `agent` start: add/update links without asking, print only what changed")
     args = parser.parse_args(argv)
     workspace = Path(args.workspace).expanduser().resolve()
     skills = workspace_skills(workspace)
     rows = plan_links(skills, Path.home(), workspace)
+    if args.quiet:
+        todo = [row for row in rows if row[3] in {"add", "update"}]
+        for _, link, target, _ in todo:
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if link.is_symlink():
+                link.unlink()
+            link.symlink_to(target, target_is_directory=True)
+        if todo:
+            names = sorted({row[0] for row in todo})
+            print(f"[agent-workflow] skill を {len(todo)} 件入れました（{', '.join(names)}）。起動する CLI から使えます。")
+        return 0
     print(f"workspace: {workspace}")
     print(f"skill: {len(skills)} 個（{', '.join(skills) or 'なし'}）")
     labels = {"add": "入れる", "update": "付け替える", "ok": "入っている", "skip": "同じ名前の別の skill があるので変えない"}
