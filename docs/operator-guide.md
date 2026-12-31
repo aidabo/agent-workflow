@@ -1,6 +1,8 @@
 # 利用者向け運用ガイド
 
 このページは、任意の開発workspaceでagent-workflowを「起動する・確認する・止める・再開する」ための入口です。特定のrepository配置や`~/work/legacy`を前提にしません。
+
+よく使うコマンドを場面から引くときは[よく使うコマンド](commands.md)（`agent-workflow help` にも要約）。
 内部設計やtask JSONの仕様は[workflow](workflow.md)、orchestrator commandの詳細は[orchestrator command ingress](orchestrator-command-ingress.md)、checkpointの詳細は[phase 5](phase5-resume.md)を参照してください。
 
 ## まず覚えること

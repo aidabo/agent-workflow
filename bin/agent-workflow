@@ -40,6 +40,16 @@ commands:
   gate        dry-run one PR: --repo=<name> --pr=<number>
   observe     dry-run all open PRs with automation:auto-merge
   cron        manage cron: cron check|install|uninstall
+
+よくある場面（詳しくは docs/commands.md）:
+  朝の起動・PC 再起動のあと     agent-workflow agent orch   （続きの task は各 pane へ自動で送られる）
+  一日の終わり                  agent-workflow shutdown --detach   （PC を落とすなら --terminate）
+  途中の task を見る            agent-workflow resume
+  判断待ち・棚上げ・質問         monitor で o キー
+  止まった task を再開           agent-status task-track --task-id <id> --lifecycle-status continue --next-action "<次>"
+  task をやめる                 agent-status task-track --task-id <id> --lifecycle-status cancelled --next-action "<理由>"
+  間違えて承認した計画を止める    agent-status plan-hold --plan-id <id> --reason "<理由>"   （戻すのは --resume）
+  bot を全部止める              touch <state root>/automation.disabled
 EOF
 }
 
