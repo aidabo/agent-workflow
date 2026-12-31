@@ -121,7 +121,7 @@ if [[ -n "$pr_json" ]]; then
   pr_state="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("state", ""))' <<< "$pr_json")"
   [[ "$pr_state" == "OPEN" ]] || { echo "an existing non-open PR already uses this docs branch" >&2; exit 65; }
 else
-  (cd "$worktree" && CROSS_REVIEW_AGENT="$provider" AGENT_WORKFLOW_BASE_BRANCH="$base_branch" "$here/bin/agent-pr-create" --title "$title" --body "$body")
+  (cd "$worktree" && AGENT_PR_ON_BEHALF=1 CROSS_REVIEW_AGENT="$provider" AGENT_WORKFLOW_BASE_BRANCH="$base_branch" "$here/bin/agent-pr-create" --title "$title" --body "$body")
   pr_json="$(python3 "$here/cross-review/pr_metadata.py" --find-head-one "$gh_repo" "$docs_branch")"
   [[ -n "$pr_json" ]] || { echo "PR was created or may exist, but gh could not read its metadata" >&2; exit 65; }
 fi

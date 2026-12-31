@@ -54,12 +54,18 @@ LIVE_WORKFLOW_ENV = (
     # bin/agent-workflow-shutdown checks TMUX, so a live pane would change what those tests see.
     "TMUX",
     "TMUX_PANE",
+    # Who the running agent is (llm_identity.py): tests run in a claude pane must not be taken for claude.
+    "AGENT_WORKFLOW_PROVIDER",
+    "CLAUDECODE",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
 )
 
 
 def scrub_live_workflow_env(environ=os.environ) -> list[str]:
     """Remove live-session variables; return the names that were present."""
     removed = [name for name in LIVE_WORKFLOW_ENV if name in environ]
+    removed += [name for name in list(environ) if name.startswith("CODEX_")]   # codex marks its children
     for name in removed:
         del environ[name]
     return removed

@@ -2,7 +2,14 @@
 # Create a PR with explicit provider identity and target branch.
 set -euo pipefail
 
-provider="${CROSS_REVIEW_AGENT:-${AGENT_WORKFLOW_PROVIDER:-}}"
+# The author is the LLM behind this process, not the CLI (claude CLI may run DeepSeek): see llm_identity.py.
+# Bot scripts that open a PR for an agent's work (plan docs PR, shelve records) name that agent
+# with AGENT_PR_ON_BEHALF=1 CROSS_REVIEW_AGENT=<agent>; they may run in any pane's environment.
+if [[ "${AGENT_PR_ON_BEHALF:-}" == "1" ]]; then
+  provider="${CROSS_REVIEW_AGENT:-}"
+else
+  provider="$(PYTHONPATH="$(dirname "$(readlink -f "$0")")/../src" python3 -m agent_workflow.llm_identity "${CROSS_REVIEW_AGENT:-}")" || exit 64
+fi
 base_branch="${AGENT_WORKFLOW_BASE_BRANCH:-main}"
 raw_machine="${AGENT_WORKFLOW_MACHINE:-$(hostname -s 2>/dev/null || true)}"
 machine="$(printf '%s' "$raw_machine" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-' | cut -c1-8)"
