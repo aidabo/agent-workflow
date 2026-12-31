@@ -73,7 +73,7 @@ TEST_TIMEOUT=900
 # DeepSeek（Claude Code + DeepSeek API）の起動スクリプト。export 行だけを読む。
 # 固定パスは持たない: DEEPSEEK_LAUNCHER が未指定なら PATH から解決する（下で）。
 DEEPSEEK_LAUNCHER="${DEEPSEEK_LAUNCHER:-}"
-# cron から呼ばれたときに PATH の先頭へ足すディレクトリ（: 区切り）。空なら nvm の最新 node を探す。
+# cron から呼ばれたときに PATH の先頭へ足すディレクトリ（: 区切り）。空なら nvm の default の node（無ければ最新）を使う。
 EXTRA_PATH=""
 
 # node の bin（codex など npm の CLI）: nvm の default（nvm alias default）を使う。
