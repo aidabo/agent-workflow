@@ -8,6 +8,7 @@
 
 | こんなとき | コマンド |
 |---|---|
+| はじめて使う workspace を用意する（cross-review の対象 repo と pane の一覧を作る） | workspace のフォルダで `agent-workflow init`（中身を見せてから書く。あるファイルは上書きしない） |
 | 朝、作業を始める（worker pane と @orch・monitor をまとめて起動） | `agent-workflow agent orch` |
 | worker pane だけ起動する | `agent-workflow agent` |
 | monitor だけ別の画面で開く | `agent-workflow monitor` |
