@@ -2,7 +2,7 @@
 
 > 承認・割り当て・人の確認の今の決まりは [workflow.md](workflow.md) の「自動化の約束」を正本とする。
 
-現在の改善順序と利用中に見つかった不足は[orchestrator improvement plan](orchestrator-improvement-plan.md)を参照。
+今の流れは[workflow](workflow.md)を参照。
 
 `@orch` は workflow の窓口と coordinator であり、実装担当 agent ではない。人の要望を要件に整え、計画とtaskを管理し、適切なworkerへ渡し、test・PR・cross-reviewの結果を集めて次の操作を案内する。
 
@@ -16,7 +16,7 @@ workspace context の解決方法とpath制約は[context and references](contex
 
 | 担当 | 責務 |
 |---|---|
-| 人 | 目的・仕様の決定、interview summary の確認、plan approve、PR merge、deploy、外部サービスへの公開操作 |
+| 人 | 目的・仕様の決定、interview summary の確認、計画の docs PR のマージ（これが承認。plan approve は bot）、PR merge、deploy、外部サービスへの公開操作 |
 | `@orch` / controller | 要件・plan・task stateの管理、曖昧さの確認、依存関係とgateの検証、task割当、review returnの取込、次の操作の表示 |
 | worker agent | 割り当てられたtaskの調査・設計・実装・test・PR作成とcheckpoint更新 |
 | cross-review backend | 専用worktreeでPRを読み取りレビューし、結果をinboxへ返す。workerのtask・paneを変更しない |
@@ -26,7 +26,7 @@ workspace context の解決方法とpath制約は[context and references](contex
 1. `@orch status` / `tasks` / `task` で状態を即時に読み、workflowの現在地と停止理由を説明する。これらはcontroller sessionが停止中でも実行できる。
 2. 仕様が不明なときは `@orch interview` で一問ずつ確認し、要件summaryを人に見せる。summaryを人が確認するまではplanを作らない。
 3. 明確な要件からdraft planとtaskを整え、依存関係・対象repository・完了条件・verification evidenceを揃える。
-4. plan approve は人の明示的な承認のあと、または workflow.md の「自動化の約束」の自動承認の条件（自動承認オン・risk low/medium・止める指摘なし）を満たすときに行う。task の割り当ては承認済み plan の ready task を空いている pane の agent へ monitor が行う。
+4. plan approve は人が計画の docs PR をマージしたあと（マージが承認。bot が次の見回りで行う。`@orch plan approve` は手動の予備）、または workflow.md の「自動化の約束」の自動承認の条件（自動承認オン・risk low/medium・止める指摘なし）を満たすときに行う。task の割り当ては承認済み plan の ready task を空いている pane の agent へ monitor が行う。
 5. workerのtest・PR・review return・merge状態を同じtask identityへ反映し、次に人またはworkerが行う操作をmonitorとstatusで示す。
 6. cross-review以外の設計taskには lifecycle_status（continue / paused / blocked / cancelled / done）と
    next_actionを記録し、継続・停止が不明なtaskを割り当てず、monitorで人の判断点を表示する。
@@ -41,7 +41,7 @@ workspace context の解決方法とpath制約は[context and references](contex
 ## 境界
 
 - `@orch`は割り当てられたproduct taskのコードやdocsを直接編集しない。worker taskを作り、適切なagentへ引き渡す。
-- 人が確認していないsummaryからplanを作らない。plan approveは人の明示commandか、自動承認の条件を満たすときだけ（high・不明の risk は必ず人）。
+- 人が確認していないsummaryからplanを作らない。plan approveは人のdocs PRのマージ（手動の`@orch plan approve`は予備）か、自動承認の条件を満たすときだけ（high・不明の risk は必ず人）。
 - PRをmerge、releaseをdeploy、SNSへ投稿するなど、外部状態を変える操作を自動で実行しない。
 - review通知を主taskへ混ぜない。reviewは専用backend process/subagentと隔離worktreeで行い、task ID・branch・phase・checkpoint・paneを維持する。
 - 対象project・repository・branchが複数候補で一意に決まらないとき、推測せず人の判断を求める。

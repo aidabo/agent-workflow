@@ -15,7 +15,7 @@ flowchart LR
   R --> S[agent-workflow resume]
   S --> V{branch・PR・task確認}
   V --> P[resume prompt生成]
-  P --> H[人またはagentが再開]
+  P --> H[CLI再起動時はmonitorがpaneへ送る<br/>ほかは人が再開]
 ```
 
 ## 保存場所

@@ -1,4 +1,4 @@
-"""@orch tick: the controller moves the workflow forward on its own (docs/automation-redesign.md S2).
+"""@orch tick: the controller moves the workflow forward on its own (docs/workflow.md「自動化の約束」).
 
 Before 2026-12-30 only the monitor's refresh loop called sweep / advance / workflow-pipeline-advance,
 so the workflow stopped whenever the monitor was closed. The controller now runs the same steps

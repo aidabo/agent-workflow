@@ -81,6 +81,11 @@ REPOS=(
 | `cron check` | cross-reviewとobserverのcron登録状態を確認する | 初回設定の確認 |
 | `cron install` | cross-review watchとobserverをcrontabへ登録する | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める |
+| `pane-restore [役目か pane 名]` | 閉じた worker pane を印と CLI 付きで作り直す（`@orch pane-restore` も同じ） | pane を間違えて閉じたとき |
+| `tag-pane <役目>` | 手で作った pane に役目の印（claude・codex・deepseek）を付ける | 手で pane を作ったとき（CLI 起動の前） |
+| `status plan-hold --plan-id <id> --reason <理由>` | 計画を保留にして割り当てを止める（`--resume` で戻す） | 間違えて承認（マージ）した計画を止めるとき |
+| `status plan-findings-ack --plan-id <id>` | 「指摘ありでマージ」の知らせを確認済みにする | マージ時の指摘を見終わったとき |
+| `status task-decide --task-id <id> --answer <判断>` | 判断待ちの task に人の判断を記録して再開する（monitor の `o` と同じ） | agent が判断待ちで止めたとき |
 
 `status pipeline-events`は`<state-root>/pipeline/events.jsonl`から直近の状態遷移だけを返す。directory/fileは0700/0600で作成し、会話本文やprovider promptは記録しない。unsafe IDまたは秘密値を含むイベントは安全のため記録を省略する。例: `{"stage":"interview","action":"summary_confirmed","status":"succeeded","task_id":"task-001"}`。`--limit`は1〜500件を指定する。
 

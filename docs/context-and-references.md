@@ -24,8 +24,7 @@ credential directoryは拒否されます。workspace外の非secret pathは `al
 ## workspace設定
 
 workspace（例: `${WORKSPACE}`）はgit管理外で、repositoryごとの設定をまとめる。
-下の`${WORKSPACE}/11-agent-workflow`参照は切替後の設定例である。移行中は、旧cross-reviewや
-launcherの参照を`${WORKSPACE}/10-agent-tools`に残し、cutover後に新pathへ切り替える。
+下の`${WORKSPACE}/11-agent-workflow`参照が今の設定例である（旧`10-agent-tools`からの切替は済んでいる）。
 
 ```json
 {

@@ -22,7 +22,7 @@ provider paneではshell adapterの`@orch`も使える。`command`と`cancel`は
 @orch assign task-001 codex
 @orch plan "検索結果をCSVでexportする"
 @orch plan --requirement-id req-001 --title "仕様から実装計画を作成"
-@orch plan approve plan-req-001
+@orch plan approve plan-req-001   # 手動の予備（ふだんは docs PR のマージで bot が承認）
 @orch explain-video --lang ja --voice voicevox:84
 ```
 
@@ -44,7 +44,7 @@ close summaryは構造化JSONで、background／users／problem／desired_outcom
 `explain-video`は、`requirements/<requirement_id>.json`が`status: clarified`で、`requirement_id`に紐づくapproved planが存在する場合だけ、spec／plan／plan所属taskをまとめたvideo request manifestを作成する。`--plan-id`でplanを指定でき、省略時は最新のapproved planを使う。`--lang`は`ja`／`en`／`zh`／`zh-TW`、`--voice`は`voicevox:84`のような形式、`--bgm`はworkspace相対の公開済みassetだけを指定する。出力は`.agent-workflow/state/orchestrator/video-requests/<command-id>.json`。動画runnerの実行は別境界で行い、未確定仕様から動画を生成しない。
 
 `@orch plan TEXT`はTEXTをtask説明兼planタイトルにする簡易構文である。plan内容の元になるclarified requirementは別途必要で、未作成なら先に`@orch interview`で要件を確認する。clarified requirementが複数ある場合は`--requirement-id`が必須で、黙って選択しない。plan IDを省略すると`plan-<requirement_id>`が使われ、同じ`plan_id`・同じrequirementの既存draft／approved planは再利用する。別のrequirement、または別statusの既存planに同じIDを使う場合は拒否する。planはdraftのまま生成され、人の承認（plan-approve）まではtask assignや実装へ進まない。titleが`approve`で始まる場合は引用符で囲み、`approve`だけのtitleは`--title approve`で指定する。
-`@orch plan approve PLAN_ID`は人が内容を確認した後だけ実行する。approveはtask依存関係とclarified requirementを検証し、`ai_review`がある場合はapproved状態かつ未解決findingがないことも検証する。workflow成果物フォルダがあるplanでは、紐づくdocs PRのGitHub状態も確認し、MERGEDでなければ承認しない。成功後にassign可能になる。
+ふだんの承認は、人が計画のdocs PRをマージすること。botが次の見回り（60秒以内）でplan approveして割り当てへ進める。`@orch plan approve PLAN_ID`はbotの承認が使えないときの手動の予備で、人が内容を確認した後だけ実行する。approveはtask依存関係とclarified requirementを検証し、`ai_review`がある場合はapproved状態かつ未解決findingがないことも検証する。workflow成果物フォルダがあるplanでは、紐づくdocs PRのGitHub状態も確認し、MERGEDでなければ承認しない。成功後にassign可能になる。
 この人の承認境界は現在、provider promptと運用で守る信頼境界である。`@orch`のactor値は自己申告なので、agentが人間を名乗ることをコードだけでは防げない。強い承認が必要なrepositoryでは、内容確認後にprovider pane外の人間terminalから次を実行する。
 
 ```bash
