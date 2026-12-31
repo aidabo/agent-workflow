@@ -31,6 +31,7 @@
   detached review worktreeを作ってレビューする。ローカルの作業branchをレビュー元にしない。
 - 複数マシンでcross-review cronを動かす場合は、各マシンの `REPOS` をrepository単位で分担する。同じGitHub
   repositoryを複数マシンに登録すると、review stateとlockが共有されず同じPRを重複レビューする可能性がある。
+- 変更の要（壊れると困る振る舞い）にはテストを付ける。直しを外すと失敗するものにする。網羅のためだけのテストは要らない。レビュアーは作者のテストも読み、要にテストが無ければ [中] で指摘する（あると良い程度なら提案）。
 - PR 本文には、必ず `## Author test report` を置く。現在の PR head SHA、実行したコマンドと結果（成功／失敗）、
   未実行なら理由を書く。例:
   ```markdown
