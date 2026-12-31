@@ -17,7 +17,7 @@ show_help() {
 @orch command
 
 @orch coordinates requirements, plans, task assignment, review returns, and workflow status.
-Worker agents implement tasks. Humans approve plans, merge PRs, deploy, and publish content.
+Worker agents implement tasks. Humans approve plans by merging their docs PR (the bot then runs plan approve), merge PRs, deploy, and publish content.
 
 読み取り（controller sessionが停止中でも即時実行）:
   @orch status
@@ -37,7 +37,7 @@ controller経由の変更（実行中sessionへqueue）:
   @orch adopt --project PROJECT --task-id TASK_ID  承認済みMarkdown taskを採用（再実行は冪等）
   @orch plan TEXT  task説明・planタイトル（確認済み要件が必要）
   @orch plan [--requirement-id ID] [--plan-id ID] [--title TEXT]
-  @orch plan approve PLAN_ID  人が確認したplanを承認
+  @orch plan approve PLAN_ID  planを手で承認（予備。通常は docs PR の merge で bot が承認）
   @orch explain-video [--plan-id ID] [--lang LANG] [--voice VOICE] [--bgm PATH]
 
 orchestrator session:

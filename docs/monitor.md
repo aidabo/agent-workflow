@@ -25,7 +25,7 @@ workspaceは`AGENT_WORKFLOW_WORKSPACE`で渡し、未指定時だけ現在のcwd
 3. GitHub PR: PR、review、merge state
 4. tmux pane: busy/attention/typing/idleの補助情報
 
-更新間隔の初期値は、tmux/statusを3秒、GitHub/cross-reviewを通常60秒、レビュー実行中30秒とする（2026-12-30にGitHubのrate limit対策で30秒・10秒から延ばした。agent-workflow #260 の計画 S1）。
+更新間隔の初期値は、tmux/statusを3秒、GitHub/cross-reviewを通常60秒、レビュー実行中30秒とする（2026-12-30にGitHubのrate limit対策で30秒・10秒から延ばした。agent-workflow #260）。
 `AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL`と`AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL`で秒数を上書きできる。
 例えば`AGENT_WORKFLOW_MONITOR_REVIEW_INTERVAL=45`、`AGENT_WORKFLOW_MONITOR_BUSY_REVIEW_INTERVAL=15`と設定する。
 GitHub APIが遅い間も
@@ -42,7 +42,7 @@ stale状態とcooldown残秒数を示す。API要求はstate directory内で直�
 
 monitorは定期更新時に`agent-status advance`を呼ぶ。`code_review`、`code_human_review`、または`ready_for_review`のtaskが`repo`と`branch`を持ち`pr`が未記録なら、GitHubから同じhead branchのPRを一意に検出してtaskへ記録する。自動紐付けは同一repository、非fork、OPEN/MERGED、taskのassign/start後に作成されたPRだけを対象にする。0件・曖昧な複数件は紐付けず、必要ならagentが`status update --pr <number>`で明示する。記録済みPRがMERGEDなら、未完了taskをphase/stateに関係なくdoneへ進める（stale/blockedを含む）。設計・契約docs taskもこの経路で完了する。PRを自動検出して紐付ける対象は従来どおりreview待ちの実装taskに限る。merge操作は行わない。
 
-`workflow-pipeline-advance`はレビュー中の実装taskについてcross-reviewの現行head判定を読み、結果をtaskの`review`へ保存する。古いheadのreportは現行判定として使わない。plan docs PRの結果も`plan.ai_review`へ同期する。`auto_plan_to_assign`がfalseのときは全員APPROVEとdocs PR MERGEDの両方を確認してからplan approveを案内する。trueのときは現HEADの全員APPROVE後、low/medium-risk planを自動approveし、monitorの次巡回でidle paneを確認してassignする。OPENのdocs PRはmerge待ちにしない。high/unknown riskなどの停止理由は`needs_human`として示す。
+`workflow-pipeline-advance`はレビュー中の実装taskについてcross-reviewの現行head判定を読み、結果をtaskの`review`へ保存する。古いheadのreportは現行判定として使わない。plan docs PRの結果も`plan.ai_review`へ同期する。docs PR が MERGED なら、`auto_plan_to_assign` やレビューの完了に関係なく、人の merge を承認として bot が plan approve する（`approve_plan_merged_by_human`）。`auto_plan_to_assign` が true のときは、merge 前でも現HEADの全員APPROVE後、low/medium-risk planを自動approveし、monitorの次巡回でidle paneを確認してassignする。OPENのdocs PRはmerge待ちにしない。high/unknown riskなどの停止理由は`needs_human`として示す。
 
 monitorのadvance周期ごとに、plan docs PRと更新の新しい実装review taskを確認する。実装review PRの同期は1周期あたり最大6件とし、GitHub APIが遅い場合は自動処理threadだけが待機してmonitor描画を止めない。
 
@@ -148,7 +148,7 @@ boardではcross-review行を優先し、40行以上のpaneでは最大10行分�
 - **段階**: `要件›計画›レビュー›承認›作業›PR`のうち現在地を`[ ]`で囲み強調する。幅150列未満では`③レビュー`の短縮形にする。
 - **次にやること**: `あなた: 計画を承認`、`bot: 次の作業を準備中`、`codex: 作業中`のように「誰が・何を」を短い日本語1句で示す。
 
-`あなたの番`の行の直下には、次の操作を`→ <command>`で表示する（計画なら「docs PR をマージ（承認は bot）」、`@orch task <task-id>`、`@orch assign <task-id> <agent>`、`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`など）。完全IDを使い、幅を超える場合は空白で、空白がなければ文字単位で字下げした継続行へ折り返す（IDは省略しない）。docs PRのURLは幅に収まる場合だけ`→`行に付ける。planでは`詳細: @orch summary --plan-id <plan-id>`も付け、収まらなければ次の行に出す。docs PR未作成のplanは`agent-status summary -w <workspace> -p <plan-id> -m`（別state rootなら`-s <state-root>`付き）を`→`行に出す。
+`あなたの番`の行の直下には、次の操作を`→ <command>`で表示する（`@orch plan approve <plan-id>（内容確認後）`、`@orch task <task-id>`、`@orch assign <task-id> <agent>`、`agent-status workflow-pipeline-advance --retry --plan-id <plan-id>`など。計画の `@orch plan approve` は予備で、通常は docs PR をマージすれば bot が承認するので打たなくてよい）。完全IDを使い、幅を超える場合は空白で、空白がなければ文字単位で字下げした継続行へ折り返す（IDは省略しない）。docs PRのURLは幅に収まる場合だけ`→`行に付ける。planでは`詳細: @orch summary --plan-id <plan-id>`も付け、収まらなければ次の行に出す。docs PR未作成のplanは`agent-status summary -w <workspace> -p <plan-id> -m`（別state rootなら`-s <state-root>`付き）を`→`行に出す。
 
 停止理由・未完了reviewer・判断・入力文（paneへ貼る長い指示文）は一覧に出さない（docs PR URLだけは上記のとおり幅に収まれば`→`行に付く）。monitorはtmux内でキー操作なしに読まれる前提のため、これらはread-onlyの`@orch summary --plan-id …`（停止理由を日本語訳＋原文、未完了review、docs PRを表示）や`@orch task …`で確認する。英語の停止理由は短い日本語に置き換え（例: `docs PR merged before cross-review was fully approved` → `レビュー完了前に docs PR がマージされた`）、対応表にないものは原文のまま示す。narrow幅の案内行も同じ日本語訳を使う。
 
@@ -160,13 +160,13 @@ staleなplan-work taskは、draft planとreviewが実際の自動再割当条件
 
 **pane の印と棚上げ**: monitor は worker pane を並び順ではなく tmux の印（`@aw_role=worker`・`@aw_provider`・`@aw_name`）で見分ける。CLI が起こし直されたら、その役目の再開文（resume）を 1 回送る。閉じた pane は `@orch pane-restore [役目]` で作り直す。人の答えを `human_wait_shelve_days`（既定 3 日）待ったものは棚上げされ、「待ち」に `棚上げ中（o キーで再開）` と出る。詳しくは [workflow.md](workflow.md)。
 
-docs PR が MERGED の draft plan は、人の merge を承認として次の見回り（60 秒以内）で bot が plan approve する。それまでの短い間は「あなた: 不足レビューの対応 / レビュー指摘を確認」が見えることがあるが、人の操作は不要。bot の承認が失敗したときだけ止まり、原因を直して `agent-status workflow-pipeline-advance --retry --plan-id <id>`。
+docs PR が MERGED の draft plan は、人の merge を承認として次の見回り（60 秒以内）で bot が plan approve する。それまでの短い間は「あなた: 計画を承認」（`→ @orch plan approve …`）などが見えることがあるが、人の操作は不要。bot の承認が失敗したときだけ止まり、原因を直して `agent-status workflow-pipeline-advance --retry --plan-id <id>`。
 
 ```text
 計画・設計・タスク  あなたの番 2 · 進行中 1 · 待ち 0 · 完了 0
 状態        ID                内容                             段階                                次にやること
 あなたの番  I01-P01           対象repoだけに最小権限で動かす   要件›計画›レビュー›[承認]›作業›PR   あなた: 計画を承認
-    → docs PR をマージ（承認は bot）   詳細: @orch summary --plan-id plan-interview-e6ee7a3b-…
+    → @orch plan approve plan-interview-e6ee7a3b-…（内容確認後）   詳細: @orch summary --plan-id plan-interview-e6ee7a3b-…
 あなたの番  I02-P01           Phase 0のdocsと計測              要件›計画›[レビュー]›承認›作業›PR   あなた: 不足レビューの対応
     → monitorで i キー → 不足レビューを依頼（保留なら詳細を見て判断）   詳細: @orch summary --plan-id plan-interview-052fca37-…
 進行中      I02-P01-T001      Webhook 受信 [codex]             要件›計画›レビュー›承認›[作業]›PR   codex: 作業中
@@ -190,7 +190,7 @@ docs PR が MERGED の draft plan は、人の merge を承認として次の見
 flowchart TD
   D[plan.status=draft] --> P[docs PR OPEN<br/>ai_review=pending<br/>workflow:review-pending]
   P -->|all current-head APPROVE| A[ai_review=approved<br/>workflow:approved]
-  P -->|全report完了・COMMENTあり| C[ai_review=needs_human<br/>cross_review_status=reviewed<br/>workflow:reviewed<br/>人がfinding確認<br/>S3の条件を満たせばapproved]
+  P -->|全report完了・COMMENTあり| C[ai_review=needs_human<br/>cross_review_status=reviewed<br/>workflow:reviewed<br/>人がfinding確認<br/>自動承認の条件を満たせばapproved]
   P -->|指摘あり| F[plan-work follow-up<br/>workflow:changes-requested<br/>同じdocs PRの新HEAD]
   F --> P
   P -->|人がPRをMERGE（review途中でも）| A2[botがmergeを承認とみなしplan approve]
@@ -315,7 +315,7 @@ life または next_action が欠落した非cross-reviewの設計taskは tracki
 - monitor が進めるときも同じ `run_tick`（同じ lock）を通る。lock が取られていればその回は飛ばす。
 - 結果は `<state root>/orch-tick.json`。controller が間隔の 3 倍以内に進めていれば、monitor は
   この 3 つを行わず表示だけにする（pipeline の欄に「controller が進めています」）。
-- tmux の pane の空きを見る割り当て（`assign-plan-work`・割り当ての通知）は、S3 まで monitor に残す。
+- tmux の pane の空きを見る割り当て（`assign-plan-work`・割り当ての通知）は、当面 monitor に残す。
 - `<state root>/automation.disabled` を置くと、tick はすべて止まる。
 - controller の `advance` には割り当て先を渡さない（pane が空いているかは tmux を見る monitor にしか分からない）。controller が進めている間、monitor は空いている pane の agent だけで `assign-ready` を行う。
 - `automation.disabled` を置くと、monitor の `assign-ready`・自分で進める tick も止まる。

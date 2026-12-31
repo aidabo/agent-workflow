@@ -103,7 +103,7 @@ Markdownはファイル先頭40行以内に次のmetadataを置きます。plan�
 - status: ready for implementation
 ```
 
-`agent orch`と`monitor`は利用者向けの主要commandである。通常のinterview後フローでは利用者のmutation入力は`@orch interview`と、docs PR確認・merge後の`@orch plan approve`である。実装taskのassignは、明示した`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`、または`AGENTS_YAML`／workspaceの`agents.yaml`／同梱`agent-notify/agents.yaml`から解決したproviderを使ってcontrollerが行う。controllerの優先順は`auto-assign.disabled`（停止）→明示env→`AGENTS_YAML`→workspace→同梱設定である。`AGENTS_YAML`を明示した場合にファイルが無い・読めないときはfallbackせず自動assignを停止する。providerを1つも解決できない場合や例外時だけ`@orch assign`を人が使う。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、`exit 2`が通常のBLOCKED、`exit 78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
+`agent orch`と`monitor`は利用者向けの主要commandである。通常のinterview後フローで利用者がすることは、`@orch interview`（monitor の `o` キーで回答）と、計画の docs PR の merge（それが承認で、bot が plan approve する。`@orch plan approve` は手動の予備）である。実装taskのassignは、明示した`AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS`、または`AGENTS_YAML`／workspaceの`agents.yaml`／同梱`agent-notify/agents.yaml`から解決したproviderを使ってcontrollerが行う。controllerの優先順は`auto-assign.disabled`（停止）→明示env→`AGENTS_YAML`→workspace→同梱設定である。`AGENTS_YAML`を明示した場合にファイルが無い・読めないときはfallbackせず自動assignを停止する。providerを1つも解決できない場合や例外時だけ`@orch assign`を人が使う。`check`は破壊的操作をせず、設定不備ならexit `78`で終了する。`gate`はexit `0`がELIGIBLE、`exit 2`が通常のBLOCKED、`exit 78`が設定不備、その他がgate errorである。`observe`は通常のBLOCKEDでは成功終了し、GitHub一覧取得やgate自体のエラーがある場合だけ非0で終了する。`gate`と`observe`はtmuxを必要としないため、cron環境でも実行できる。
 
 `shutdown --detach`はagentを停止せず、現在のtmux clientだけを切断します。`shutdown --terminate`はactive taskをcheckpoint保存してからworker／orchestrator sessionを終了し、次回のresume確認・起動commandを表示して`<state-root>/shutdown/last-resume.sh`へ保存します。orchestrator内のmonitor paneは同時に終了し、別途起動した`agent-workflow-monitor` sessionは既定では残ります。checkpoint保存に失敗した場合はsessionを終了しません。別monitor sessionも終了する場合だけ`--include-monitor`を指定します。
 
@@ -223,7 +223,7 @@ KEEP=1 scripts/e2e-fake.sh   # 一時フォルダを残して中を見る
 本物の tmux・controller・monitor を、一時フォルダの workspace で動かす。作業する agent は偽物（`scripts/e2e/fake_worker.py`。送られた文から task_id を読み、begin・end を書くだけ）で、AI は使わない。monitor の cross-review は空の設定と一時フォルダで動かすので、PR 一覧を GitHub から読まず、共有キャッシュにも書かない（gh の残り回数の表示だけは `gh api rate_limit` を呼ぶ。これは回数に数えられない）。
 計画の作成と承認（人の操作）のあと、3 task（c は a の後）が人の操作なしで割り当て・送信・完了するかを見る。終わると自分の tmux session と一時フォルダを消す。
 
-## GitHub API の使用量を測る（S7）
+## GitHub API の使用量を測る
 
 ```bash
 mkdir -p ~/.cache/agent-workflow

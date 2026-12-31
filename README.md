@@ -173,7 +173,7 @@ planned → ready → in_progress → ready_for_review → done
 通常の流れは次のとおりです。
 
 ```text
-要件 → plan/docs PR → 人がmerge（承認。botがplan approve）→ task分割 → coding → test → PR → cross-review → 人がmerge
+要件 → plan/docs PR・task草案 → 人がmerge（承認。botがplan approve）→ 割り当て → coding → test → PR → cross-review → 人がmerge
 ```
 
 Phase 1/2のplan・task操作例（`plan-approve`はふだんbotが行います。下は手動の予備です）：
