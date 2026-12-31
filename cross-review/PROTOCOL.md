@@ -7,7 +7,7 @@
 
 - 名前（provider identity）の正本は環境変数 `CROSS_REVIEW_AGENT`（起動済みpaneでは `AGENT_WORKFLOW_PROVIDER` も同じ値）です。無ければ Claude Code は `claude`、Codex は `codex`。
   DeepSeek は Claude Code の上で動くが、起動スクリプトが `CROSS_REVIEW_AGENT=deepseek` を設定する。
-- **重要:** 実行CLI名や `Co-Authored-By` は provider identity ではありません（DeepSeek は claude CLI の上で動く）。PR作者と task の担当は **実際に動いている LLM** です。`agent-pr-create` と `status begin` は、CLI から受け継いだ LLM の行き先（`ANTHROPIC_BASE_URL` など）で決め、分からなければ pane の `AGENT_WORKFLOW_PROVIDER` を使います。
+- **重要:** 実行CLI名や `Co-Authored-By` は provider identity ではありません（DeepSeek は claude CLI の上で動く）。PR作者は **実際に動いている LLM** です。`agent-pr-create` は、CLI から受け継いだ LLM の行き先（`ANTHROPIC_BASE_URL` など）で決め、分からなければ pane の `AGENT_WORKFLOW_PROVIDER` を使います。task の担当は割り当てに使う pane の名前のままです。
 - コマンドで `CROSS_REVIEW_AGENT` や `--agent` を pane と違う名前に変えてはいけません（止まります）。pane の値をそのまま使ってください。
 - この決まりは clone した agent-tools の `cross-review/PROTOCOL.md`。pane では `start-agents.sh` が
   `CROSS_REVIEW_HOME`（= `<clone>/cross-review`）と `AGENT_TOOLS_HOME` を export する。

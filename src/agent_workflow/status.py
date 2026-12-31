@@ -2984,13 +2984,12 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     if args.command == "begin":
         if not args.phase:
             raise ValueError("begin requires --phase")
-        # The task's owner is the LLM that starts it (same rule as the PR author label).
+        # Refuse only a name that is neither this pane's provider nor its real LLM (an agent renaming itself).
+        # The task keeps the pane's name, which assignment uses; the PR author label follows the LLM.
         from .llm_identity import pane_tag, resolve
         owner, reason = resolve(agent, os.environ, pane_tag(os.environ))
         if owner is None and "mismatch" in reason:
             raise ValueError(f"begin --agent {agent}: {reason}")
-        if owner and owner != agent:
-            raise ValueError(f"begin --agent {agent}: this pane's LLM is {owner}; use --agent {owner}")
         state = state or "busy"
         task_status = task_status or "in_progress"
     elif args.command == "heartbeat":
