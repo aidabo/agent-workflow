@@ -4048,49 +4048,89 @@ def append_shelved_record(root: Path, entry: dict[str, Any]) -> Path:
     return path
 
 
-def publish_shelved_records(root: Path, runner: Any = subprocess.run) -> list[dict[str, Any]]:
+def publish_shelved_records(root: Path, runner: Any = subprocess.run, budget: float = 150.0) -> list[dict[str, Any]]:
     """Send queued shelve records to docs/workflows/<plan_id>/shelved.md, one daily docs PR per repository.
 
-    Entries stay in the outbox when the repository is unknown or the PR step fails, and are retried next tick.
+    A line leaves the outbox only after its repository's PR step succeeded. Lines whose plan or repository
+    cannot be found yet, or whose PR step failed, stay and are retried an hour later (the script skips rows
+    already written, so a retry does not duplicate them).
     """
+    import time
     outbox = root / "shelved" / "outbox.jsonl"
     if outbox.is_symlink() or not outbox.is_file():
         return []
-    with assignment_lock(root):
-        lines = outbox.read_text(encoding="utf-8", errors="replace").splitlines()
-        outbox.unlink()
-    by_repo: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    keep: list[str] = []
+    lines = outbox.read_text(encoding="utf-8", errors="replace").splitlines()
     current = now()
+    later = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(microsecond=0).isoformat()
+    done: set[str] = set()
+    retry: dict[str, str] = {}
+    by_repo: dict[tuple[str, str], list[tuple[str, dict[str, Any]]]] = {}
     for line in lines:
         try:
             item = json.loads(line)
-            if str(item.get("retry_after") or "") > current:
-                keep.append(line)                           # failed recently: wait instead of retrying every tick
-                continue
-            plan = read_object(plan_path(root, safe_id(item["plan_id"], "plan_id")), "plan")
+        except json.JSONDecodeError:
+            done.add(line)                                   # unreadable: drop (the monthly record has it)
+            continue
+        if not isinstance(item, dict) or str(item.get("retry_after") or "") > current:
+            continue
+        try:
+            plan_id = safe_id(item["plan_id"], "plan_id")
+            plan = read_object(plan_path(root, plan_id), "plan")
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
-            continue                                        # plan gone: the state record still has it
+            plan = {}
         repo_dir = plan.get("repo_dir")
         if not isinstance(repo_dir, str) or not Path(repo_dir).is_dir():
+            retry[line] = "plan or repo_dir not found"
             continue
-        base = plan.get("base_branch") if isinstance(plan.get("base_branch"), str) else "main"
-        by_repo.setdefault((repo_dir, base), []).append({"line": line, **item})
+        base = os.environ.get("AGENT_WORKFLOW_BASE_BRANCH") or "main"
+        for task_file in sorted((root / "tasks").glob("*.json")):
+            try:
+                task = json.loads(task_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(task, dict) and task.get("plan_id") == plan_id and isinstance(task.get("base_branch"), str):
+                base = task["base_branch"]
+                break
+        by_repo.setdefault((repo_dir, base), []).append((line, item))
     sent = []
+    started = time.monotonic()
     for (repo_dir, base), items in by_repo.items():
-        stdin = "".join(f"{item['plan_id']}\t{item['row']}\n" for item in items)
-        result = runner([str(ROOT / "bin" / "agent-workflow-record-pr"), "--repo-dir", repo_dir, "--base-branch", base],
-                        input=stdin, text=True, capture_output=True, timeout=180, check=False)
-        if result.returncode == 0:
+        left = budget - (time.monotonic() - started)
+        if left < 20:
+            break                                           # the rest stay for the next tick
+        try:
+            result = runner([str(ROOT / "bin" / "agent-workflow-record-pr"), "--repo-dir", repo_dir, "--base-branch", base],
+                            input="".join(f"{item['plan_id']}\t{item['row']}\n" for _line, item in items),
+                            text=True, capture_output=True, timeout=left, check=False)
+            ok, error = result.returncode == 0, (result.stderr or "")[-300:]
+        except (OSError, subprocess.SubprocessError) as exc:
+            ok, error = False, str(exc)[-300:]
+        for line, _item in items:
+            if ok:
+                done.add(line)
+            else:
+                retry[line] = error
+        if ok:
             sent.append({"repo_dir": repo_dir, "records": len(items)})
-        else:
-            retry_after = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(microsecond=0).isoformat()
-            keep += [json.dumps({"plan_id": item["plan_id"], "row": item["row"], "retry_after": retry_after,
-                                 "error": (result.stderr or "")[-300:]}, ensure_ascii=False) for item in items]
-    if keep:
-        _append_private(outbox, "".join(line + "\n" for line in keep))
+    if done or retry:
+        with assignment_lock(root):                         # rewrite against the current file: keeps lines added meanwhile
+            now_lines = outbox.read_text(encoding="utf-8", errors="replace").splitlines() if outbox.is_file() else []
+            out = []
+            for line in now_lines:
+                if line in done:
+                    continue
+                if line in retry:
+                    item = json.loads(line)
+                    line = json.dumps({"plan_id": item.get("plan_id"), "row": item.get("row"),
+                                       "retry_after": later, "error": retry[line]}, ensure_ascii=False)
+                out.append(line)
+            tmp = outbox.with_suffix(".tmp")
+            tmp.write_text("".join(l + "\n" for l in out), encoding="utf-8")
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, outbox)
+            if not out:
+                outbox.unlink()
     return sent
-
 
 def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: Path,
                                  plan_id: str, retry: bool = False) -> dict[str, Any] | None:

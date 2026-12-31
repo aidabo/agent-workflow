@@ -1842,6 +1842,15 @@ class StatusTests(unittest.TestCase):
             ok = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "", "")
             self.assertEqual(publish_shelved_records(root, runner=ok), [{"repo_dir": str(repo), "records": 1}])
             self.assertFalse((root / "shelved/outbox.jsonl").exists())
+            append_shelved_record(root, {"what": "t3", "how": "棚上げ", "since": "x", "plan_id": "gone"})
+            self.assertEqual(publish_shelved_records(root, runner=ok), [])
+            self.assertIn("retry_after", (root / "shelved/outbox.jsonl").read_text())   # kept, not dropped
+
+            def boom(cmd, **kw):
+                raise subprocess.TimeoutExpired(cmd, 1)
+            append_shelved_record(root, {"what": "t4", "how": "棚上げ", "since": "x", "plan_id": "p1"})
+            publish_shelved_records(root, runner=boom)
+            self.assertEqual(len((root / "shelved/outbox.jsonl").read_text().splitlines()), 2)  # nothing lost
 
     def test_shelved_record_is_not_written_through_a_link(self):
         from agent_workflow.status import append_shelved_record

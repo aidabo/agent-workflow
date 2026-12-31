@@ -44,14 +44,24 @@ while IFS=$'\t' read -r plan_id row; do
   if [[ ! -f "$file" ]]; then
     printf '# bot が棚上げしたもの\n\n人の答えを待ったまま期限（workflow.yaml の human_wait_shelve_days）を過ぎたもの。消してはいない。monitor の o キーで答えれば再開する。\n\n| 日時 (UTC) | 何が | 最後に人へ聞いた日時 | どうしたか |\n|---|---|---|---|\n' > "$file"
   fi
+  grep -Fqx -- "$row" "$file" && continue           # already written by an earlier try: retries stay idempotent
   printf '%s\n' "$row" >> "$file"
   changed+=("docs/workflows/$plan_id/shelved.md")
 done
-((${#changed[@]})) || exit 0
-git -C "$worktree" add -- "${changed[@]}"
-git -C "$worktree" commit -q -m "docs: bot の棚上げ記録（$day）"   # the repository's own git identity
+if ((${#changed[@]})); then
+  git -C "$worktree" add -- "${changed[@]}"
+  git -C "$worktree" commit -q -m "docs: bot の棚上げ記録（$day）"   # the repository's own git identity
+fi
 git -C "$worktree" push -q -u origin "$branch"
-if ! gh pr view "$branch" --repo "$(git -C "$repo_dir" remote get-url origin)" --json state -q .state 2>/dev/null | grep -qx OPEN; then
+gh_repo="$(python3 - "$(git -C "$repo_dir" remote get-url origin)" <<'PY'
+import re, sys
+match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", sys.argv[1])
+if not match:
+    raise SystemExit("origin must be a GitHub owner/repo URL")
+print(match.group(1))
+PY
+)"
+if [[ -z "$(python3 "$here/cross-review/pr_metadata.py" --find-head-one "$gh_repo" "$branch")" ]]; then
   (cd "$worktree" && AGENT_WORKFLOW_BASE_BRANCH="$base_branch" CROSS_REVIEW_AGENT="${CROSS_REVIEW_AGENT:-claude}" \
     "$here/bin/agent-pr-create" --head "$branch" --title "docs: bot の棚上げ記録（$day）" \
     --body "人の答えを待ったまま期限を過ぎたものを bot が棚上げした記録です（消してはいません。monitor の o キーで再開）。中身は各計画の \`docs/workflows/<plan_id>/shelved.md\`。確認してマージしてください。")
