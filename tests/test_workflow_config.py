@@ -112,5 +112,18 @@ class WorkflowConfigTests(unittest.TestCase):
                 load_workflow_config(path)
 
 
+class ConfigGetCliTest(unittest.TestCase):
+    def test_get_prints_one_value_for_shell_scripts(self):
+        import subprocess
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "workflow.yaml").write_text("worker_session: my-agents\n")
+            run = lambda key: subprocess.run([str(root / "bin/agent-workflow-config"), "--workspace", tmp, "--get", key],
+                                             capture_output=True, text=True, check=False)
+            self.assertEqual(run("worker_session").stdout.strip(), "my-agents")
+            self.assertEqual(run("monitor_session").stdout.strip(), "agent-workflow-monitor")   # default
+            self.assertNotEqual(run("no_such_key").returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

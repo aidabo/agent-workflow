@@ -238,9 +238,18 @@ N="${first_line#N=}"
 if [[ -z "$session" ]]; then
   session="$(awk -F $'\x1e' '$1 == "S" { print $2 }' "$parsed_file")"
 fi
+# workflow.yaml (the workspace's one place for session names) comes after agents.yaml `session:`.
+config_get() { "$agent_tools_home/bin/agent-workflow-config" --workspace "$repo_root" --get "$1" 2>/dev/null || true; }
+if [[ -z "$session" ]]; then
+  session="$(config_get worker_session)"
+fi
 if [[ -z "$session" ]]; then
   # tmux session names can't contain "." or ":"
   session="$(basename "$repo_root" | tr '.:' '__')-agent-workflow-agents"
+fi
+if [[ -z "${AGENTS_MONITOR_SESSION:-}" ]]; then
+  AGENTS_MONITOR_SESSION="$(config_get monitor_session)"
+  [[ -n "$AGENTS_MONITOR_SESSION" ]] && export AGENTS_MONITOR_SESSION      # read by monitor.sh
 fi
 
 if [[ -z "$N" || "$N" -eq 0 ]]; then

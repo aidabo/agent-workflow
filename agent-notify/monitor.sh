@@ -20,7 +20,6 @@ done
 
 script_dir="$(dirname "$(readlink -f "$0")")"
 source "$script_dir/../cross-review/config.sh"
-session="${AGENTS_MONITOR_SESSION:-agent-workflow-monitor}"
 review_live_percent="${AGENTS_MONITOR_REVIEW_LIVE_PERCENT:-20}"
 if [[ ! "$review_live_percent" =~ ^[0-9]+$ ]] || ((10#$review_live_percent < 10 || 10#$review_live_percent > 50)); then
   echo "Invalid AGENTS_MONITOR_REVIEW_LIVE_PERCENT: $review_live_percent (expected 10-50)" >&2
@@ -40,6 +39,9 @@ if [[ -z "${AGENT_WORKFLOW_WORKSPACE:-}" && -z "${AGENTS_PROJECT_ROOT:-}" ]]; th
     workflow_workspace="$(cd "$script_dir/../.." && pwd)"
   fi
 fi
+# Session name: AGENTS_MONITOR_SESSION, else workflow.yaml monitor_session, else agent-workflow-monitor.
+session="${AGENTS_MONITOR_SESSION:-$("$script_dir/../bin/agent-workflow-config" --workspace "$workflow_workspace" --get monitor_session 2>/dev/null || true)}"
+session="${session:-agent-workflow-monitor}"
 workflow_state_root="${AGENT_WORKFLOW_STATE_ROOT:-}"
 if [[ -z "$workflow_state_root" ]]; then
   workflow_state_root="$workflow_workspace/.agent-workflow/state"

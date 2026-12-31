@@ -15,10 +15,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="agent-workflow-config")
     parser.add_argument("--workspace", default=".")
     parser.add_argument("--config")
+    parser.add_argument("--get", help="print one value only (empty when unset), for shell scripts")
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
     path = workflow_config_path(workspace, args.config)
     values = load_workspace_workflow_config(workspace, args.config)
+    if args.get:
+        if args.get not in values:
+            parser.error(f"unknown key: {args.get}")
+        value = values[args.get]
+        print("" if value is None else value)
+        return 0
     print(json.dumps({"path": str(path), "config": values}, ensure_ascii=False, indent=2))
     return 0
 
