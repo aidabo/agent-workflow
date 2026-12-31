@@ -94,7 +94,7 @@ summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの
 
 `checkpoint`はtaskの進行を表す`phase/state/task_status`とは別の復元用metadataである。`resume`は候補とpromptを表示し、`agent`/`start`の新規session起動時は安全条件を満たす候補を該当paneへ自動投入する。branch・PR・未commit変更などに警告があるtaskは人の確認を待つ。
 
-**pane の役目と再起動後の再開**: worker pane は CLI や LLM ではなく役目（`agents.yaml` の `cli:`＝task の担当名 claude・codex・deepseek）で見分ける。`start` が pane に tmux の印（`@aw_role=worker`・`@aw_provider=<役目>`・`@aw_name=<pane名>`）を付け、monitor はこの印で pane を探す（同じ claude CLI が別の LLM で別の仕事をしていても取り違えない）。monitor は pane の中の CLI の pid を `@aw_cli_pid` に覚え、変わったら（CLI が落ちて起こし直した、pane を作り直して CLI を起動した）その役目の `resume` 候補を 1 回だけ、CLI が入力待ちになってから送る。警告のない候補だけ送る。agent が止まったために stale になっただけの task は、同じ役目の pane が戻ったので送る。それ以外の警告がある task は送らず「あなたの番」に残る。手で pane を作り直したときは、その pane で `agent-workflow tag-pane <役目>` を打ってから CLI を起動する。自動の停止（`automation.disabled`）中は送らない。
+**pane の役目と再起動後の再開**: worker pane は CLI や LLM ではなく役目（`agents.yaml` の `cli:`＝task の担当名 claude・codex・deepseek）で見分ける。`start` が pane に tmux の印（`@aw_role=worker`・`@aw_provider=<役目>`・`@aw_name=<pane名>`）を付け、monitor はこの印で pane を探す（同じ claude CLI が別の LLM で別の仕事をしていても取り違えない）。monitor はこの workspace の中の pane だけを見て、CLI の pid を `@aw_cli_pid` に覚える。初めて見た pane は覚えるだけ（`start` が自分で送るため）。pid が変わったら（CLI が落ちて起こし直した、pane を作り直して CLI を起動した）その役目の `resume` 候補を 1 回だけ、CLI が入力待ちになってから、pane 送信の lock の下で選び直して送る。送ったら pane に `@aw_resumed=<CLI pid>:<task>` を付け、同じ役目の別 pane や別の monitor が同じ task を送らない。警告のない候補だけ送る。agent が止まったために stale になっただけの task は、同じ役目の pane が戻ったので送る。それ以外の警告がある task は送らず「あなたの番」に残る。手で pane を作り直したときは、その pane で `agent-workflow tag-pane <役目>` を打ってから CLI を起動する。自動の停止（`automation.disabled`）中は送らない。
 
 ## 主taskとレビューの分離
 
