@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Append bot records to docs/workflows/<plan_id>/shelved.md of a repository, in one docs PR per repo per day.
+# Lines come on stdin as "<plan_id>\t<markdown table row>". Reuses the day's PR while it is open.
+set -euo pipefail
+
+repo_dir=""
+base_branch="${AGENT_WORKFLOW_BASE_BRANCH:-main}"
+while (($#)); do
+  case "$1" in
+    --repo-dir) repo_dir="$2"; shift 2 ;;
+    --base-branch) base_branch="$2"; shift 2 ;;
+    *) echo "unknown option: $1" >&2; exit 64 ;;
+  esac
+done
+[[ -n "$repo_dir" ]] || { echo "--repo-dir is required" >&2; exit 64; }
+[[ "$base_branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid base branch" >&2; exit 64; }
+repo_dir="$(realpath -e "$repo_dir")"
+git -C "$repo_dir" rev-parse --show-toplevel >/dev/null
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+day="$(date -u +%Y-%m-%d)"
+branch="docs/bot-records-$day"
+worktree="$repo_dir-bot-records"
+
+git -C "$repo_dir" fetch -q origin "$base_branch"
+if [[ ! -d "$worktree" ]]; then
+  if git -C "$repo_dir" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+    git -C "$repo_dir" fetch -q origin "$branch"
+    git -C "$repo_dir" worktree add -q -B "$branch" "$worktree" "origin/$branch"
+  else
+    git -C "$repo_dir" worktree add -q -B "$branch" "$worktree" "origin/$base_branch"
+  fi
+elif [[ "$(git -C "$worktree" branch --show-current)" != "$branch" ]]; then
+  # A new day: start a new branch, but never throw away unpushed or uncommitted work.
+  [[ -z "$(git -C "$worktree" status --porcelain)" ]] || { echo "bot-records worktree is dirty: $worktree" >&2; exit 65; }
+  if [[ -n "$(git -C "$worktree" log --oneline '@{u}..' 2>/dev/null)" ]]; then echo "unpushed commits in $worktree" >&2; exit 65; fi
+  git -C "$worktree" checkout -q -B "$branch" "origin/$base_branch"
+fi
+
+changed=()
+while IFS=$'\t' read -r plan_id row; do
+  [[ "$plan_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && -n "$row" ]] || continue
+  file="$worktree/docs/workflows/$plan_id/shelved.md"
+  mkdir -p "$(dirname "$file")"
+  if [[ ! -f "$file" ]]; then
+    printf '# bot が棚上げしたもの\n\n人の答えを待ったまま期限（workflow.yaml の human_wait_shelve_days）を過ぎたもの。消してはいない。monitor の o キーで答えれば再開する。\n\n| 日時 (UTC) | 何が | 最後に人へ聞いた日時 | どうしたか |\n|---|---|---|---|\n' > "$file"
+  fi
+  # Already there (an earlier try wrote it, maybe uncommitted): not again, but still staged below.
+  grep -Fqx -- "$row" "$file" || printf '%s\n' "$row" >> "$file"
+  changed+=("docs/workflows/$plan_id/shelved.md")
+done
+# Only this run's record files (which also hold rows an interrupted earlier try left uncommitted).
+((${#changed[@]})) && git -C "$worktree" add -- "${changed[@]}"
+if ! git -C "$worktree" diff --cached --quiet; then
+  git -C "$worktree" commit -q -m "docs: bot の棚上げ記録（$day）"   # the repository's own git identity
+fi
+git -C "$worktree" push -q -u origin "$branch"
+gh_repo="$(python3 - "$(git -C "$repo_dir" remote get-url origin)" <<'PY'
+import re, sys
+match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", sys.argv[1])
+if not match:
+    raise SystemExit("origin must be a GitHub owner/repo URL")
+print(match.group(1))
+PY
+)"
+pr_state="$(python3 "$here/cross-review/pr_metadata.py" --find-head-one "$gh_repo" "$branch" | python3 -c 'import json,sys; t=sys.stdin.read().strip(); print(json.loads(t).get("state","") if t else "")')"
+if [[ -n "$pr_state" && "${pr_state^^}" != "OPEN" ]]; then
+  # Today's PR was already merged or closed: keep the rows queued; tomorrow's branch takes them.
+  echo "today's records PR is $pr_state; retry with the next day's branch" >&2
+  exit 65
+fi
+if [[ -z "$pr_state" ]]; then
+  (cd "$worktree" && AGENT_WORKFLOW_BASE_BRANCH="$base_branch" CROSS_REVIEW_AGENT="${CROSS_REVIEW_AGENT:-claude}" \
+    "$here/bin/agent-pr-create" --head "$branch" --title "docs: bot の棚上げ記録（$day）" \
+    --body "人の答えを待ったまま期限を過ぎたものを bot が棚上げした記録です（消してはいません。monitor の o キーで再開）。中身は各計画の \`docs/workflows/<plan_id>/shelved.md\`。確認してマージしてください。")
+fi

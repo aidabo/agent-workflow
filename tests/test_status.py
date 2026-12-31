@@ -1815,6 +1815,55 @@ class StatusTests(unittest.TestCase):
             task["updated_at"] = now()
             self.assertFalse(shelved_now(task))
 
+    def test_shelved_records_of_a_plan_go_to_a_docs_pr_and_wait_after_a_failure(self):
+        from agent_workflow.status import append_shelved_record, publish_shelved_records
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            repo = Path(tmp) / "repo"
+            (root / "plans").mkdir(parents=True)
+            repo.mkdir()
+            (root / "plans/p1.json").write_text(json.dumps({"plan_id": "p1", "repo_dir": str(repo)}))
+            append_shelved_record(root, {"what": "判断待ちの task t1", "how": "棚上げ", "since": "x", "plan_id": "p1"})
+            append_shelved_record(root, {"what": "interview r1", "how": "棚上げ", "since": "x", "plan_id": None})
+            self.assertEqual(oct((root / "shelved/outbox.jsonl").stat().st_mode & 0o777), "0o600")
+            calls = []
+
+            def fail(cmd, **kw):
+                calls.append((cmd, kw["input"]))
+                return subprocess.CompletedProcess(cmd, 1, "", "gh down")
+            self.assertEqual(publish_shelved_records(root, runner=fail), [])
+            self.assertEqual(len(calls), 1)
+            self.assertIn("p1\t| ", calls[0][1])                      # only the plan's record, not the interview
+            self.assertEqual(publish_shelved_records(root, runner=fail), [])
+            self.assertEqual(len(calls), 1)                            # waits an hour, not every tick
+            line = json.loads((root / "shelved/outbox.jsonl").read_text())
+            line["retry_after"] = "2000-01-01T00:00:00+00:00"
+            (root / "shelved/outbox.jsonl").write_text(json.dumps(line) + "\n")
+            ok = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "", "")
+            self.assertEqual(publish_shelved_records(root, runner=ok), [{"repo_dir": str(repo), "records": 1}])
+            self.assertEqual((root / "shelved/outbox.jsonl").read_text(), "")
+            append_shelved_record(root, {"what": "t3", "how": "棚上げ", "since": "x", "plan_id": "gone"})
+            self.assertEqual(publish_shelved_records(root, runner=ok), [])
+            self.assertIn("retry_after", (root / "shelved/outbox.jsonl").read_text())   # kept, not dropped
+
+            def boom(cmd, **kw):
+                raise subprocess.TimeoutExpired(cmd, 1)
+            append_shelved_record(root, {"what": "t4", "how": "棚上げ", "since": "x", "plan_id": "p1"})
+            publish_shelved_records(root, runner=boom)
+            self.assertEqual(len((root / "shelved/outbox.jsonl").read_text().splitlines()), 2)  # nothing lost
+
+    def test_shelved_record_is_not_written_through_a_link(self):
+        from agent_workflow.status import append_shelved_record
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "state"
+            (root / "shelved").mkdir(parents=True)
+            outside = Path(tmp) / "outside.md"
+            outside.write_text("")
+            from agent_workflow.status import now
+            (root / "shelved" / f"{now()[:7]}.md").symlink_to(outside)
+            append_shelved_record(root, {"what": "x", "how": "y", "since": "z"})
+            self.assertEqual(outside.read_text(), "")
+
     def test_pipeline_approves_plan_when_a_person_merged_its_docs_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
