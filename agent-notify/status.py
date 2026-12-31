@@ -382,12 +382,14 @@ def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
     # Same default as main(): the workspace is the monitor's folder unless set.
     scope = Path(os.environ.get("AGENT_WORKFLOW_WORKSPACE") or os.getcwd()).expanduser().resolve()
     panes: dict[str, list[tuple[str, str, str]]] = {}
-    fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{pane_current_path}\t#{@aw_role}"
+    fmt = "#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{pane_current_path}\t#{@aw_role}\t#{@aw_provider}"
     for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
-        parts = line.split("\t", 5)
-        if len(parts) != 6 or (monitor_pane and parts[1] == monitor_pane) or not parts[2].isdigit():
+        parts = line.split("\t", 6)
+        if len(parts) == 6:
+            parts.append("")
+        if len(parts) != 7 or (monitor_pane and parts[1] == monitor_pane) or not parts[2].isdigit():
             continue
-        _session, pane_id, pid, title, current_path, role = parts
+        _session, pane_id, pid, title, current_path, role, tagged = parts
         # Orchestrator provider panes are a persistent bot surface. Never use
         # them as worker delivery targets, even when their prompt is idle.
         if role in {"orchestrator", "provider", "monitor"}:
@@ -395,10 +397,88 @@ def agent_pane_states() -> dict[str, list[tuple[str, str, str]]]:
         # Only this workspace's panes: another project's monitor/agents are not ours to count or feed.
         if current_path and not (Path(current_path).resolve() == scope or scope in Path(current_path).resolve().parents):
             continue
-        agent = agent_of(int(pid), children, title)
+        # A worker pane's tag names its job; the CLI/LLM inside may be anything (claude CLI with DeepSeek...).
+        agent = tagged if role == "worker" and SAFE_PROVIDER.fullmatch(tagged or "") else agent_of(int(pid), children, title)
         if agent:
             panes.setdefault(agent, []).append((pane_id, classify(pane_id, title), current_path))
     return panes
+
+
+STALE_WARNING = "task state is stale; human confirmation required"
+RESUME_YOUNG_CLI_SECONDS = 600   # a CLI first seen this young was just (re)started
+
+
+def _cli_process(shell_pid: int) -> tuple[str, int]:
+    """(pid, age in seconds) of the CLI the pane shell runs, or ("", 0) when only the shell is there."""
+    for child_pid, _args in _process_children_with_pids(shell_pid):
+        try:
+            age = int(run("ps", "-o", "etimes=", "-p", str(child_pid)).strip() or 0)
+        except ValueError:
+            age = 0
+        return str(child_pid), age
+    return "", 0
+
+
+def resume_restarted_panes(workspace: str, state_root_arg: str | None, runner=subprocess.run) -> list[str]:
+    """When the CLI in a tagged worker pane restarts, send that job's resume prompt once.
+
+    The pane is known by its @aw_provider tag, not by the CLI or LLM. The last CLI pid seen is kept on the
+    pane (@aw_cli_pid); a new pid (or a young CLI on first sight) is a restart. Only candidates that
+    `resume` marks auto_resume (no warnings) are sent, and only to an idle pane, under the pane-send lock.
+    """
+    from agent_workflow import orch_tick
+    from agent_workflow.resume_select import select_candidate
+    from agent_workflow.status import state_root as resolve_root
+    root = resolve_root(Path(workspace).expanduser().resolve(), state_root_arg or None)
+    if orch_tick.automation_disabled(root):
+        return []
+    fmt = "#{pane_id}\t#{pane_pid}\t#{pane_title}\t#{@aw_role}\t#{@aw_provider}\t#{@aw_cli_pid}"
+    restarted = []
+    for line in run("tmux", "list-panes", "-a", "-F", fmt).splitlines():
+        parts = line.split("\t")
+        if len(parts) != 6 or parts[3] != "worker" or not SAFE_PROVIDER.fullmatch(parts[4]) or not parts[1].isdigit():
+            continue
+        pane_id, shell_pid, title, _role, provider, seen = parts
+        cli_pid, age = _cli_process(int(shell_pid))
+        if cli_pid == seen:
+            continue
+        first_sight = seen == ""
+        run("tmux", "set-option", "-p", "-t", pane_id, "@aw_cli_pid", cli_pid)
+        if not cli_pid or (first_sight and age > RESUME_YOUNG_CLI_SECONDS):
+            continue                                        # CLI gone, or it was already running before the monitor
+        restarted.append(pane_id)
+        result = runner([str(WORKFLOW_STATUS), "resume", "--workspace", workspace,
+                         *(["--state-root", state_root_arg] if state_root_arg else [])],
+                        capture_output=True, text=True, timeout=30, check=False)
+        try:
+            data = json.loads(result.stdout or "{}")
+        except (ValueError, TypeError):
+            continue
+        for item in data.get("resume_candidates", []) if isinstance(data, dict) else []:
+            # The pane of this very job came back (a closed pane or a crashed CLI): a task that went stale
+            # only because its agent stopped is exactly what to resume. Any other warning still waits.
+            if item.get("agent") == provider and item.get("warning") == [STALE_WARNING]:
+                item["auto_resume"] = True
+        candidate = select_candidate(data, {provider}, root, set())
+        if not candidate:
+            continue
+        restarted.append(f"{pane_id}:{candidate['task_id']}")
+        pending_resume[pane_id] = candidate                 # sent once the new CLI is idle (see below)
+    for pane_id, candidate in list(pending_resume.items()):
+        title = run("tmux", "display-message", "-p", "-t", pane_id, "#{pane_title}").strip()
+        if classify(pane_id, title) != "idle":
+            continue                                        # the CLI is still starting: try next tick
+        try:
+            with pane_send_lock(timeout=2.0):
+                ok, _detail = send_prompt_to_pane(pane_id, candidate["prompt"])
+        except TimeoutError:
+            continue
+        if ok:
+            pending_resume.pop(pane_id, None)
+    return restarted
+
+
+pending_resume: dict[str, dict] = {}
 
 
 def idle_delivery_target(rows: list[tuple[str, str, str]], workspace: str, repo_dir: object) -> str | None:
@@ -1917,6 +1997,10 @@ def main() -> int:
                     try:
                         deliver_interview_reconciliation(workflow_workspace, workflow_state_root or None)
                     except (OSError, subprocess.TimeoutExpired, TimeoutError):
+                        pass
+                    try:
+                        resume_restarted_panes(workflow_workspace, workflow_state_root or None)
+                    except (OSError, ValueError, subprocess.TimeoutExpired, TimeoutError):
                         pass
             finally:
                 advance_lock.release()

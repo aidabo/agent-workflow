@@ -841,6 +841,37 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertIn("A か B を選ぶ", targets[0]["question"])
             self.assertIn("隠すか説明付きで無効か", targets[0]["question"])   # what the audit left for the person
 
+    def test_restarted_cli_in_a_tagged_pane_gets_its_jobs_resume_prompt(self):
+        options = {"@aw_cli_pid": "100"}
+
+        def fake_run(*cmd):
+            if cmd[:2] == ("tmux", "list-panes"):
+                # The claude CLI runs DeepSeek's model here: the pane is known by its tag, not the CLI.
+                return f"%5\t50\tpane1\tworker\tdeepseek\t{options['@aw_cli_pid']}\n%9\t90\tx\t\t\t\n"
+            if cmd[:2] == ("tmux", "set-option"):
+                options[cmd[-2]] = cmd[-1]
+                return ""
+            if cmd[0] == "ps":
+                return "5"
+            return "pane1"
+        resume = {"resume_candidates": [
+            {"task_id": "t1", "agent": "deepseek", "auto_resume": False,
+             "warning": ["task state is stale; human confirmation required"], "prompt": "t1 の続き"},
+            {"task_id": "t2", "agent": "claude", "auto_resume": True, "warning": [], "prompt": "t2"}]}
+        sent = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(STATUS, "run", side_effect=fake_run), \
+                patch.object(STATUS, "_process_children_with_pids", return_value=[(200, "claude")]), \
+                patch.object(STATUS, "classify", return_value="idle"), \
+                patch.object(STATUS, "send_prompt_to_pane", side_effect=lambda pane, text: sent.append((pane, text)) or (True, "")):
+            STATUS.pending_resume.clear()
+            runner = lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(resume), "")
+            STATUS.resume_restarted_panes(tmp, None, runner=runner)
+            self.assertEqual(sent, [("%5", "t1 の続き")])     # its own job's task, stale only because it stopped
+            self.assertEqual(options["@aw_cli_pid"], "200")
+            STATUS.resume_restarted_panes(tmp, None, runner=runner)
+            self.assertEqual(len(sent), 1)                     # same CLI: nothing more
+
     def test_o_key_shows_the_whole_requirement_summary_for_confirmation(self):
         text = STATUS.requirement_summary_text({"desired_outcome": "v2 で確定", "scope": ["左パネル", "右パネル"],
                                                 "acceptance_criteria": ["表示できる"], "risk_level": "low"})

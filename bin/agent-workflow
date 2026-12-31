@@ -13,6 +13,7 @@ commands:
   check       validate local tools and cross-review configuration
   agent [orch] validate configuration and start configured tmux agents; orch also starts the orchestrator session
   start       start configured tmux agents (auto-resume eligible checkpoints)
+  tag-pane    inside a hand-made pane: give it a job (claude|codex|deepseek) so its task resumes
   monitor     open the agent monitor
   start-orchestrator
               start the dedicated orchestrator tmux session
@@ -108,6 +109,16 @@ case "$command_name" in
     exec "$root/bin/agent-start" "$@"
     ;;
   start) exec "$root/bin/agent-start" "$@" ;;
+  tag-pane)
+    # Give a hand-made pane its job (e.g. after closing a pane by mistake), then start the CLI in it:
+    #   agent-workflow tag-pane deepseek     (run inside the new pane)
+    [[ "${1:-}" =~ ^(claude|codex|deepseek)$ && -n "${TMUX_PANE:-}" ]] || { echo "usage (inside the pane): agent-workflow tag-pane claude|codex|deepseek" >&2; exit 64; }
+    tmux set-option -p -t "$TMUX_PANE" @aw_role worker
+    tmux set-option -p -t "$TMUX_PANE" @aw_provider "$1"
+    tmux set-option -p -t "$TMUX_PANE" -u @aw_cli_pid
+    tmux select-pane -t "$TMUX_PANE" -T "$1 — worker [provider=$1]"
+    echo "この pane は $1 の仕事です。CLI を起動すると、monitor が $1 の続きの task を送ります。"
+    ;;
   start-orchestrator) exec "$root/bin/agent-orchestrator-session" "$@" ;;
   monitor) exec "$root/bin/agent-monitor" "$@" ;;
   status) exec "$root/bin/agent-status" "$@" ;;
