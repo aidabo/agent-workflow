@@ -4018,11 +4018,21 @@ def _append_private(path: Path, text: str) -> bool:
     if path.parent.is_symlink() or path.is_symlink():
         return False
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)                  # the outbox rewrite takes the same lock, in place
-        stream.write(text)
+    with _outbox_lock(path.parent):                         # the outbox rewrite takes the same lock
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as stream:
+            stream.write(text)
     return True
+
+
+@contextmanager
+def _outbox_lock(folder: Path):
+    fd = os.open(folder / ".lock", os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def shelved_row(entry: dict[str, Any], stamp: str) -> str:
@@ -4114,12 +4124,10 @@ def publish_shelved_records(root: Path, runner: Any = subprocess.run, budget: fl
         if ok:
             sent.append({"repo_dir": repo_dir, "records": len(items)})
     if done or retry:
-        # Rewrite in place under the file's own lock (the one appends take), so a line appended meanwhile stays.
-        fd = os.open(outbox, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
-        with os.fdopen(fd, "r+", encoding="utf-8") as stream:
-            fcntl.flock(stream, fcntl.LOCK_EX)
+        # Under the lock appends take: read the current file, write a temp file, replace (atomic).
+        with _outbox_lock(outbox.parent):
             out = []
-            for line in stream.read().splitlines():
+            for line in outbox.read_text(encoding="utf-8", errors="replace").splitlines():
                 if line in done:
                     continue
                 if line in retry:
@@ -4127,9 +4135,11 @@ def publish_shelved_records(root: Path, runner: Any = subprocess.run, budget: fl
                     line = json.dumps({"plan_id": item.get("plan_id"), "row": item.get("row"),
                                        "retry_after": later, "error": retry[line]}, ensure_ascii=False)
                 out.append(line)
-            stream.seek(0)
-            stream.truncate()
-            stream.write("".join(l + "\n" for l in out))
+            tmp = outbox.with_name("outbox.jsonl.tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write("".join(l + "\n" for l in out))
+            os.replace(tmp, outbox)
     return sent
 
 def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: Path,

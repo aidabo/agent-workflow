@@ -44,12 +44,12 @@ while IFS=$'\t' read -r plan_id row; do
   if [[ ! -f "$file" ]]; then
     printf '# bot が棚上げしたもの\n\n人の答えを待ったまま期限（workflow.yaml の human_wait_shelve_days）を過ぎたもの。消してはいない。monitor の o キーで答えれば再開する。\n\n| 日時 (UTC) | 何が | 最後に人へ聞いた日時 | どうしたか |\n|---|---|---|---|\n' > "$file"
   fi
-  grep -Fqx -- "$row" "$file" && continue           # already written by an earlier try: retries stay idempotent
-  printf '%s\n' "$row" >> "$file"
+  # Already there (an earlier try wrote it, maybe uncommitted): not again, but still staged below.
+  grep -Fqx -- "$row" "$file" || printf '%s\n' "$row" >> "$file"
   changed+=("docs/workflows/$plan_id/shelved.md")
 done
-# Also picks up rows an earlier, interrupted try wrote but did not commit.
-git -C "$worktree" add -- docs/workflows
+# Only this run's record files (which also hold rows an interrupted earlier try left uncommitted).
+((${#changed[@]})) && git -C "$worktree" add -- "${changed[@]}"
 if ! git -C "$worktree" diff --cached --quiet; then
   git -C "$worktree" commit -q -m "docs: bot の棚上げ記録（$day）"   # the repository's own git identity
 fi
