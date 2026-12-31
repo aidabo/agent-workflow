@@ -9,8 +9,8 @@ workflow_home="${AGENT_WORKFLOW_HOME:-$(cd "$(dirname "$(readlink -f "$0")")/.."
 context_file="$workspace/agent-context.json"
 context_project_override="${AGENT_WORKFLOW_CONTEXT_PROJECT:-}"
 
-if [[ -z "$provider" || "$provider" != "claude" && "$provider" != "codex" && "$provider" != "deepseek" ]]; then
-  echo "usage: agent-orchestrator-provider {claude|codex|deepseek}" >&2
+if [[ -z "$provider" || "$provider" != "claude" && "$provider" != "codex" && "$provider" != "deepseek" && "$provider" != "gemini" ]]; then
+  echo "usage: agent-orchestrator-provider {claude|codex|deepseek|gemini}" >&2
   exit 64
 fi
 
@@ -129,6 +129,10 @@ case "$provider" in
     ;;
   codex)
     exec codex "$prompt" "$@"
+    ;;
+  gemini)
+    # -i: 最初の指示を渡して対話を続ける
+    exec gemini -i "$prompt" "$@"
     ;;
   deepseek)
     safe_launcher="${AGENT_ORCHESTRATOR_DEEPSEEK_LAUNCHER:-$workflow_home/bin/agent-orchestrator-deepseek}"

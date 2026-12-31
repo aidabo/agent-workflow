@@ -33,6 +33,11 @@ class LlmIdentityTest(unittest.TestCase):
     def test_unrelated_codex_variables_are_not_codex(self):
         self.assertEqual(resolve("claude", {"CODEX_HOME": "/x"}, None), ("claude", ""))
 
+    def test_gemini_shell_children_are_gemini(self):
+        self.assertEqual(resolve(None, {"GEMINI_CLI": "1"}, None), ("gemini", ""))
+        self.assertIsNone(resolve("claude", {"GEMINI_CLI": "1", "AGENT_WORKFLOW_PROVIDER": "gemini"}, None)[0])
+        self.assertEqual(resolve(None, {}, "gemini"), ("gemini", ""))          # pane tag alone
+
     def test_outside_a_pane_only_a_known_name_is_accepted(self):
         self.assertEqual(resolve("codex", {}, None), ("codex", ""))
         self.assertIsNone(resolve(None, {}, None)[0])

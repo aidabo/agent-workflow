@@ -111,6 +111,20 @@ def _run_codex(prompt: str, workspace: Path) -> str:
         output_path.unlink(missing_ok=True)
 
 
+def _run_gemini(prompt: str, workspace: Path) -> str:
+    # The prompt goes on stdin; gemini appends the -p text to it. plan = read-only approval mode.
+    command = shlex.split(os.environ.get("AGENT_WORKFLOW_GEMINI_COMMAND", "gemini"))
+    completed = _run_process(
+        command + ["--approval-mode", "plan", "--skip-trust", "--output-format", "json",
+                   "-p", "Answer the request above."], prompt, workspace)
+    if completed.returncode != 0:
+        raise RuntimeError(f"gemini wrapper exited with {completed.returncode}")
+    response = json.loads(completed.stdout).get("response")
+    if not isinstance(response, str):
+        raise RuntimeError("gemini wrapper returned no response")
+    return response
+
+
 def _run_deepseek(prompt: str, workspace: Path) -> str:
     raw = os.environ.get("AGENT_WORKFLOW_DEEPSEEK_COMMAND")
     if not raw:
@@ -136,6 +150,8 @@ def run(provider: str, request: dict[str, Any]) -> dict[str, Any]:
         output = _run_codex(prompt, workspace)
     elif provider == "deepseek":
         output = _run_deepseek(prompt, workspace)
+    elif provider == "gemini":
+        output = _run_gemini(prompt, workspace)
     else:
         raise ValueError(f"unsupported provider: {provider}")
     result = _result_from_output(output)
@@ -152,8 +168,8 @@ def run(provider: str, request: dict[str, Any]) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
-    if len(argv) != 1 or argv[0] not in {"claude", "codex", "deepseek"}:
-        print("usage: agent-provider {claude|codex|deepseek}", file=sys.stderr)
+    if len(argv) != 1 or argv[0] not in {"claude", "codex", "deepseek", "gemini"}:
+        print("usage: agent-provider {claude|codex|deepseek|gemini}", file=sys.stderr)
         return 64
     try:
         request = json.load(sys.stdin)

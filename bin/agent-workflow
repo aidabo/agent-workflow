@@ -16,7 +16,7 @@ commands:
   agent [orch] validate configuration and start configured tmux agents; orch also starts the orchestrator session
   start       start configured tmux agents (auto-resume eligible checkpoints)
   pane-restore [name|cli]  re-make closed worker panes with their job and CLI (also: @orch pane-restore)
-  tag-pane    inside a hand-made pane: give it a job (claude|codex|deepseek) so its task resumes
+  tag-pane    inside a hand-made pane: give it a job (claude|codex|deepseek|gemini) so its task resumes
   providers   print the AI CLI names (agent-notify/providers.conf), one per line
   monitor     open the agent monitor
   start-orchestrator

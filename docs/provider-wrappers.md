@@ -16,7 +16,7 @@
 
 DeepSeekのCLI commandは固定せず、`AGENT_WORKFLOW_DEEPSEEK_COMMAND`に利用者のlauncherを設定する。launcherはstdinからpromptを受け、`--print -`を引数に付けた呼び出しでstdoutへJSONだけを返す必要がある。wrapperはrequestのpreflightとpayloadをstdinでpromptへ渡し、resultだけをstructured JSONとして返す。会話全文、認証情報、providerのstderrは保存・転送しない。DeepSeek launcherがClaude Codeへ`exec`してもprovider identityはClaudeではなくDeepSeekであり、起動元の`CROSS_REVIEW_AGENT=deepseek`／`AGENT_WORKFLOW_PROVIDER=deepseek`を子プロセスへ継承する。monitor・通知はCLI実行ファイル名や`Co-Authored-By`ではなくこの環境変数を使う。PR作者と task の担当は、さらに実際の LLM の行き先（`ANTHROPIC_BASE_URL`など）で確かめる（`src/agent_workflow/llm_identity.py`）。
 
-Claude wrapperは`--restricted`、`--strict-mcp-config`、`--setting-sources ""`で起動し、OAuth認証を維持しながらsettings／hooks／MCPの影響を抑える。Codexは`-s read-only`で起動する。どちらも非対話で、promptはargvではなくstdinへ渡す。providerが返すJSONはrunner側でschemaとsecretを再検証してから`--output`へ保存する。runnerはwrapperより5秒長いtimeoutを持ち、wrapperはprovider専用process groupを終了する。`--timeout`は6秒以上にする（例：300秒ならwrapperは295秒）。DeepSeek launcherは可能なら`exec`で本体を置き換える。
+Claude wrapperは`--restricted`、`--strict-mcp-config`、`--setting-sources ""`で起動し、OAuth認証を維持しながらsettings／hooks／MCPの影響を抑える。Codexは`-s read-only`、Geminiは`--approval-mode plan`（読み取り専用。`AGENT_WORKFLOW_GEMINI_COMMAND`で変更可）で起動する。どちらも非対話で、promptはargvではなくstdinへ渡す。providerが返すJSONはrunner側でschemaとsecretを再検証してから`--output`へ保存する。runnerはwrapperより5秒長いtimeoutを持ち、wrapperはprovider専用process groupを終了する。`--timeout`は6秒以上にする（例：300秒ならwrapperは295秒）。DeepSeek launcherは可能なら`exec`で本体を置き換える。
 
 現状のrunnerは通常のinterview／plan／critic／verifierを1回につき1 provider・1 outputで実行する。複数critic／verifierのfan-outは下記の`orchestrator fanout`で実装済みであり、provider名・operation・preflightの`git.head`を持つfindingを集約する。providerのresult同士を直接上書きせず、相違は`needs_human`で停止する。
 

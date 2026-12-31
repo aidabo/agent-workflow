@@ -41,12 +41,15 @@ SKILL_HOMES: dict[str, str] = {name: skills for name, (_, _, skills) in TABLE.it
 # Reviewers an author's PR gets by default: everyone but the author, in conf order. Kept from before:
 # deepseek's PRs go to codex first.
 REVIEW_ORDER = {"deepseek": ("codex", "claude")}
+# Reviewers that join only when their command is on PATH, so a machine without them reviews as before.
+ONLY_IF_INSTALLED = ("gemini",)
 
 
 def reviewers_for(author: str) -> list[str]:
     """Default cross-reviewers for a PR by `author` (unknown author: everyone)."""
     first = [name for name in REVIEW_ORDER.get(author, ()) if name in TABLE]
-    return first + [name for name in NAMES if name != author and name not in first]
+    names = first + [name for name in NAMES if name != author and name not in first]
+    return [name for name in names if name not in ONLY_IF_INSTALLED or shutil.which(PROVIDERS[name][0])]
 
 
 def main(argv: list[str]) -> int:

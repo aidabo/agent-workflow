@@ -74,6 +74,7 @@ cross-review取得はstatus書き込みと別adapter/cacheで実行し、外部A
 - paneへの通知
 - cross-reviewのcron/watch
 - reviewer選択、secret scan、inbox、PRコメント
+- AI CLI（provider）の一覧`agent-notify/providers.conf`（[usage.md](usage.md#providersconfai-cli-の一覧)）
 - `PROTOCOL.md`のレビュー運用
 
 ## データの流れ

@@ -15,6 +15,9 @@ from unittest.mock import patch
 from pathlib import Path
 
 os.environ["CR_NO_COLOR"] = "1"
+# The default reviewers here are the three of a machine without gemini (gemini joins only where installed).
+os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep)
+                                     if not (Path(d) / "gemini").exists())
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
 sys.path.insert(0, str(Path(__file__).resolve().parent))
