@@ -1075,6 +1075,8 @@ agents:
             self.assertNotIn("agent", video)
             self.assertIn("product-intro-video", video["goal"])
             self.assertTrue(video["video_output"].startswith(str(root / "videos")))
+            self.assertEqual(video["task_kind"], "video")          # no branch/PR: prompt, resume, cleanup skip it
+            self.assertIn("No plan.md was found", video["goal"])     # no repo docs here: the request JSON is used
 
     def test_explain_video_rejects_workspace_external_bgm(self):
         with tempfile.TemporaryDirectory() as tmp:

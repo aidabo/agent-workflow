@@ -992,16 +992,21 @@ def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[
     plan_id = str(request["source"]["plan_id"])
     task_id = safe_id(f"video-{plan_id}"[:60] + "-" + str(request["request_id"])[:8], "task_id")
     out_dir = root / "videos" / task_id
-    docs = Path(str(request["workspace"])) / "docs" / "workflows" / plan_id
+    # The plan's docs live in a repository of the workspace (or its -workflow-<plan_id> worktree).
+    workspace = Path(str(request["workspace"]))
+    found = sorted(workspace.glob(f"*/docs/workflows/{plan_id}/plan.md"))
+    docs = found[0].parent if found else None
     options = ", ".join(f"{key}={request[key]}" for key in ("language", "voice", "bgm") if request.get(key))
     return {
         "task_id": task_id,
         "plan_id": plan_id,
         "purpose_key": task_id,                    # its own work folder; never reuse the plan's worktree
+        "task_kind": "video",                      # no repo/branch/PR: prompt, resume, cleanup and monitor know
         "summary": f"計画の説明動画: {plan_id}",
         "goal": (f"Make a short video that explains the core of approved plan {plan_id} with the "
                  f"product-intro-video skill in plan mode (scripts/plan-scenes.mjs, references/plan-explainer.md). "
-                 f"Plan documents: {docs} (if missing, use the plan in {request_path}). Options: {options or 'defaults'}. "
+                 + (f"Plan documents: {docs}. " if docs else f"No plan.md was found: use the plan and tasks in {request_path}. ")
+                 + f"Options: {options or 'defaults'}. "
                  f"Work and write the video only in {out_dir}; commit nothing. No personal data, no secrets."),
         "acceptance_criteria": [
             f"{out_dir}/plan.mp4 exists, 1.5-3 minutes, narrated, explains why / what changes / done when / tasks",

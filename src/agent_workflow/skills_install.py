@@ -3,7 +3,7 @@
 Finds `skills/<name>/SKILL.md` in the git repositories directly inside the workspace (e.g. 90-ghost-skill)
 and links each skill folder into the skill folder of each installed CLI (~/.claude/skills, ~/.codex/skills).
 Links, not copies: improving a skill in its repository takes effect at once. Shows the plan before
-writing; an existing skill of the same name that is not our link is left alone.
+writing; a skill of the same name that is not a link into this workspace is left alone.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def workspace_skills(workspace: Path) -> dict[str, Path]:
     return found
 
 
-def plan_links(skills: dict[str, Path], home: Path) -> list[tuple[str, Path, Path, str]]:
+def plan_links(skills: dict[str, Path], home: Path, workspace: Path) -> list[tuple[str, Path, Path, str]]:
     """(name, link, target, action) where action is add / ok / update / skip."""
     rows = []
     for cli, rel in SKILL_HOMES.items():
@@ -36,7 +36,13 @@ def plan_links(skills: dict[str, Path], home: Path) -> list[tuple[str, Path, Pat
         for name, target in skills.items():
             link = folder / name
             if link.is_symlink():
-                action = "ok" if link.resolve() == target.resolve() else "update"
+                current = link.resolve()
+                if current == target.resolve():
+                    action = "ok"
+                elif current.is_relative_to(workspace):
+                    action = "update"              # our older link (another repository of this workspace)
+                else:
+                    action = "skip"                # the user's own link elsewhere
             elif link.exists():
                 action = "skip"                    # the user's own skill of that name
             else:
@@ -52,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     workspace = Path(args.workspace).expanduser().resolve()
     skills = workspace_skills(workspace)
-    rows = plan_links(skills, Path.home())
+    rows = plan_links(skills, Path.home(), workspace)
     print(f"workspace: {workspace}")
     print(f"skill: {len(skills)} 個（{', '.join(skills) or 'なし'}）")
     labels = {"add": "入れる", "update": "付け替える", "ok": "入っている", "skip": "同じ名前の別の skill があるので変えない"}

@@ -692,7 +692,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 停止理由を確認"
         elif task.get("agent") or status == "busy" or progress == "in_progress":
             group, badge = "Active", "● IN PROGRESS"
-            next_step = "agent · 計画docs・review" if task.get("plan_work") else "agent · 実装・test → PR"
+            next_step = ("agent · 計画docs・review" if task.get("plan_work") else
+                         "agent · 説明動画を作成" if task.get("task_kind") == "video" else "agent · 実装・test → PR")
         else:
             group, badge = "Queued", "○ PLANNED" if unapproved else "○ READY"
             if unapproved:

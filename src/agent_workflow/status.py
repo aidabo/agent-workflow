@@ -1707,6 +1707,7 @@ def write_assignment_notification(root: Path, agent: str, task: dict[str, Any]) 
         "plan_id": task.get("plan_id"), "summary": task.get("summary"),
         "goal": task.get("goal"), "next_action": task.get("next_action"),
         "plan_work": task.get("plan_work") is True,
+        "task_kind": task.get("task_kind"),
         "repo": task.get("repo"), "project": task.get("project"),
         "repo_dir": task.get("repo_dir"), "branch": task.get("branch"),
         "purpose_key": task.get("purpose_key"), "acceptance_criteria": task.get("acceptance_criteria", []),
@@ -2678,7 +2679,8 @@ def command_resume(args: argparse.Namespace) -> int:
             warning.append("human review is pending; do not auto-resume")
         if task.get("phase") == "assigned" and task.get("task_status") == "ready" and task.get("state") in {None, "idle"}:
             warning.append("task assignment is pending; there is no agent work to resume")
-        if task.get("phase") in {"coding", "test", "code_review", "code_human_review"} and not (checkpoint.get("branch") or task.get("branch")):
+        if (task.get("phase") in {"coding", "test", "code_review", "code_human_review"} and task.get("task_kind") != "video"
+                and not (checkpoint.get("branch") or task.get("branch"))):
             warning.append("active task has no recorded branch; human confirmation required")
         if not checkpoint and not (
             task.get("phase") == "assigned"

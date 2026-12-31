@@ -30,6 +30,13 @@ class SkillsInstallTest(unittest.TestCase):
                 self.assertFalse((home / ".claude/skills/demo").exists())
                 self.assertFalse((home / ".codex/skills/mine").is_symlink())          # left alone
                 self.assertEqual(skills_install.main(["--workspace", str(ws), "--yes"]), 0)   # again: nothing to do
+                elsewhere = Path(tmp) / "elsewhere" / "demo2"
+                elsewhere.mkdir(parents=True)
+                (ws / "skills-repo/skills/demo2").mkdir()
+                (ws / "skills-repo/skills/demo2/SKILL.md").write_text("x")
+                (home / ".codex/skills/demo2").symlink_to(elsewhere)                 # the user's own link
+                skills_install.main(["--workspace", str(ws), "--yes"])
+                self.assertEqual((home / ".codex/skills/demo2").resolve(), elsewhere.resolve())
 
 
 if __name__ == "__main__":

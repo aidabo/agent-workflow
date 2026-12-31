@@ -69,6 +69,8 @@ def inspect_groups(state_root: Path, workspace: Path | None = None) -> list[dict
         return isinstance(successor, dict) and effectively_done(successor, seen | {successor_id})
 
     for task in all_tasks:
+        if task.get("task_kind") == "video":       # no branch to clean up
+            continue
         key = task.get("purpose_key") or task.get("plan_id") or task.get("task_id")
         if isinstance(key, str):
             groups.setdefault(key, []).append(task)

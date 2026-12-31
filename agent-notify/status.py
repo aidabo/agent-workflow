@@ -834,6 +834,8 @@ def assignment_prompt(event: dict, workspace: str | None = None, state_root_dir:
         "同じtask_idでstatus begin/heartbeat/test/checkpoint/endを更新してください。",
         ("これは計画・レビュー用taskです。planとtask草案をまとめて確認し、実装branchやPRの作成は必要と判断されるまで行わないでください。"
          if event.get("plan_work") is True else
+         "これは動画を作るtaskです。branch・commit・PRは作らず、goalの作業フォルダだけで作業してください。"
+         if event.get("task_kind") == "video" else
          "既存PRや未push変更を確認したうえで、同じ目的の既存branch/worktreeがあれば再利用し、無ければ専用branchを作成してください。"),
     ])
     if event.get("assignment_id"):
