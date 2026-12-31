@@ -1724,6 +1724,13 @@ def concurrent_workflow_frame(reviews: ReviewStatus, records: list[dict], agents
     )[:rows])
 
 
+# The plan/task board (one table) is used from this size; below it the compact legacy layout.
+# It used to need 160x32, so a freshly opened monitor (board pane a little shorter) showed the old layout
+# until the review-live pane was resized.
+BOARD_MIN_COLUMNS = 100
+BOARD_MIN_ROWS = 16
+
+
 def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int = 0) -> str:
     global LAST_TASK_OFFSET, LAST_TASK_MAX_OFFSET, PROMPT_SEND_NOTICE, PROMPT_SEND_NOTICE_AT
     if PROMPT_SEND_NOTICE and time.time() - PROMPT_SEND_NOTICE_AT > 20:
@@ -1734,7 +1741,7 @@ def frame(reviews: ReviewStatus, task_view_all: bool = False, task_offset: int =
     agents = agent_lines(records, review_lines)
     terminal_rows = os.get_terminal_size().lines if sys.stdout.isatty() else 40
     terminal_columns = os.get_terminal_size().columns if sys.stdout.isatty() else 120
-    if terminal_columns >= 160 and terminal_rows >= 32:
+    if terminal_columns >= BOARD_MIN_COLUMNS and terminal_rows >= BOARD_MIN_ROWS:
         plans = state_records("plans")
         if plans:
             return concurrent_workflow_frame(
