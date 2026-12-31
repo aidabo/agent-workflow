@@ -841,6 +841,42 @@ class MonitorFrameTests(unittest.TestCase):
             self.assertIn("A か B を選ぶ", targets[0]["question"])
             self.assertIn("隠すか説明付きで無効か", targets[0]["question"])   # what the audit left for the person
 
+    def test_restarted_cli_in_a_tagged_pane_gets_its_jobs_resume_prompt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = str(Path(tmp).resolve())
+            opts = {"%5": {"@aw_cli_pid": "", "@aw_resumed": ""}, "%6": {"@aw_cli_pid": "", "@aw_resumed": ""},
+                    "%9": {"@aw_cli_pid": "", "@aw_resumed": ""}}
+            paths = {"%5": ws, "%6": ws, "%9": "/elsewhere"}
+            cli = {"50": "100", "60": "300", "90": "900"}
+
+            def fake_run(*cmd):
+                if cmd[:2] == ("tmux", "list-panes"):
+                    # pane1 runs the claude CLI with DeepSeek's model: known by its tag. %9 is another project.
+                    return "".join(f"{p}\t{sh}\t{paths[p]}\tworker\tdeepseek\t{opts[p]['@aw_cli_pid']}\t{opts[p]['@aw_resumed']}\n"
+                                   for p, sh in (("%5", "50"), ("%6", "60"), ("%9", "90")))
+                if cmd[:2] == ("tmux", "set-option"):
+                    opts[cmd[4]][cmd[5]] = cmd[6]
+                    return ""
+                return "pane"
+            resume = {"resume_candidates": [
+                {"task_id": "t1", "agent": "deepseek", "auto_resume": False,
+                 "warning": ["task state is stale; human confirmation required"], "prompt": "t1 の続き"},
+                {"task_id": "t2", "agent": "claude", "auto_resume": True, "warning": [], "prompt": "t2"}]}
+            sent = []
+            runner = lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(resume), "")
+            with patch.object(STATUS, "run", side_effect=fake_run), \
+                    patch.object(STATUS, "_process_children_with_pids", side_effect=lambda pid: [(int(cli[str(pid)]), "claude")]), \
+                    patch.object(STATUS, "classify", return_value="idle"), \
+                    patch.object(STATUS, "send_prompt_to_pane", side_effect=lambda pane, text: sent.append((pane, text)) or (True, "")):
+                STATUS.resume_restarted_panes(ws, None, runner=runner)
+                self.assertEqual(sent, [])                         # first sight: `start` sends its own prompt
+                cli["50"], cli["60"], cli["90"] = "200", "400", "901"   # every CLI restarts
+                STATUS.resume_restarted_panes(ws, None, runner=runner)
+                self.assertEqual(sent, [("%5", "t1 の続き")])       # once, to one pane of the job, not the other project
+                self.assertEqual(opts["%9"], {"@aw_cli_pid": "", "@aw_resumed": ""})  # other project's pane untouched
+                STATUS.resume_restarted_panes(ws, None, runner=runner)
+                self.assertEqual(len(sent), 1)                     # same CLIs: nothing more
+
     def test_o_key_shows_the_whole_requirement_summary_for_confirmation(self):
         text = STATUS.requirement_summary_text({"desired_outcome": "v2 で確定", "scope": ["左パネル", "右パネル"],
                                                 "acceptance_criteria": ["表示できる"], "risk_level": "low"})

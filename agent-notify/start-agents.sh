@@ -523,6 +523,13 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
   # Set pane title (displayed in the pane border status bar)
   pane_title="$name — $role [provider=$cli]"
   tmux select-pane -t "$pane_id" -T "$pane_title" 2>/dev/null || true
+  # The pane's job, independent of which CLI or LLM runs in it (claude CLI may run DeepSeek's model).
+  # The monitor finds the pane by this tag, and resumes its task when the CLI in it restarts.
+  if [[ "$cli" != "none" && -n "$cli" ]]; then
+    tmux set-option -p -t "$pane_id" @aw_role worker 2>/dev/null || true
+    tmux set-option -p -t "$pane_id" @aw_provider "$cli" 2>/dev/null || true
+    tmux set-option -p -t "$pane_id" @aw_name "$name" 2>/dev/null || true
+  fi
 
   # Wait for shell to be ready
   wait_until_shell_ready "$pane_id" || echo "[start-agents] WARNING: shell not ready in '$name' pane" >&2
