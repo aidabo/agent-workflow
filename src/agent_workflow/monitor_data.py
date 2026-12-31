@@ -576,8 +576,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group = "Done"
         identity = compact_ids.get(requirement.get("requirement_id"), workflow_display_id(requirement.get("requirement_id"), 18))
         title = short_text(requirement.get("title") or requirement.get("desired_outcome") or requirement.get("problem"), 200)
-        next_step = ("人 · 担当agentに回答記録の照合を依頼" if needs_answer and interview_answer_needs_reconciliation(run) else
-                     "人 · 棚上げ→o キー" if shelved_now(run) and (needs_answer or needs_confirmation) else
+        next_step = ("人 · 棚上げ→o キー" if shelved_now(run) and (needs_answer or needs_confirmation) else
+                     "人 · 担当agentに回答記録の照合を依頼" if needs_answer and interview_answer_needs_reconciliation(run) else
                      "人 · 質問に回答" if needs_answer else "人 · 要件summaryを確認"
                      if group == "Needs you" else "bot · 計画を作成")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW", identity, title, "orch", "—", next_step,
@@ -595,10 +595,10 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
         questions = run.get("questions") if isinstance(run.get("questions"), list) else []
         first_question = questions[0].get("text") if questions and isinstance(questions[0], dict) else ""
         title = short_text(run.get("summary") or first_question or "Interview", 200)
-        next_step = ("bot · 担当agentに照合を依頼済み（返答待ち）" if interview_answer_needs_reconciliation(run)
+        next_step = ("人 · 棚上げ→o キー" if group == "Queued" else
+                     "bot · 担当agentに照合を依頼済み（返答待ち）" if interview_answer_needs_reconciliation(run)
                      and interview_reconcile_requested(run) else
                      "人 · 担当agentに回答記録の照合を依頼（bot が pane へ送れたら不要）" if interview_answer_needs_reconciliation(run) else
-                     "人 · 棚上げ→o キー" if group == "Queued" else
                      "人 · 質問に回答" if run.get("state") == "awaiting_answer" else
                      "人 · 要件summaryを確認" if group == "Needs you" else "bot · 次の質問を提示")
         groups[group].append(("◆ CONFIRM" if group == "Needs you" else "● INTERVIEW",

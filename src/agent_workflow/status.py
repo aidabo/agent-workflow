@@ -16,7 +16,7 @@ import tempfile
 import shutil
 from urllib.parse import quote, urlparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from .context import check_path, expand_path
@@ -3716,6 +3716,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
     results = close_plan_work_of_approved_plans(root, task_records) if not args.plan_id else []
     if not args.plan_id:
         results += shelve_long_waits(root, config["human_wait_shelve_days"])
+        results += publish_shelved_records(root)
     for path in sorted(plans_dir.glob("*.json")) if plans_dir.is_dir() else []:
         try:
             plan = read_object(path, "plan")
@@ -4001,7 +4002,8 @@ def shelve_long_waits(root: Path, days: int, at: datetime | None = None) -> list
                 record["shelved"] = {"at": now(), "since": record.get("updated_at"), "reason": note}
                 how = "あなたの番から外した。monitor の o キーで答えれば再開する"
             atomic_write(path, record)                     # updated_at stays: when the person was last asked
-        entry = {"kind": kind, "id": path.stem, "what": what, "how": how, "since": record.get("updated_at")}
+        entry = {"kind": kind, "id": path.stem, "what": what, "how": how, "since": record.get("updated_at"),
+                 "plan_id": path.stem if kind == "plan" else record.get("plan_id") if kind == "task" else None}
         append_shelved_record(root, entry)
         record_pipeline_event(root, {"actor": "orchestrator", "stage": kind, "action": "shelved", "status": "shelved",
                                      "source": "human_wait_shelve", "reason": note,
@@ -4011,21 +4013,83 @@ def shelve_long_waits(root: Path, days: int, at: datetime | None = None) -> list
     return shelved
 
 
+def _append_private(path: Path, text: str) -> bool:
+    """Append to a state file without following links (mode 0600, folder 0700)."""
+    if path.parent.is_symlink() or path.is_symlink():
+        return False
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as stream:
+        stream.write(text)
+    return True
+
+
+def shelved_row(entry: dict[str, Any], stamp: str) -> str:
+    cells = [stamp, entry["what"], str(entry.get("since") or ""), entry["how"]]
+    return "| " + " | ".join(cell.replace("|", "/").replace("\n", " ").replace("\t", " ") for cell in cells) + " |"
+
+
 def append_shelved_record(root: Path, entry: dict[str, Any]) -> Path:
-    """One readable line per shelved item, by month, for the person to check later."""
+    """One readable line per shelved item, by month, for the person to check later.
+
+    Items of a plan are also queued (shelved/outbox.jsonl) for a docs PR in the plan's repository.
+    """
     stamp = now()
     path = root / "shelved" / f"{stamp[:7]}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = not path.exists()
-    with path.open("a", encoding="utf-8") as stream:
-        if new:
-            stream.write(f"# bot が棚上げしたもの（{stamp[:7]}）\n\n"
-                         "人の答えを待ったまま期限（workflow.yaml の human_wait_shelve_days）を過ぎたもの。"
-                         "消してはいない。monitor の o キーで答えれば再開する。\n\n"
-                         "| 日時 (UTC) | 何が | 最後に人へ聞いた日時 | どうしたか |\n|---|---|---|---|\n")
-        cells = [stamp, entry["what"], str(entry.get("since") or ""), entry["how"]]
-        stream.write("| " + " | ".join(cell.replace("|", "/").replace("\n", " ") for cell in cells) + " |\n")
+    header = "" if path.exists() else (
+        f"# bot が棚上げしたもの（{stamp[:7]}）\n\n"
+        "人の答えを待ったまま期限（workflow.yaml の human_wait_shelve_days）を過ぎたもの。"
+        "消してはいない。monitor の o キーで答えれば再開する。\n\n"
+        "| 日時 (UTC) | 何が | 最後に人へ聞いた日時 | どうしたか |\n|---|---|---|---|\n")
+    _append_private(path, header + shelved_row(entry, stamp) + "\n")
+    if isinstance(entry.get("plan_id"), str) and SAFE_ID.fullmatch(entry["plan_id"]):
+        _append_private(root / "shelved" / "outbox.jsonl",
+                        json.dumps({"plan_id": entry["plan_id"], "row": shelved_row(entry, stamp)}, ensure_ascii=False) + "\n")
     return path
+
+
+def publish_shelved_records(root: Path, runner: Any = subprocess.run) -> list[dict[str, Any]]:
+    """Send queued shelve records to docs/workflows/<plan_id>/shelved.md, one daily docs PR per repository.
+
+    Entries stay in the outbox when the repository is unknown or the PR step fails, and are retried next tick.
+    """
+    outbox = root / "shelved" / "outbox.jsonl"
+    if outbox.is_symlink() or not outbox.is_file():
+        return []
+    with assignment_lock(root):
+        lines = outbox.read_text(encoding="utf-8", errors="replace").splitlines()
+        outbox.unlink()
+    by_repo: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    keep: list[str] = []
+    current = now()
+    for line in lines:
+        try:
+            item = json.loads(line)
+            if str(item.get("retry_after") or "") > current:
+                keep.append(line)                           # failed recently: wait instead of retrying every tick
+                continue
+            plan = read_object(plan_path(root, safe_id(item["plan_id"], "plan_id")), "plan")
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            continue                                        # plan gone: the state record still has it
+        repo_dir = plan.get("repo_dir")
+        if not isinstance(repo_dir, str) or not Path(repo_dir).is_dir():
+            continue
+        base = plan.get("base_branch") if isinstance(plan.get("base_branch"), str) else "main"
+        by_repo.setdefault((repo_dir, base), []).append({"line": line, **item})
+    sent = []
+    for (repo_dir, base), items in by_repo.items():
+        stdin = "".join(f"{item['plan_id']}\t{item['row']}\n" for item in items)
+        result = runner([str(ROOT / "bin" / "agent-workflow-record-pr"), "--repo-dir", repo_dir, "--base-branch", base],
+                        input=stdin, text=True, capture_output=True, timeout=180, check=False)
+        if result.returncode == 0:
+            sent.append({"repo_dir": repo_dir, "records": len(items)})
+        else:
+            retry_after = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(microsecond=0).isoformat()
+            keep += [json.dumps({"plan_id": item["plan_id"], "row": item["row"], "retry_after": retry_after,
+                                 "error": (result.stderr or "")[-300:]}, ensure_ascii=False) for item in items]
+    if keep:
+        _append_private(outbox, "".join(line + "\n" for line in keep))
+    return sent
 
 
 def approve_plan_merged_by_human(workspace: Path, root: Path, plan_path_value: Path,
