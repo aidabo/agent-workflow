@@ -1,7 +1,7 @@
 # よく使うコマンド（こんなとき）
 
-困ったときに引くページ。`agent-workflow` は `bin/agent-workflow`、`agent-status` は `bin/agent-status`（どちらも 11-agent-workflow の中）。`agent-workflow help` でも同じ一覧が出る。
-ふだんは monitor を見ていれば足りる。monitor の「あなたの番」に出た行は、たいてい monitor のキー（`o`・`i`）か、行に出ているコマンド 1 行で片付く。
+困ったときに引くページ。`agent-workflow` は `bin/agent-workflow`、`agent-status` は `bin/agent-status`（どちらも 11-agent-workflow の中）。要約は `agent-workflow help` の最後にも出る。
+ふだんは monitor を見ていれば足りる。monitor の「あなたの番」に出た行は、たいてい monitor の `o` キーか、行に出ているコマンド 1 行で片付く。
 
 ## 起動・停止
 
@@ -31,14 +31,14 @@
 | 棚上げ中（o キーで再開） | 同じく `o` で答える。答えなければそのまま（消えない） |
 | interview の質問・要件 summary の確認 | `o` で答える／確認する |
 | 指摘ありでマージ→確認 | 指摘を読んで `agent-status plan-findings-ack --plan-id <id>` |
-| pane へ一言送りたい | monitor で `i` |
+| マージ済みの計画にレビューが 1 人分足りない | monitor で `i` → 番号で宛先の pane を選ぶ（不足レビューの依頼文だけを送る。ほかの一言は pane に直接打つ） |
 
 ## task・計画を手で動かす
 
 | こんなとき | コマンド |
 |---|---|
-| 止まっている task を、次にやることを書いて再開する | `agent-status task-track --task-id <id> --lifecycle-status continue --next-action "<次にやること>"` |
-| task をやめる（取り消す） | `agent-status task-track --task-id <id> --lifecycle-status cancelled --next-action "<理由>"` |
+| 止まっている task を再開する | monitor に「判断待ち」「棚上げ中」と出ていれば `o` で答える。担当の agent がいる task は、その agent の pane で次にやることを伝える |
+| 担当なしの設計段階の task を再開する・やめる | `agent-status task-track --task-id <id> --lifecycle-status continue --next-action "<次にやること>"`（やめるのは `cancelled` と理由）。担当がいる task や、設計段階でない task には使えない（エラーになる） |
 | task を決めた agent に割り当てる | `agent-status assign --task-id <id> --agent <claude|codex|deepseek>` |
 | agent を task から外す（task は残る） | `agent-status unassign --task-id <id>` |
 | 判断待ちの task にコマンドで答える（`o` と同じ） | `agent-status task-decide --task-id <id> --answer "<答え>"` |

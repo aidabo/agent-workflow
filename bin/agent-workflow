@@ -46,8 +46,8 @@ commands:
   一日の終わり                  agent-workflow shutdown --detach   （PC を落とすなら --terminate）
   途中の task を見る            agent-workflow resume
   判断待ち・棚上げ・質問         monitor で o キー
-  止まった task を再開           agent-status task-track --task-id <id> --lifecycle-status continue --next-action "<次>"
-  task をやめる                 agent-status task-track --task-id <id> --lifecycle-status cancelled --next-action "<理由>"
+  止まった task を再開           monitor で o キー（担当がいれば、その agent の pane で伝える）
+  担当なしの設計 task を再開・中止 agent-status task-track --task-id <id> --lifecycle-status continue|cancelled --next-action "<次・理由>"
   間違えて承認した計画を止める    agent-status plan-hold --plan-id <id> --reason "<理由>"   （戻すのは --resume）
   bot を全部止める              touch <state root>/automation.disabled
 EOF
