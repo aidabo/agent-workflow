@@ -174,6 +174,11 @@ if [[ "$with_agents" == true ]]; then
   while IFS=$'\t' read -r name cli custom_command; do
     [[ -n "$cli" && "$cli" != "none" ]] || continue
     is_provider "$cli" || { echo "[agent-orchestrator-session] refusing unknown cli '$cli' for '$name'" >&2; continue; }
+    # agent-orchestrator-provider launches only these (its launch code is per CLI): keep in step with it.
+    case "$cli" in
+      claude|codex|deepseek) ;;
+      *) echo "[agent-orchestrator-session] cli '$cli' for '$name' is in providers.conf but agent-orchestrator-provider cannot launch it yet" >&2; continue ;;
+    esac
     [[ "$provider" == all || "$provider" == "$cli" ]] || continue
     launch_command=""
   if [[ -z "$custom_command" ]]; then

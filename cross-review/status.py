@@ -33,7 +33,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from agent_workflow.providers import NAMES  # noqa: E402
+from agent_workflow.providers import NAMES, reviewers_for  # noqa: E402
 from gh_api_guard import cooldown_reason, cooldown_remaining
 from pr_metadata import list_pull_requests, pull_request_metadata
 
@@ -292,7 +292,7 @@ def expected_reviewers(author: str, work: Path) -> list[str]:
         selected = [line.strip() for line in (work / "reviewers").read_text().splitlines() if line.strip()]
     except OSError:
         selected = []
-    return selected or [agent for agent in NAMES if agent != author]
+    return selected or reviewers_for(author)
 
 
 def review_progress(wt: str, author: str, completed: set[str] | None = None) -> str:

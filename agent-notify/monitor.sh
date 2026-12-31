@@ -65,7 +65,7 @@ else
   if [[ -z "$agents_config" ]]; then
     workflow_auto_assign_agents=""
   else
-    workflow_auto_assign_agents="$(python3 - "$agents_config" "$(awk '!/^#/ && NF {print $1}' "$script_dir/providers.conf")" <<'PY'
+    workflow_auto_assign_agents="$(python3 - "$agents_config" "$(python3 "$script_dir/../src/agent_workflow/providers.py" names)" <<'PY'
 import re
 import sys
 

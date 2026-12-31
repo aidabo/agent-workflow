@@ -1,26 +1,32 @@
 """AI CLIs (providers) a workspace can run in its panes.
 
-The list lives in agent-notify/providers.conf (shell scripts read it too): name in agents.yaml `cli:`,
-the command to find on PATH, an env var that may point at its launcher instead, and its skill folder.
+The list lives in agent-notify/providers.conf (AGENT_WORKFLOW_PROVIDERS_CONF may name another file):
+name in agents.yaml `cli:`, the command to find on PATH, an env var that may point at its launcher
+instead, and its skill folder. This module is the only reader; shell scripts call it through
+agent-notify/providers.sh (`python3 providers.py names` / `reviewers <author>`).
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
-CONF = Path(__file__).resolve().parents[2] / "agent-notify" / "providers.conf"
+CONF = Path(os.environ.get("AGENT_WORKFLOW_PROVIDERS_CONF")
+            or Path(__file__).resolve().parents[2] / "agent-notify" / "providers.conf")
 
 
 def read_conf(path: Path = CONF) -> dict[str, tuple[str, str | None, str | None]]:
     """name -> (command on PATH, env var naming a launcher script, skill folder under HOME), in file order."""
     table: dict[str, tuple[str, str | None, str | None]] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         cols = line.split()
-        if not cols or cols[0].startswith("#"):
+        if not cols or cols[0].startswith("#"):        # blank, or first non-space character is #
             continue
-        name, command, launcher_env, skills = cols[:4]
+        if len(cols) != 4:
+            raise ValueError(f"{path}:{number}: need 4 columns (name command launcher-env skills), got {len(cols)}")
+        name, command, launcher_env, skills = cols
         table[name] = (command, None if launcher_env == "-" else launcher_env, None if skills == "-" else skills)
     return table
 
@@ -32,8 +38,25 @@ PROVIDERS: dict[str, tuple[str, str | None]] = {name: (cmd, env) for name, (cmd,
 SKILL_HOMES: dict[str, str] = {name: skills for name, (_, _, skills) in TABLE.items() if skills}
 
 
-def main() -> int:
-    print("\n".join(NAMES))
+# Reviewers an author's PR gets by default: everyone but the author, in conf order. Kept from before:
+# deepseek's PRs go to codex first.
+REVIEW_ORDER = {"deepseek": ("codex", "claude")}
+
+
+def reviewers_for(author: str) -> list[str]:
+    """Default cross-reviewers for a PR by `author` (unknown author: everyone)."""
+    first = [name for name in REVIEW_ORDER.get(author, ()) if name in TABLE]
+    return first + [name for name in NAMES if name != author and name not in first]
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["names"] or not argv:
+        print("\n".join(NAMES))
+    elif argv[:1] == ["reviewers"] and len(argv) == 2:
+        print(" ".join(reviewers_for(argv[1])))
+    else:
+        print("usage: providers.py names | reviewers <author>", file=sys.stderr)
+        return 64
     return 0
 
 
@@ -48,4 +71,4 @@ def installed_providers() -> list[str]:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))
