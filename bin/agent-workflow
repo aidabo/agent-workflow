@@ -10,6 +10,7 @@ usage() {
 usage: bin/agent-workflow <command> [args...]
 
 commands:
+  init        set up this workspace: cross-review targets (its GitHub repos) and agents.yaml (its panes)
   check       validate local tools and cross-review configuration
   agent [orch] validate configuration and start configured tmux agents; orch also starts the orchestrator session
   start       start configured tmux agents (auto-resume eligible checkpoints)
@@ -135,6 +136,7 @@ case "$command_name" in
     fi
     exec "$root/bin/agent-start" "$@"
     ;;
+  init) PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m agent_workflow.workspace_init "$@" ;;
   start) exec "$root/bin/agent-start" "$@" ;;
   pane-restore)
     # Re-make the worker panes that were closed (by mistake), with their job tag and CLI:
