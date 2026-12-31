@@ -69,7 +69,7 @@ if [[ -n "$pr_state" && "${pr_state^^}" != "OPEN" ]]; then
   exit 65
 fi
 if [[ -z "$pr_state" ]]; then
-  (cd "$worktree" && AGENT_WORKFLOW_BASE_BRANCH="$base_branch" CROSS_REVIEW_AGENT="${CROSS_REVIEW_AGENT:-claude}" \
+  (cd "$worktree" && AGENT_WORKFLOW_BASE_BRANCH="$base_branch" AGENT_PR_ON_BEHALF=1 CROSS_REVIEW_AGENT="${CROSS_REVIEW_AGENT:-claude}" \
     "$here/bin/agent-pr-create" --head "$branch" --title "docs: bot の棚上げ記録（$day）" \
     --body "人の答えを待ったまま期限を過ぎたものを bot が棚上げした記録です（消してはいません。monitor の o キーで再開）。中身は各計画の \`docs/workflows/<plan_id>/shelved.md\`。確認してマージしてください。")
 fi

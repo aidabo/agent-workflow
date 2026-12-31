@@ -2984,6 +2984,11 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     if args.command == "begin":
         if not args.phase:
             raise ValueError("begin requires --phase")
+        # The task's owner is the LLM that starts it (same rule as the PR author label).
+        from .llm_identity import pane_tag, resolve
+        owner, reason = resolve(agent, os.environ, pane_tag(os.environ))
+        if owner is None and "mismatch" in reason:
+            raise ValueError(f"begin --agent {agent}: {reason}")
         state = state or "busy"
         task_status = task_status or "in_progress"
     elif args.command == "heartbeat":
