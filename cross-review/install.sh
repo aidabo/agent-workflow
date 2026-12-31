@@ -154,7 +154,9 @@ for r in claude codex; do
   if PATH="$cron_path" command -v "$r" >/dev/null 2>&1; then
     ok "$r（cron からも見つかる）"
   elif command -v "$r" >/dev/null 2>&1; then
-    warn "$r は今のシェルにはあるが cron からは見つからない（nvm なら nvm alias default をその版にする。ほかは config.local.sh の EXTRA_PATH に $(dirname "$(command -v "$r")") を足す）"
+    if [[ -z "$EXTRA_PATH" ]]; then hint="nvm なら nvm alias default をその版にする。ほかは config.local.sh の EXTRA_PATH に $(dirname "$(command -v "$r")") を足す"
+    else hint="config.local.sh の EXTRA_PATH に $(dirname "$(command -v "$r")") を足す"; fi
+    warn "$r は今のシェルにはあるが cron からは見つからない（$hint）"
   else
     bad "$r がありません（レビュアーに使っています）"
   fi

@@ -232,3 +232,131 @@ scripts/gh-usage-sample.sh --summary   # 1 時間あたり: core は REST の回
 ```
 
 `gh api rate_limit` は使用量に数えられない。数は同じ GitHub アカウントのほかの使い方（手で打つ gh など）も含む。
+
+## 手で操作する（予備・試験用）
+
+ふだんは bot と `@orch` が行う。README から移した例。
+
+task状態の例：
+
+割当済み task の `ASSIGNMENT_ID` は通知または `resume` 出力の値を使います。
+
+```bash
+bin/agent-workflow status begin \
+  --workspace "$PWD" --agent codex --task-id task-001 --assignment-id "$ASSIGNMENT_ID" \
+  --repo aidabo/jibunsee-react --repo-dir "$PWD" --phase coding \
+  --goal "機能を実装する"
+
+bin/agent-workflow status heartbeat \
+  --workspace "$PWD" --agent codex --task-id task-001 --assignment-id "$ASSIGNMENT_ID"
+```
+
+taskの流れは次のとおりです。
+
+```text
+planned → ready → in_progress → ready_for_review → done
+                                      ↓
+                                needs_human
+```
+
+Phase 1/2のplan・task操作例（`plan-approve`はふだんbotが行います。下は手動の予備です）：
+
+```bash
+bin/agent-workflow status plan-create --workspace "$PWD" --plan-id plan-001 \
+  --title "短い計画名" --requirement "達成したいこと"
+bin/agent-workflow status requirement-create --workspace "$PWD" --requirement-id req-001 \
+  --background "背景" --problem "困りごと" --desired-outcome "期待結果" \
+  --acceptance-criteria "確認できる完了条件"
+bin/agent-workflow status plan-create --workspace "$PWD" --plan-id plan-002 \
+  --title "artifactからの計画" --requirement-id req-001
+# open_questionsが残るrequirementはneeds_clarificationのためplan-createできない
+bin/agent-workflow status task-create --workspace "$PWD" --task-id task-001 \
+  --plan-id plan-001 --summary "作業概要" --goal "完了条件"
+bin/agent-workflow status plan-approve --workspace "$PWD" --plan-id plan-001
+bin/agent-workflow status assign --workspace "$PWD" --task-id task-001 --agent codex
+bin/agent-workflow status revision-review --workspace "$PWD" --task-id task-001-r1 \
+  --review-status approved
+bin/agent-workflow status reconcile --workspace "$PWD"
+# 承認済みplanの依存関係なしtaskを空きworkerへ並列assign
+bin/agent-workflow status assign-ready --workspace "$PWD" --plan-id plan-001 \
+  --agent codex --agent claude --agent deepseek
+# worker paneは割当eventをpollして内容を受け取る（--ackで既読化）
+bin/agent-workflow status worker-poll --workspace "$PWD" --agent codex --ack
+```
+
+新規割り当ての通知にある `assignment_id` は、その割り当ての状態更新用 ID です。worker は同じ task の `begin` / `update` / `heartbeat` / `test` / `end` / `checkpoint` に毎回 `--assignment-id <通知の値>` を付けます。再割り当て前の ID、他 agent の更新、ID の省略は拒否されます。稼働中の旧形式 task は担当 agent が ID を省略して更新できます。担当外 agent の更新は新旧とも拒否されます。ID は認証 secret ではありません。
+
+`bin/agent-workflow agent` 起動時は、`agents.yaml`のCLI worker一覧をmonitorへ渡します。monitorは一意にidleなworker paneを確認してから、承認済みplanのready taskを割り当てます。MERGED検出後も依存関係を満たす次taskへ自動継続します。planの承認は人が計画のdocs PRをmergeすることで、botが次の見回りでplan approveします。task作成、monitor起動は別の操作です。
+
+merge後に次taskが割り当てられると、monitorは`agents.yaml`から設定されたagentのassignment eventを、同じworkspace/repositoryにある一意なidle paneへ自動配送する。busy・別workspace・複数pane・pane不在では配送せず、eventをqueueへ保持する。
+
+実装agentはtask開始時に`repo`と`branch`をstatusへ記録します。PR番号は必須ではなく、monitorの`advance`が同じbranchのPRを自動でtaskへ紐付けます。
+
+```bash
+bin/agent-workflow status begin --workspace "$PWD" --agent codex --task-id task-001 \
+  --assignment-id "$ASSIGNMENT_ID" --repo aidabo/example --branch feat/task-001 --phase coding --goal "実装する"
+bin/agent-workflow status update --workspace "$PWD" --agent codex --task-id task-001 \
+  --assignment-id "$ASSIGNMENT_ID" --phase code_human_review --state waiting_user --task-status ready_for_review
+```
+
+状態を変更せずpaneだけ起動・再接続したい場合は`--no-assign`を、checkpoint promptの自動投入も止める場合は`--no-resume`を指定します。
+
+AI orchestratorのfixture運用例：
+
+```bash
+# 要件確認の前に、対象workspaceのsource/docs/stateを確認する（読み取り専用）
+bin/agent-workflow status workspace-inspect --workspace "$PWD" --docs-dir docs
+# provider wrapperへpreflight付きの要件入力を渡す（入力/configはworkspace相対）
+bin/agent-workflow orchestrator run interview --workspace "$PWD" \
+  --provider claude --config providers.json --input answers.json \
+  --output clarified.json
+# 対話式に一問ずつ確認する場合（会話全文は保存しない）
+bin/agent-workflow orchestrator run interview --workspace "$PWD" \
+  --provider claude --config providers.json --interactive \
+  --output clarified.json
+# critic/verifierだけ、複数providerをread-onlyで並列実行してfindingsを集約する
+bin/agent-workflow orchestrator fanout critic --workspace "$PWD" \
+  --provider claude --provider codex --provider deepseek \
+  --config providers.json --input plan.json
+# fanout findingsをplan-reviewへ取り込む（自動approveはしない）
+bin/agent-workflow status plan-review-import --workspace "$PWD" \
+  --plan-id plan-001 --input orchestrator-findings/critic-findings.json
+# orchestrator sessionから回答fixtureをartifactへ変換する場合
+# answers.jsonはbackground/problem/desired_outcome、acceptance_criteria、risk_level等を含む
+bin/agent-workflow status requirement-interview --workspace "$PWD" \
+  --requirement-id req-001 --input clarified.json --interview-mode targeted --round 1
+bin/agent-workflow status planner-fixture --workspace "$PWD" \
+  --requirement-id req-001 --plan-id plan-001 --input planner.json
+bin/agent-workflow status plan-review --workspace "$PWD" --plan-id plan-001 \
+  --review-status changes_requested --critic-finding "scopeを分割する"
+# findingsを解消した後、明示的にクリアして承認へ進める
+bin/agent-workflow status plan-review --workspace "$PWD" --plan-id plan-001 \
+  --review-status approved --clear-findings
+bin/agent-workflow status plan-approve --workspace "$PWD" --plan-id plan-001
+```
+
+このfixtureはprovider非依存のdraft生成で、LLM呼び出し・自動assign・pane入力は行いません。`planner.json`はworkspace相対で、空でない`tasks`配列（`task_id`/`summary`/`goal`）が必要です。
+
+pipeline管理taskの`assign`は承認済みplanの未着手taskだけを割り当てます。legacy taskは既存互換のため
+plan承認なしでもassignできます。作業開始前の取り消しは`unassign --task-id task-001`、手動でのdone/stale task再割り当ては拒否されます。
+ただしmonitorはheartbeatが止まったbusy/in_progressのplan-workだけを、同じtask identityで自動回復します。
+
+手動で1件のレビューを開始する場合：
+
+```bash
+bin/agent-workflow review jibunsee-react 123
+```
+
+NEEDS YOUやレビュー上限後に、人が続行を決めた場合：
+
+```bash
+bin/agent-workflow review jibunsee-react 123 --force
+```
+
+agent paneへは次のように自然文で指示できます。
+
+```text
+NEEDS YOUなので、PR #123を再確認してください。指摘があれば修正し、test後にpushして再レビューしてください。
+```
+
+`--force`はレビュー上限を解除するだけで、自動mergeは実行しません。mergeは人が判断します。
