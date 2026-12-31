@@ -1023,8 +1023,18 @@ def video_task(root: Path, request: dict[str, Any], request_path: Path) -> dict[
     # The plan's docs live in a repository of the workspace (or its -workflow-<plan_id> worktree).
     workspace = Path(str(request["workspace"]))
     # Same places the docs PR uses: each plan task's repo_dir, the workspace itself, then its repositories.
-    roots = [Path(str(task["repo_dir"])) for task in request.get("tasks", []) if task.get("repo_dir")]
-    roots += [workspace, *sorted(p for p in workspace.iterdir() if p.is_dir())] if workspace.is_dir() else []
+    from .context import expand_path
+    roots: list[Path] = []
+    for item in request.get("tasks", []):
+        try:
+            if item.get("repo_dir"):
+                roots.append(expand_path(str(item["repo_dir"]), workspace))   # relative = from the workspace
+        except (OSError, ValueError):
+            continue
+    try:
+        roots += [workspace, *sorted(p for p in workspace.iterdir() if p.is_dir())]
+    except OSError:
+        roots.append(workspace)                    # unreadable workspace: the request JSON is used
     docs = next((root_dir / "docs" / "workflows" / plan_id for root_dir in roots
                  if (root_dir / "docs" / "workflows" / plan_id / "plan.md").is_file()), None)
     copy_dir = video_copy_dir(workspace)

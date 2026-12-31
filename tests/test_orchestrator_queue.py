@@ -1079,6 +1079,18 @@ agents:
             self.assertIn("No plan.md was found", video["goal"])     # no repo docs here: the request JSON is used
             self.assertNotIn("video_copy", video)                     # no temporary_dirs.videos: no copy
 
+    def test_video_task_finds_plan_docs_under_a_relative_repo_dir(self):
+        from agent_workflow.orchestrator_queue import video_task
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            docs = workspace / "repos" / "app" / "docs" / "workflows" / "plan-1"
+            docs.mkdir(parents=True)
+            (docs / "plan.md").write_text("# Plan: demo\n")
+            request = {"request_id": "abcdef1234", "workspace": str(workspace), "source": {"plan_id": "plan-1"},
+                       "tasks": [{"task_id": "t", "repo_dir": "repos/app"}]}
+            task = video_task(workspace / ".agent-workflow/state", request, workspace / "req.json")
+            self.assertIn(f"Plan documents: {docs.resolve()}", task["goal"])
+
     def test_video_copy_dir_checks_the_path_like_context_references(self):
         from agent_workflow.orchestrator_queue import video_copy_dir
         with tempfile.TemporaryDirectory() as tmp:
