@@ -103,7 +103,7 @@ bin/agent-workflow agent orch
 @orch stop    # または @orch down
 ```
 
-`@orch`の役割と人・orchestrator・workerの境界は[orchestrator role](docs/orchestrator-role.md)、改善順序と進捗は[orchestrator improvement plan](docs/orchestrator-improvement-plan.md)を参照してください。`status`、`tasks`、`task`、`command`、`summary`はcontroller sessionが停止中でも即時に読み取れます。`cancel`もcontroller停止中に実行でき、queuedまたはlease期限切れでowner processが終了したcommandを取り消します。interview・plan・assignなどの変更commandはcontrollerへqueueされます。
+`@orch`の役割と人・orchestrator・workerの境界は[orchestrator role](docs/orchestrator-role.md)、今の流れは[workflow](docs/workflow.md)を参照してください。`status`、`tasks`、`task`、`command`、`summary`はcontroller sessionが停止中でも即時に読み取れます。`cancel`もcontroller停止中に実行でき、queuedまたはlease期限切れでowner processが終了したcommandを取り消します。interview・plan・assignなどの変更commandはcontrollerへqueueされます。
 
 `agent orch`はorchestratorを先にdetach起動し、その後worker sessionを起動します。orchestratorが起動できない場合もworkerは継続します。`start`/`stop`はqueue commandではなくtmux sessionの起動・停止です。
 
@@ -142,7 +142,7 @@ application repositoryのpackage.jsonから呼ぶ場合は、次のようにし�
 完了条件、test、PR、review条件もtaskごとに決めてください。
 ```
 
-現在はagentがplanとtask分割を行い、`agent-status`でdraftを保存します。orchestratorは要件確認前にworkspaceのソース構成・`docs/**`・既存workflow stateを読み取れます。Claude/Codex/DeepSeek wrapper、interactive interview、要件artifact化、fixture planner、plan review gateが利用できます。plan承認後の明示assignとreconcileも利用できます（[AI Orchestrator Phase plan](docs/orchestrator-ai-phase-plan.md)）。
+現在はagentがplanとtask分割を行い、`agent-status`でdraftを保存します。orchestratorは要件確認前にworkspaceのソース構成・`docs/**`・既存workflow stateを読み取れます。Claude/Codex/DeepSeek wrapper、interactive interview、要件artifact化、fixture planner、plan review gateが利用できます。plan承認後の明示assignとreconcileも利用できます（[workflow](docs/workflow.md)）。
 
 provider adapterはworkspace内の設定で実行します。adapterはstdinのJSONを受け、同じoperationを持つ`schema_version: 1`のJSONをstdoutへ返します。provider固有の認証情報やprompt履歴はworkflow stateへ保存しません。configのcommandはworkspaceの信頼境界内で、現在の環境変数を引き継いで実行するため、信頼できるworkspaceの設定だけを使用します。
 
@@ -173,10 +173,10 @@ planned → ready → in_progress → ready_for_review → done
 通常の流れは次のとおりです。
 
 ```text
-要件 → plan/docs → task分割 → coding → test → PR → cross-review → 人がmerge
+要件 → plan/docs PR・task草案 → 人がmerge（承認。botがplan approve）→ 割り当て → coding → test → PR → cross-review → 人がmerge
 ```
 
-Phase 1/2のplan・task操作例：
+Phase 1/2のplan・task操作例（`plan-approve`はふだんbotが行います。下は手動の予備です）：
 
 ```bash
 bin/agent-workflow status plan-create --workspace "$PWD" --plan-id plan-001 \
@@ -203,7 +203,7 @@ bin/agent-workflow status worker-poll --workspace "$PWD" --agent codex --ack
 
 新規割り当ての通知にある `assignment_id` は、その割り当ての状態更新用 ID です。worker は同じ task の `begin` / `update` / `heartbeat` / `test` / `end` / `checkpoint` に毎回 `--assignment-id <通知の値>` を付けます。再割り当て前の ID、他 agent の更新、ID の省略は拒否されます。稼働中の旧形式 task は担当 agent が ID を省略して更新できます。担当外 agent の更新は新旧とも拒否されます。ID は認証 secret ではありません。
 
-`bin/agent-workflow agent` 起動時は、`agents.yaml`のCLI worker一覧をmonitorへ渡します。monitorは一意にidleなworker paneを確認してから、承認済みplanのready taskを割り当てます。MERGED検出後も依存関係を満たす次taskへ自動継続します。planの承認、task作成、monitor起動は従来どおり別の操作です。
+`bin/agent-workflow agent` 起動時は、`agents.yaml`のCLI worker一覧をmonitorへ渡します。monitorは一意にidleなworker paneを確認してから、承認済みplanのready taskを割り当てます。MERGED検出後も依存関係を満たす次taskへ自動継続します。planの承認は人が計画のdocs PRをmergeすることで、botが次の見回りでplan approveします。task作成、monitor起動は別の操作です。
 
 merge後に次taskが割り当てられると、monitorは`agents.yaml`から設定されたagentのassignment eventを、同じworkspace/repositoryにある一意なidle paneへ自動配送する。busy・別workspace・複数pane・pane不在では配送せず、eventをqueueへ保持する。
 
@@ -325,7 +325,6 @@ bin/agent-workflow cron uninstall
 - [docs/architecture.md](docs/architecture.md)：構成とrepository境界
 - [docs/context-and-references.md](docs/context-and-references.md)：screenshot/reference設定
 - [docs/monitor.md](docs/monitor.md)：monitor設計
-- [docs/orchestrator-improvement-plan.md](docs/orchestrator-improvement-plan.md)：`@orch`改善計画と現在の不足
 - [docs/auto-merge-gate.md](docs/auto-merge-gate.md)：auto-merge dry-run
 - [docs/storage-separation.md](docs/storage-separation.md)：旧runtimeとの分離・rollback
 - [docs/phase5-resume.md](docs/phase5-resume.md)：再起動後のcheckpoint/resume設計

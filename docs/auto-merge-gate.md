@@ -89,5 +89,4 @@ cronの例（5分間隔）は次のとおりである。
 ## 関連
 
 - [workflow.md](workflow.md)
-- [implementation-plan.md](implementation-plan.md)
 - [monitor.md](monitor.md)

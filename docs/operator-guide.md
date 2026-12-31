@@ -13,7 +13,7 @@
 | orchestrator session | controller、provider pane、monitor paneをまとめたsession。`agent orch`または`@orch up`で起動 |
 | separate monitor session | `bin/agent-workflow monitor`で作る別session。通常は`agent-workflow-monitor` |
 
-workerとorchestratorは別sessionです。provider paneからの`@orch status`や`@orch assign`はqueueへ送られ、worker paneへ直接キー入力はしません。
+workerとorchestratorは別sessionです。`@orch`はworker sessionのshell paneや、入力待ちのagentの入力欄でそのまま打てます。orchestrator sessionへ切り替える必要はありません。`@orch status`や`@orch assign`はqueueへ送られ、worker paneへ直接キー入力はしません。
 
 ## 初回設定
 
@@ -70,7 +70,7 @@ bin/agent-workflow monitor
 
 ## 日常の操作
 
-provider paneからorchestratorへ問い合わせます。
+worker sessionのshell paneかagentの入力欄から、orchestratorへ問い合わせます。
 
 ```bash
 @orch help
@@ -99,7 +99,7 @@ workflowを変更する操作は明示的に実行します。
 @orch explain-video --plan-id plan-001 --lang ja --voice voicevox:84 --bgm assets/bgm.mp3
 ```
 
-`@orch interview`を入力するとinteractive modeに入り、agentが自然文で1問ずつ質問する。利用者は自然文で回答し、run IDやquestion IDを入力しない。agentが構造化summaryを作成してcloseすると、summary全体がpaneに表示され、利用者の確認を待つ。確認後にclarified requirementがplanへ進められる。plan承認後は`@orch explain-video`で仕様・plan・taskを説明する動画requestを作成できる。
+`@orch interview`を入力するとinteractive modeに入り、agentが自然文で1問ずつ質問する。利用者は自然文で回答し、run IDやquestion IDを入力しない。agentが構造化summaryを作成してcloseすると、summary全体がpaneに表示され、利用者の確認を待つ。確認後にclarified requirementがplanへ進められる。planの承認は、人が計画のdocs PRをマージすること（botが次の見回りでplan approveして割り当てる。`@orch plan approve`は手動の予備）。plan承認後は`@orch explain-video`で仕様・plan・taskを説明する動画requestを作成できる。
 詳細なhandoff図は[interview→plan→task→video](interview-plan-task-video.md)を参照する。
 
 `@orch start`／`up`／`stop`／`down`はsession操作であり、queue commandではありません。
@@ -125,6 +125,7 @@ paneへ送信し、agent paneに次の内容を表示する。
 「人がplanを承認する」「agentをassignする」「agent paneに送信済み」「workerの完了を待つ」など、
 次に誰がどこで何をするかを表示する。入力が不要な待機状態では、待機理由と再開条件を表示する。
 
+- `o`: 判断待ち・interviewの質問・確認に答える。人の答えを3日（`human_wait_shelve_days`）待ったものは棚上げされ、「待ち」に`棚上げ中（o キーで再開）`と出る。`o`で答えれば再開する
 - `a`: 未割当・待機taskを含める／含めないを切り替え（完了taskは常に表示）
 - `j/k` または ↑/↓: task一覧を上下にスクロール
 - `g/G`: task一覧の先頭／末尾
@@ -179,6 +180,8 @@ bash /path/to/workspace/.agent-workflow/state/shutdown/last-resume.sh
 このscriptはworkerのresume確認・起動を行います。コメントで表示されるorchestrator commandは、worker起動後に別のtmux clientまたは別terminalで実行します。`needs_human`、stale、branch／PR不一致のtaskは自動再開されず、`resume`とmonitorを確認してから進めます。
 
 ## 困ったとき
+
+worker paneを閉じてしまったら`@orch pane-restore [役目]`で作り直します。手で作ったpaneは`agent-workflow tag-pane <役目>`で印を付けます。CLIを起こし直すと、monitorが再開文を1回送ります。詳しくは[よく使うコマンド](commands.md)。
 
 ```bash
 # session一覧

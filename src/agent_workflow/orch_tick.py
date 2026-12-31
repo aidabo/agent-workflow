@@ -1,4 +1,4 @@
-"""@orch tick: the controller moves the workflow forward on its own (docs/automation-redesign.md S2).
+"""@orch tick: the controller moves the workflow forward on its own (docs/workflow.md「自動化の約束」).
 
 Before 2026-12-30 only the monitor's refresh loop called sweep / advance / workflow-pipeline-advance,
 so the workflow stopped whenever the monitor was closed. The controller now runs the same steps
@@ -7,9 +7,9 @@ every `AGENT_WORKFLOW_ORCH_TICK_INTERVAL` seconds (default 60, 0 = off).
 One machine-local lock (`<state root>/orch-tick.lock`) makes sure only one driver runs a tick at a
 time. The monitor checks `orch-tick.json`: while the controller has ticked recently, the monitor
 skips these steps and only shows the state. Steps that need tmux pane idleness (assign-plan-work,
-assignment delivery) stay in the monitor until S3.
+assignment delivery) stay in the monitor for now.
 
-`<state root>/automation.disabled` stops every tick (the single kill switch, see S3).
+`<state root>/automation.disabled` stops every tick (the single kill switch).
 
 The controller passes no agents to `advance`: whether a worker pane is free is only known from
 tmux, so assignment stays in the monitor (idle_auto_assign_agents → assign-ready) for now.

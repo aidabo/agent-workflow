@@ -9,11 +9,11 @@ interview後の判断と成果物を、workflow stateだけでなく対象reposi
 
 ## 利用者が行う操作
 
-interview以降の通常フローで人が入力するmutation入口は次の2つに限定する。既存の`@orch plan`、`@orch assign`、`@orch explain-video`は廃止せず、手動運用・例外対応・別用途の内部CLIとして残す。
+interview以降の通常フローで人がすることは、`@orch interview`と計画のdocs PRのマージの2つ。マージが承認で、botが次の見回りでplan approveする（`@orch plan approve`は手動の予備）。既存の`@orch plan`、`@orch assign`、`@orch explain-video`は廃止せず、手動運用・例外対応・別用途の内部CLIとして残す。
 
 ```text
 @orch interview
-@orch plan approve <plan-id>
+（計画の docs PR をマージ → bot が plan approve → 割り当て）
 ```
 
 interview中は自然文で回答する。summaryをagentが提示したら人が確認し、確認後にorchestratorがplanとtask草案を作成する。

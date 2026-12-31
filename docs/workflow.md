@@ -3,13 +3,68 @@
 summary確認後の成果物集約、plan/task docs review、plan approve、実装task assignの契約は
 [workflow artifact lifecycle](workflow-artifacts-lifecycle.md)を参照する。
 
-> 作り直しの計画（@orch の自動化と GitHub の limit、2026-12-30）: [automation-redesign.md](automation-redesign.md)
-
 ## 自動化の約束（2026-12-30〜、ここが正本）
 
 人の通常の確認は、interview で要件を答えて確かめることのほかは、**計画の承認** と **PR のマージ** の 2 つ。ほかは @orch（controller の tick、60 秒ごと）と agent が進める。
 
-ただし次のときは、そこで止まって人が判断する: レビューに COMMENT の指摘が残り自動承認の条件（下の S3）を満たさない、計画の risk が high・不明、止まった理由が出ている（monitor の「あなたの番」）。計画に属さず担当 agent もいない設計段階の task の PR が、マージされずに閉じられたら、bot が `lifecycle_status=cancelled` にして理由を `next_action` に残し、monitor では完了に移す（PR ごとに 1 回。再開は `agent-status task-track --task-id <id> --lifecycle-status continue --next-action <次にやること>`）。**人が計画の docs PR をマージしたら、それを人の承認とみなし、bot が plan approve して割り当てへ進める**（レビューが途中でも。そのときのレビューの状態と指摘は `ai_review.status_at_merge`・`findings_at_merge` に残る。2026-12-30〜）。止めたい計画は docs PR をマージしない。interview で人の最後のメッセージに bot がまだ応えていないときは、monitor が担当の @orch bot の pane（同じ provider・同じ workspace に 1 つだけ、入力待ちのとき）へ「回答記録を照合して summary か次の質問を」と 1 回だけ送る（`reconcile_requested_for` に人のメッセージの `command_id`（無い古い記録は `created_at`）を記録。pane が作業中・お知らせ画面・1 つに決まらないときは送らず、「あなたの番」に残したまま次の見回りで再び試す）。計画が承認されたあと、誰も取っていないその計画の計画作業（draft・review の plan-work task）は、bot が見回りで終了にする（`lifecycle_status=cancelled`、理由を `next_action` に残す。agent が作業中のものは触らない）。agent が人の判断を待つために task を止めた（`lifecycle_status` が paused・blocked、状態が blocked・needs_human・waiting_user、PR なし、cross-review の task でない）ときは、bot が見回りでその agent を task から外して次の作業に使えるようにする。task は理由・branch・`lifecycle_status` をそのまま残して待ち（前の担当は `released_from`）、人が `agent-status task-track --task-id <id> --lifecycle-status continue --next-action <次にやること>` で再開する。人が task を手で書き換えて、agent の記録だけ「担当中」のまま残ったときは、bot が見回りで agent の記録を task に合わせて直す（task の記録が正。task が見つからないものは残す）。間違えて承認（マージ）した計画は `agent-status plan-hold --plan-id <id> --reason <理由>` で止める。計画に保留の印（`on_hold`）が付き、bot はその計画の task を割り当てない（あとから増えた task・review の続きも）。未完了の task には paused と理由を付ける（元の値は `held_from`）。agent が作業中の task は止まらないので、出力の一覧を見て人が止める（その agent の pane で止めるよう伝え、`agent-status unassign` してもよい。paused は残る）。`--resume` で元に戻す。人の答えを待ったまま `human_wait_shelve_days`（workflow.yaml、既定 3 日、0 で無効）たったもの（判断待ちの task、回答・確認待ちの interview、「指摘ありでマージ」の知らせ）は、bot が見回りで棚上げする。消さない: task と interview は「あなたの番」から外れて「待ち」に `棚上げ中（o キーで再開）` と出て、`o` で答えれば再開する。知らせは bot が確認済みにする（指摘は `findings_at_merge` に残る）。棚上げしたものは `<state root>/shelved/<YYYY-MM>.md` に 1 行ずつ記録する。計画に属するもの（task・計画）は、その計画の repo の `docs/workflows/<plan_id>/shelved.md` にも書き、repo ごとに 1 日 1 本の docs PR（branch `docs/bot-records-<日付>`、開いていればそこへ足す）にする（`bin/agent-workflow-record-pr`）。PR が作れなかったときは 1 時間あけて再び試す。計画に属さない interview は state の記録だけ。止めるときは `<state root>/automation.disabled` を置く（controller の tick、monitor の自動の割り当て・pane への自動送信、COMMENT の自動承認が止まる。スイッチを確かめられないときも止まる。人が monitor の `i` で送る入力文は止まらない）。
+### 人が止めて判断するとき
+
+次のときは、そこで止まって人が判断する。
+
+- レビューに COMMENT の指摘が残り、自動承認の条件（下の「COMMENT の自動承認」）を満たさない。
+- 計画の risk が high・不明。
+- 止まった理由が出ている（monitor の「あなたの番」）。
+
+### 計画の承認 = docs PR のマージ
+
+- **人が計画の docs PR をマージしたら、それを人の承認とみなし、bot が plan approve して割り当てへ進める**（レビューが途中でも。2026-12-30〜）。
+- そのときのレビューの状態と指摘は `ai_review.status_at_merge`・`findings_at_merge` に残る。
+- 止めたい計画は docs PR をマージしない。
+
+### 閉じられた設計 task の PR
+
+- 計画に属さず担当 agent もいない設計段階の task の PR が、マージされずに閉じられたら、bot が `lifecycle_status=cancelled` にして理由を `next_action` に残し、monitor では完了に移す（PR ごとに 1 回）。
+- 再開は `agent-status task-track --task-id <id> --lifecycle-status continue --next-action <次にやること>`。
+
+### interview の未応答の照合
+
+- interview で人の最後のメッセージに bot がまだ応えていないときは、monitor が担当の @orch bot の pane（同じ provider・同じ workspace に 1 つだけ、入力待ちのとき）へ「回答記録を照合して summary か次の質問を」と 1 回だけ送る。
+- 送ったら `reconcile_requested_for` に人のメッセージの `command_id`（無い古い記録は `created_at`）を記録する。
+- pane が作業中・お知らせ画面・1 つに決まらないときは送らず、「あなたの番」に残したまま次の見回りで再び試す。
+
+### 計画作業の後片付け
+
+- 計画が承認されたあと、誰も取っていないその計画の計画作業（draft・review の plan-work task）は、bot が見回りで終了にする（`lifecycle_status=cancelled`、理由を `next_action` に残す）。
+- agent が作業中のものは触らない。
+
+### 人の判断待ちの agent の解放・記録のずれ
+
+- agent が人の判断を待つために task を止めた（`lifecycle_status` が paused・blocked、状態が blocked・needs_human・waiting_user、PR なし、cross-review の task でない）ときは、bot が見回りでその agent を task から外して次の作業に使えるようにする。
+- task は理由・branch・`lifecycle_status` をそのまま残して待つ（前の担当は `released_from`）。人が `agent-status task-track --task-id <id> --lifecycle-status continue --next-action <次にやること>` で再開する。
+- 人が task を手で書き換えて、agent の記録だけ「担当中」のまま残ったときは、bot が見回りで agent の記録を task に合わせて直す（task の記録が正。task が見つからないものは残す）。
+
+### 間違えて承認した計画を止める
+
+- 間違えて承認（マージ）した計画は `agent-status plan-hold --plan-id <id> --reason <理由>` で止める。
+- 計画に保留の印（`on_hold`）が付き、bot はその計画の task を割り当てない（あとから増えた task・review の続きも）。
+- 未完了の task には paused と理由を付ける（元の値は `held_from`）。
+- agent が作業中の task は止まらないので、出力の一覧を見て人が止める（その agent の pane で止めるよう伝え、`agent-status unassign` してもよい。paused は残る）。
+- `--resume` で元に戻す。
+
+### 棚上げ
+
+- 人の答えを待ったまま `human_wait_shelve_days`（workflow.yaml、既定 3 日、0 で無効）たったもの（判断待ちの task、回答・確認待ちの interview、「指摘ありでマージ」の知らせ）は、bot が見回りで棚上げする。消さない。
+- task と interview は「あなたの番」から外れて「待ち」に `棚上げ中（o キーで再開）` と出る。`o` で答えれば再開する。
+- 知らせは bot が確認済みにする（指摘は `findings_at_merge` に残る）。
+- 棚上げしたものは `<state root>/shelved/<YYYY-MM>.md` に 1 行ずつ記録する。
+- 計画に属するもの（task・計画）は、その計画の repo の `docs/workflows/<plan_id>/shelved.md` にも書き、repo ごとに 1 日 1 本の docs PR（branch `docs/bot-records-<日付>`、開いていればそこへ足す）にする（`bin/agent-workflow-record-pr`）。PR が作れなかったときは 1 時間あけて再び試す。
+- 計画に属さない interview は state の記録だけ。
+
+### 自動化を止める
+
+- `<state root>/automation.disabled` を置く。
+- controller の tick、monitor の自動の割り当て・pane への自動送信、COMMENT の自動承認が止まる。スイッチを確かめられないときも止まる。
+- 人が monitor の `i` で送る入力文は止まらない。
 
 | 段階 | きっかけ | 動く者 | 人の確認 | 終わり |
 |---|---|---|---|---|
@@ -23,7 +78,7 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 | マージ | レビュー終端 | **人** | **あり** | MERGED → その task に依存する task が割り当てられる |
 
 段階ごとの次に動く者と待てる時間は `src/agent_workflow/next_actor.py`、monitor の見方は [monitor.md](monitor.md)。
-次の文書は設計の歴史で、今の動きと違うところはこの表を正とする: orchestrator-role（承認・割り当ての境界）・orchestrator-interview-workflow-plan・orchestrator-ai-phase-plan・orchestrator-next-instruction-plan・orchestrator-improvement-plan。
+設計の歴史の文書は削除した。承認・割り当ての境界は [orchestrator-role](orchestrator-role.md) にもあるが、今の動きと違うところはこの表を正とする。
 
 ## workflow全体
 
@@ -37,7 +92,7 @@ flowchart TD
   CR -->|HEAD変更| WAIT[新HEADのreport待ち<br/>古いHEADの判定は再利用しない]
   WAIT --> CR
   CR -->|全員APPROVE| GATE{自動承認gateを満たす?}
-  CR -->|全report完了・COMMENTあり| COMMENT[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人が指摘を確認<br/>S3の条件を満たせばapproved]
+  CR -->|全report完了・COMMENTあり| COMMENT[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人が指摘を確認<br/>自動承認の条件を満たせばapproved]
   COMMENT -->|承認可能| HUMAN_REVIEW[人がCOMMENT/findingとriskを確認]
   HUMAN_REVIEW -->|PRがOPEN| RHM[人がdocs PRをmerge]
   HUMAN_REVIEW -->|PRがMERGED| HUMAN_APPROVE[bot: mergeを承認とみなす]
@@ -80,7 +135,7 @@ flowchart TD
   V --> REM[Remotion runner]
 ```
 
-（2026-12-30〜、S3）docs PR が OPEN、`auto_plan_to_assign: true`、計画の risk が low・medium、全reviewerの判定が `APPROVE` か `COMMENT`、`[高]`・APPROVE でない `[中]`・`tests✗`・`secrets✗` がなく、`automation.disabled` も無いときだけは、`reviewed` を `approved` と同じに扱う（そのあとは自動承認の流れ）。それ以外は人の判断で、人がdocs PRをmergeすればそれが承認になりbotがplan approveする。PRのlabelはcross-review結果の表示であり、planのrisk gateやmerge protectionを代替しない。
+**COMMENT の自動承認**（2026-12-30〜）: docs PR が OPEN、`auto_plan_to_assign: true`、計画の risk が low・medium、全reviewerの判定が `APPROVE` か `COMMENT`、`[高]`・APPROVE でない `[中]`・`tests✗`・`secrets✗` がなく、`automation.disabled` も無いときだけは、`reviewed` を `approved` と同じに扱う（そのあとは自動承認の流れ）。それ以外は人の判断で、人がdocs PRをmergeすればそれが承認になりbotがplan approveする。PRのlabelはcross-review結果の表示であり、planのrisk gateやmerge protectionを代替しない。
 
 summary／plan／taskはstate JSONだけで完了とせず、対象repositoryの`docs/**`成果物としてworkflow単位の1つのdocs PRにする。
 同じdocs PRをClaude・DeepSeek・Codexのcross-reviewに通し、指摘があればfollow-up修正後のHEADを再レビューする。全員の現行HEAD reviewが揃うまでmerge・承認へ進まない。
@@ -253,7 +308,7 @@ stale_after_seconds: 600
 `stale_after_seconds`はheartbeat intervalの10倍以上でなければならず、設定読み込み時に
 拒否する。599秒はstaleではなく、600秒以上でstaleになる境界testを持つ。
 
-## 次に動く者（2026-12-30〜、計画 #260 の S4）
+## 次に動く者（2026-12-30〜、#260）
 
 段階ごとに、次に動く者と待てる時間を `src/agent_workflow/next_actor.py` の表 1 つで決める。`workflow.json` に `next_actor`・`limit_hours` を書く。人が動くのは 2 つの段階だけ。
 

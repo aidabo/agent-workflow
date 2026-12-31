@@ -100,7 +100,7 @@ stateDiagram-v2
   review_report_received --> review_needs_human: metadata同期後も不足/COMMENT/指摘あり
   review_approved --> plan_approved: auto gateまたは人の承認
   review_commented --> plan_reviewed: report/findingを人が確認
-  plan_reviewed --> plan_approved: 人が明示承認
+  plan_reviewed --> plan_approved: 人がdocs PRをmerge（botが承認）
 ```
 
 close時のsummaryは次の項目を持つJSONとして内部保存する。
@@ -143,7 +143,7 @@ interview終了後、plan作成・承認・task割り当てを行う。確定し
 @orch explain-video --lang ja --voice voicevox:84 --bgm assets/bgm.mp3
 ```
 
-`--plan-id`は任意で、省略時は最新のapproved planが使われる。動画は仕様・plan・plan所属taskを説明するためのもので、未確定仕様や未承認planからは作らない。実際のRemotionレンダリングはvideo runnerの責務であり、workflow controllerはmanifestを作成する。plan作成・承認・task割り当ての詳細は[Phase 1 runbook](orchestrator-phase1-runbook.md)を参照する。
+`--plan-id`は任意で、省略時は最新のapproved planが使われる。動画は仕様・plan・plan所属taskを説明するためのもので、未確定仕様や未承認planからは作らない。実際のRemotionレンダリングはvideo runnerの責務であり、workflow controllerはmanifestを作成する。plan作成・承認・task割り当ての詳細は[workflow](workflow.md)を参照する。
 
 ## レビュー後の継続
 
