@@ -26,6 +26,7 @@ case "$mode" in
       exit 1
     else
       echo "observer cron: not installed"
+      exit 1
     fi
     ;;
   ensure)
@@ -42,12 +43,14 @@ case "$mode" in
       [[ -n "$existing" ]] && printf '%s\n' "$existing"
       printf '%s\n' "$line"
     } | crontab -
+    rm -f "$log_dir/cron-off"
     echo "observer cron: installed (every 5 minutes)"
     ;;
   uninstall)
     current_crontab > "$log_dir/crontab.bak.$(date +%Y%m%d%H%M%S)"
     existing="$(current_crontab | grep -vF "$marker" || true)"
     printf '%s\n' "$existing" | crontab -
+    touch "$log_dir/cron-off"     # agent start no longer re-installs it; `cron install` turns it back on
     echo "observer cron: uninstalled"
     ;;
   *)
