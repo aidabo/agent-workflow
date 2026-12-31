@@ -65,11 +65,12 @@ else
   if [[ -z "$agents_config" ]]; then
     workflow_auto_assign_agents=""
   else
-    workflow_auto_assign_agents="$(python3 - "$agents_config" <<'PY'
+    workflow_auto_assign_agents="$(python3 - "$agents_config" "$(awk '!/^#/ && NF {print $1}' "$script_dir/providers.conf")" <<'PY'
 import re
 import sys
 
 seen = []
+providers = set(sys.argv[2].split())
 try:
     lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
 except (OSError, UnicodeDecodeError):
@@ -98,7 +99,7 @@ for raw in lines:
     if not match:
         continue
     value = match.group(1).split(" #", 1)[0].strip().strip('"').strip("'")
-    if value in {"claude", "codex", "deepseek"} and value not in seen:
+    if value in providers and value not in seen:
         seen.append(value)
 print(",".join(seen))
 PY

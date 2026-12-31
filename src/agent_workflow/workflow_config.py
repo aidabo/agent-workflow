@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from .providers import NAMES
+
 
 DEFAULTS: dict[str, Any] = {
     "version": 1,
@@ -86,8 +88,8 @@ def load_workflow_config(path: Path) -> dict[str, Any]:
         raise ValueError("review_followup_mode must be none, blocking, or all")
     if values["continue_base"] != "reviewed_head":
         raise ValueError("continue_base must be reviewed_head")
-    if values["orchestrator_provider"] not in {"all", "claude", "codex", "deepseek"}:
-        raise ValueError("orchestrator_provider must be all, claude, codex, or deepseek")
+    if values["orchestrator_provider"] not in {"all", *NAMES}:
+        raise ValueError("orchestrator_provider must be " + ", ".join(("all", *NAMES[:-1])) + ", or " + NAMES[-1])
     for key in ("auto_plan_to_assign",):
         if not isinstance(values[key], bool):
             raise ValueError(f"{key} must be true or false")

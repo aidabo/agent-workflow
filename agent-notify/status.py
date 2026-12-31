@@ -39,6 +39,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from agent_workflow.providers import NAMES
 from agent_workflow.context import check_path, context_projects, expand_path, resolve_context_data
 from agent_workflow.monitor_data import (
     WORKFLOW_SEPARATOR,
@@ -316,7 +317,7 @@ def _provider_from_pid(pid: int) -> str:
             value = item.split(b"=", 1)[1].decode("utf-8", "ignore")
         else:
             continue
-        if value in {"claude", "codex", "deepseek"}:
+        if value in NAMES:
             return value
     return ""
 

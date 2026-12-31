@@ -20,7 +20,9 @@ import subprocess
 import sys
 from typing import Mapping
 
-KNOWN = ("claude", "codex", "deepseek")
+from .providers import NAMES
+
+KNOWN = NAMES
 CODEX_CHILD_ENV = ("CODEX_MANAGED_BY_NPM", "CODEX_MANAGED_PACKAGE_ROOT")   # set by the codex CLI for its children
 
 
@@ -60,7 +62,7 @@ def resolve(claimed: str | None, env: Mapping[str, str], tag: str | None) -> tup
         return None, f"provider mismatch: the LLM is {llm} but the command says {claimed}."
     provider = llm or pane or claimed
     if not provider:
-        return None, "provider unknown: run inside an agent pane, or set CROSS_REVIEW_AGENT=claude|codex|deepseek"
+        return None, "provider unknown: run inside an agent pane, or set CROSS_REVIEW_AGENT=" + "|".join(NAMES)
     if provider not in KNOWN:
         return None, f"unknown provider: {provider}"
     return provider, ""

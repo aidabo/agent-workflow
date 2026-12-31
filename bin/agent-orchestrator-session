@@ -2,6 +2,8 @@
 set -euo pipefail
 
 script_dir="$(dirname "$(readlink -f "$0")")"
+# shellcheck source=../agent-notify/providers.sh
+source "$script_dir/../agent-notify/providers.sh"
 workspace="${AGENT_WORKFLOW_WORKSPACE:-${AGENTS_PROJECT_ROOT:-}}"
 session=""
 provider=""
@@ -12,7 +14,7 @@ detach=false
 command=(bash)
 
 usage() {
-  echo "usage: agent-orchestrator-session [--workspace DIR] [--session NAME] [--provider all|claude|codex|deepseek] [--force] [--detach] [--with-agents] [--with-monitor] [-- COMMAND...]" >&2
+  echo "usage: agent-orchestrator-session [--workspace DIR] [--session NAME] [--provider all|$(provider_names | paste -sd "|")] [--force] [--detach] [--with-agents] [--with-monitor] [-- COMMAND...]" >&2
 }
 
 if [[ -z "$workspace" ]]; then
@@ -62,8 +64,8 @@ if [[ -z "$provider" ]]; then
     echo "agent-orchestrator-session: invalid workflow.yaml (orchestrator_provider)" >&2; exit 78; }
 fi
 case "$provider" in
-  all|claude|codex|deepseek) ;;
-  *) echo "agent-orchestrator-session: --provider must be all, claude, codex, or deepseek" >&2; exit 64 ;;
+  all) ;;
+  *) is_provider "$provider" || { echo "agent-orchestrator-session: --provider must be $(provider_names_or all)" >&2; exit 64; } ;;
 esac
 # agents.yaml -> name<TAB>cli<TAB>command rows (one reading for the check and for the panes)
 read_agent_rows() {
@@ -171,10 +173,7 @@ if [[ "$with_agents" == true ]]; then
   provider_titles=""
   while IFS=$'\t' read -r name cli custom_command; do
     [[ -n "$cli" && "$cli" != "none" ]] || continue
-    case "$cli" in
-      claude|codex|deepseek) ;;
-      *) echo "[agent-orchestrator-session] refusing unknown cli '$cli' for '$name'" >&2; continue ;;
-    esac
+    is_provider "$cli" || { echo "[agent-orchestrator-session] refusing unknown cli '$cli' for '$name'" >&2; continue; }
     [[ "$provider" == all || "$provider" == "$cli" ]] || continue
     launch_command=""
   if [[ -z "$custom_command" ]]; then

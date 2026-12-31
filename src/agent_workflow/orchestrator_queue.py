@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .providers import NAMES
 from .status import assignment_lock, append_pipeline_event, atomic_write, now, read_json, reject_secret_values, safe_id, state_root
 
 
@@ -30,7 +31,7 @@ def resolve_auto_assign_agents(root: Path, workspace: str) -> list[str]:
         return []
     configured = os.environ.get("AGENT_WORKFLOW_AUTO_ASSIGN_AGENTS")
     if configured is not None:
-        return list(dict.fromkeys(value for value in (item.strip() for item in configured.split(",")) if value in {"claude", "codex", "deepseek"}))
+        return list(dict.fromkeys(value for value in (item.strip() for item in configured.split(",")) if value in NAMES))
     configured_yaml = os.environ.get("AGENTS_YAML")
     if configured_yaml:
         candidates = [Path(configured_yaml).expanduser()]
@@ -65,7 +66,7 @@ def resolve_auto_assign_agents(root: Path, workspace: str) -> list[str]:
         match = re.match(r"^\s*cli:\s*(.*?)\s*$", raw)
         if match:
             value = match.group(1).split(" #", 1)[0].strip().strip('"').strip("'")
-            if value in {"claude", "codex", "deepseek"} and value not in resolved:
+            if value in NAMES and value not in resolved:
                 resolved.append(value)
     return resolved
 

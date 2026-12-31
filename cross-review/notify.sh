@@ -134,7 +134,9 @@ needs_notice() {
   [[ "$pid" =~ ^[0-9]+$ && ! -d "/proc/$pid" ]]   # 中身が空（以前の形式）は送り済みとみなす
 }
 
-for agent in claude codex deepseek; do
+# shellcheck source=../agent-notify/providers.sh
+source "$here/../agent-notify/providers.sh"
+for agent in $(provider_names); do
   dir="$INBOX_DIR/$agent"; [[ -d "$dir" ]] || continue
   mapfile -t fresh < <(find "$dir" -maxdepth 1 -name '*.txt' 2>/dev/null | sort | while read -r f; do needs_notice "$f" && echo "$f"; done)
   [[ ${#fresh[@]} -gt 0 ]] || { rm -f "$STATE_DIR/notify-$agent-missing-pane"*; continue; }

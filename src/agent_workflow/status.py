@@ -23,6 +23,7 @@ from .context import check_path, expand_path
 from agent_workflow.monitor_data import blocks_plan_work_assignment, state_records
 from .workflow_config import load_workspace_workflow_config
 from .next_actor import stage_actor
+from .providers import NAMES
 from .task_lifecycle import (DESIGN_PHASES, LIFECYCLE_STATUSES, assignment_error, is_cross_review_task, lifecycle_error,
                              task_waits_for_decision)
 
@@ -3816,7 +3817,7 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
                 continue
             actor = task.get("agent") if isinstance(task, dict) else None
-            if actor not in {"claude", "codex", "deepseek"}:
+            if actor not in NAMES:
                 reason = "plan-work task has no cross-review provider identity"
                 mark_workflow_plan_needs_human(root, path, reason, no_docs_pr=not bool(docs_pr))
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
