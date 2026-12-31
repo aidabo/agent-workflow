@@ -1841,7 +1841,7 @@ class StatusTests(unittest.TestCase):
             (root / "shelved/outbox.jsonl").write_text(json.dumps(line) + "\n")
             ok = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "", "")
             self.assertEqual(publish_shelved_records(root, runner=ok), [{"repo_dir": str(repo), "records": 1}])
-            self.assertFalse((root / "shelved/outbox.jsonl").exists())
+            self.assertEqual((root / "shelved/outbox.jsonl").read_text(), "")
             append_shelved_record(root, {"what": "t3", "how": "棚上げ", "since": "x", "plan_id": "gone"})
             self.assertEqual(publish_shelved_records(root, runner=ok), [])
             self.assertIn("retry_after", (root / "shelved/outbox.jsonl").read_text())   # kept, not dropped

@@ -48,8 +48,9 @@ while IFS=$'\t' read -r plan_id row; do
   printf '%s\n' "$row" >> "$file"
   changed+=("docs/workflows/$plan_id/shelved.md")
 done
-if ((${#changed[@]})); then
-  git -C "$worktree" add -- "${changed[@]}"
+# Also picks up rows an earlier, interrupted try wrote but did not commit.
+git -C "$worktree" add -- docs/workflows
+if ! git -C "$worktree" diff --cached --quiet; then
   git -C "$worktree" commit -q -m "docs: bot の棚上げ記録（$day）"   # the repository's own git identity
 fi
 git -C "$worktree" push -q -u origin "$branch"
@@ -61,7 +62,13 @@ if not match:
 print(match.group(1))
 PY
 )"
-if [[ -z "$(python3 "$here/cross-review/pr_metadata.py" --find-head-one "$gh_repo" "$branch")" ]]; then
+pr_state="$(python3 "$here/cross-review/pr_metadata.py" --find-head-one "$gh_repo" "$branch" | python3 -c 'import json,sys; t=sys.stdin.read().strip(); print(json.loads(t).get("state","") if t else "")')"
+if [[ -n "$pr_state" && "${pr_state^^}" != "OPEN" ]]; then
+  # Today's PR was already merged or closed: keep the rows queued; tomorrow's branch takes them.
+  echo "today's records PR is $pr_state; retry with the next day's branch" >&2
+  exit 65
+fi
+if [[ -z "$pr_state" ]]; then
   (cd "$worktree" && AGENT_WORKFLOW_BASE_BRANCH="$base_branch" CROSS_REVIEW_AGENT="${CROSS_REVIEW_AGENT:-claude}" \
     "$here/bin/agent-pr-create" --head "$branch" --title "docs: bot の棚上げ記録（$day）" \
     --body "人の答えを待ったまま期限を過ぎたものを bot が棚上げした記録です（消してはいません。monitor の o キーで再開）。中身は各計画の \`docs/workflows/<plan_id>/shelved.md\`。確認してマージしてください。")
