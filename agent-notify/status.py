@@ -368,6 +368,8 @@ def classify(pane_id: str, title: str) -> str:
     if idx < 0:
         return "attention"                       # no input box: a dialog is open
     text = ANSI.sub("", DIM_SPAN.sub("", raw[idx])).strip()[1:].strip()
+    if text.startswith("Type your message or @path/to/file"):   # gemini の placeholder（薄字でないこともある）
+        text = ""
     if CHOICE.match(text):
         return "attention"
     return "typing" if text else "idle"

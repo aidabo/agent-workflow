@@ -80,6 +80,8 @@ if idx < 0:
 # 入力欄の中身: 薄字（ESC[2m … ESC[0m/22m）の placeholder を除いてから空か判定
 line = re.sub(r"\x1b\[2m.*?(\x1b\[0m|\x1b\[22m|$)", "", raw[idx])
 text = ansi.sub("", line).strip()[1:].strip()
+if text.startswith("Type your message or @path/to/file"):   # gemini の placeholder（色が薄字でないこともある）
+    text = ""
 if text:
     sys.exit(1)                      # 人が入力中
 around = "\n".join(plain[max(0, idx - 5):])

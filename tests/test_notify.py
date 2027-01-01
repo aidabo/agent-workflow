@@ -184,6 +184,49 @@ class NotifyTests(unittest.TestCase):
         self.assertIn("pane が見つからない", result.stderr)
         self.assertFalse(Path(str(pointer) + ".notified").exists())
 
+    def gemini_pane(self, screen):
+        fake_bin = Path(self.env["PATH"].split(":", 1)[0])
+        (fake_bin / "ps").write_text(
+            "#!/bin/sh\ncase \"$4\" in\n"
+            "  111) printf '%s\\n' '411 codex orchestrator';;\n"
+            "  222) printf '%s\\n' '422 node /x/bin/gemini';;\n"
+            "esac\n", encoding="utf-8",
+        )
+        (fake_bin / "tmux").write_text(
+            "#!/bin/sh\ncase \"$1\" in\n"
+            "  list-panes) printf '%s\\n' '%1 111 provider' '%2 222';;\n"
+            "  capture-pane) cat \"$SCREEN\";;\n"
+            "  send-keys) printf '%s\\n' \"$*\" >> \"$TMUX_LOG\";;\n"
+            "esac\n", encoding="utf-8",
+        )
+        screen_file = Path(self.temp.name) / "screen.txt"
+        screen_file.write_text(screen, encoding="utf-8")
+        self.env["SCREEN"] = str(screen_file)
+        (self.proc_root / "422" / "environ").write_bytes(b"GEMINI_CLI=1\0AGENT_WORKFLOW_PROVIDER=gemini\0")
+
+    def test_idle_gemini_pane_receives_its_review(self):
+        self.gemini_pane("> Type your message or @path/to/file\n")
+        pointer = self.add_pointer("gemini")
+        result = self.run_notify()
+        self.assertIn("gemini (%2): 通知しました（1 件）", result.stderr)
+        self.assertTrue(Path(str(pointer) + ".notified").exists())
+        self.assertIn("send-keys", self.tmux_log.read_text(encoding="utf-8"))
+
+    def test_busy_gemini_pane_is_held(self):
+        self.gemini_pane("⠏ Reading files (esc to cancel, 12s)\n> Type your message or @path/to/file\n")
+        pointer = self.add_pointer("gemini")
+        result = self.run_notify()
+        self.assertIn("gemini (%2): 作業中か入力中", result.stderr)
+        self.assertFalse(Path(str(pointer) + ".notified").exists())
+        self.assertFalse(self.tmux_log.exists())
+
+    def test_gemini_pane_is_not_a_claude_target(self):
+        self.gemini_pane("> Type your message or @path/to/file\n")
+        pointer = self.add_pointer("claude")
+        result = self.run_notify()
+        self.assertIn("pane が見つからない", result.stderr)
+        self.assertFalse(Path(str(pointer) + ".notified").exists())
+
     def run_notify_with_codex_args(self, command):
         env = dict(self.env, CODEX_ARGS=command)
         return subprocess.run(["bash", str(ROOT / "cross-review/notify.sh")], env=env,

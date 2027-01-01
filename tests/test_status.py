@@ -3292,6 +3292,8 @@ class PaneClassifyTests(unittest.TestCase):
         idle = f"{box}\n >   \x1b[2mType your message or @path/to/file\x1b[0m\n ~/repo   no sandbox   gemini-2.5-pro\n"
         self.assertEqual(self.classify(idle), "idle")
         self.assertEqual(self.classify(f"{box}\n > fix the test\n ~/repo\n"), "typing")
+        # placeholder in a gray colour (not dim) is still empty
+        self.assertEqual(self.classify(f"{box}\n >   \x1b[90mType your message or @path/to/file\x1b[39m\n"), "idle")
         busy = f"\u280b Reading files (esc to cancel, 3s)\n{box}\n >   \x1b[2mType your message\x1b[0m\n"
         self.assertEqual(self.classify(busy), "busy")
         self.assertEqual(self.classify("Allow execution?\n\u25cf 1. Yes\n"), "attention")
