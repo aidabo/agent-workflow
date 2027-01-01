@@ -14,7 +14,6 @@
 | | `src/agent_workflow/orchestrator_queue.py` | orch が割り当てられる CLI |
 | | `cross-review/sync_labels.py` `PROVIDERS` | `author:`・`provider:` ラベル |
 | | `agent-notify/monitor.sh` | monitor に出す CLI |
-| | `cross-review/notify.sh` | レビュー通知を送る相手 |
 | | `bin/agent-pr-create`・`bin/agent-workflow-docs-pr` | 名乗りの確認 |
 | | `bin/agent-orchestrator-session` | orch に使える名前 |
 | | `agent-notify/start-agents.sh:419` `provider_command_matches` | cli と起動コマンドの組み合わせの確認 |
@@ -28,13 +27,14 @@
 | | `cross-review/config.sh` `reviewers_for` | 作者ごとのレビュー担当 |
 | CLI ごとに違う（手で書く） | `cross-review/cross-review.sh`（起動スクリプトの判定・レビューを頼むコマンドと引数・結果の読み方） | レビューを頼む |
 | | `cross-review/live.py`・`cross-review/status.py`（出力のイベントの読み方） | レビュー中の様子 |
+| | `cross-review/notify.sh`（`pane_is_idle` の入力欄と作業中の表示）・`agent-notify/status.py` `classify` | 手すきの pane の見分け |
 | | `src/agent_workflow/provider_wrapper.py`（CLI ごとの分岐・`AGENT_WORKFLOW_*_COMMAND`） | interview や計画を頼む |
 | | `bin/agent-orchestrator-provider:125-`・`agent-notify/start-agents.sh:635-` | 起動のしかた |
 | | `src/agent_workflow/llm_identity.py` `llm_from_env` | 環境変数から本当の LLM を見分ける方法 |
 
 ## 進め方（1 つずつ PR）
 
-1. **一覧を 1 か所に**（済み・#319）: `agent-notify/providers.conf`（1 行 1 CLI: 名前・コマンド・起動スクリプトの環境変数・skill のフォルダ）。Python は `providers.py` から、シェルは `bin/agent-workflow providers`（名前を 1 行ずつ出す）から読む。上の「一覧だけ」の所をこれに置き換える。動きは変えない。
+1. **一覧を 1 か所に**（済み・#319）: `agent-notify/providers.conf`（1 行 1 CLI: 名前・コマンド・起動スクリプトの環境変数・skill のフォルダ）。Python は `providers.py` から、シェルは `bin/agent-workflow providers`（名前を 1 行ずつ出す）から読む。上の「一覧だけ」の所をこれに置き換える（`cross-review/notify.sh` は置き換えず、#320 で provider を名前で比べる形にした）。動きは変えない。
 2. **レビュー担当を自動で**（済み・#319）: `reviewers_for`（`providers.py`）が「作者以外」を一覧の順で返す。gemini は入っているときだけ。
 3. **gemini を足す**（この PR）: 一覧に 1 行、上の「手で書く」の所すべてに gemini の分を足す。試験と README の CLI 一覧も。
 

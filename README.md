@@ -30,7 +30,7 @@ Claude・Codex・DeepSeek などの AI agent を tmux の pane で並べて動�
 | 5 | workspace を用意 | `cd <workspace> && 11-agent-workflow/bin/agent-workflow init`、終わったら `cd 11-agent-workflow` に戻る。GitHub の repo を cross-review の対象（`cross-review/config.local.sh`）に、使える CLI で `agents.yaml` を作る。中身を見せてから書き、あるファイルは上書きしない |
 | 6 | テストを走らせたい repo を書く | 任意: `cross-review/config.local.sh` の `test_cmds_for` |
 | 7 | 確認 | `bin/agent-workflow check`（gh・道具・REPOS）、`cross-review/install.sh --check`（cron から CLI が見つかるか） |
-| 8 | skill を入れる | 自動: 起動（手順 9）のたびに、workspace の repo にある `skills/*`（例: 計画の説明動画を作る `product-intro-video`）を、入っている CLI（claude・codex）にリンクで入れる。同じ名前の自分の skill は変えない。中身を見たいときは `bin/agent-workflow skills install`、止めるなら `AGENT_WORKFLOW_NO_SKILLS=1` |
+| 8 | skill を入れる | 自動: 起動（手順 9）のたびに、workspace の repo にある `skills/*`（例: 計画の説明動画を作る `product-intro-video`）を、`providers.conf` にある CLI（claude・codex・gemini など）のうち入っているものにリンクで入れる。同じ名前の自分の skill は変えない。中身を見たいときは `bin/agent-workflow skills install`、止めるなら `AGENT_WORKFLOW_NO_SKILLS=1` |
 | 9 | 起動 | `bin/agent-workflow agent orch` と、別の端末で `bin/agent-workflow monitor` |
 
 起動すると cron（cross-review の巡回 2 分ごと・merge observer 5 分ごと）と workspace の skill が自動で入ります。要らなければ `bin/agent-workflow cron uninstall`（以後は自動で入れ直さない）。
