@@ -24,14 +24,11 @@ test_cmds_for() { :; }
 
 # 作者 → レビュアー（作者以外の全員。並列に動く）。作者が分からないときは unknown — 3 人とも入るが、
 # cross-review.sh は作者を特定できた場合だけ同じagentを外す。unknownでは自己reviewを保証しない。
-reviewers_for() {
-  case "$1" in
-    claude)   echo "codex deepseek" ;;
-    codex)    echo "claude deepseek" ;;
-    deepseek) echo "codex claude" ;;
-    *)        echo "claude codex deepseek" ;;
-  esac
-}
+# 既定は agent-notify/providers.conf の一覧から（src/agent_workflow/providers.py の reviewers_for。
+# claude→codex deepseek、codex→claude deepseek、deepseek→codex claude、不明→全員）。
+# shellcheck source=../agent-notify/providers.sh
+source "$CROSS_REVIEW_HOME/../agent-notify/providers.sh"
+reviewers_for() { default_reviewers_for "$1"; }
 
 # レビューしてよい PR の作者（GitHub login、スペース区切り）。空なら各リポジトリの owner だけ。
 # fork からの PR はここに関係なく扱わない（PR のコードを実行し、レビューは公開されるため）。

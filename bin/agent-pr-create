@@ -14,10 +14,12 @@ base_branch="${AGENT_WORKFLOW_BASE_BRANCH:-main}"
 raw_machine="${AGENT_WORKFLOW_MACHINE:-$(hostname -s 2>/dev/null || true)}"
 machine="$(printf '%s' "$raw_machine" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-' | cut -c1-8)"
 [[ -n "$machine" ]] || machine="unknown"
-case "$provider" in claude|codex|deepseek) ;; *)
-  echo "CROSS_REVIEW_AGENT must be claude, codex, or deepseek" >&2
+# shellcheck source=../agent-notify/providers.sh
+source "$(dirname "$(readlink -f "$0")")/../agent-notify/providers.sh"
+is_provider "$provider" || {
+  echo "CROSS_REVIEW_AGENT must be $(provider_names_or)" >&2
   exit 64
-esac
+}
 
 previous_label=false
 for arg in "$@"; do

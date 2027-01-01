@@ -135,7 +135,9 @@ for entry in "${REPOS[@]}"; do
     ok "$name ($gh_repo) — 作業ツリー $src、結果は $(report_dir_for "$src")"
   fi
 done
-for a in claude codex deepseek unknown; do reviewers_used+=" $(reviewers_for "$a")"; done
+# shellcheck source=../agent-notify/providers.sh
+source "$here/../agent-notify/providers.sh"
+for a in $(provider_names) unknown; do reviewers_used+=" $(reviewers_for "$a")"; done
 
 # ── 道具とログイン ─────────────────────────────────────────────
 echo "${B}道具とログイン${Z}"

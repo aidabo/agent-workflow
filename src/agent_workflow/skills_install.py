@@ -14,8 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
-# CLI -> its user skill folder. Add a CLI here when it reads SKILL.md folders.
-SKILL_HOMES = {"claude": ".claude/skills", "codex": ".codex/skills"}
+from .providers import SKILL_HOMES  # CLI -> its user skill folder (agent-notify/providers.conf)
 
 
 def workspace_skills(workspace: Path) -> dict[str, Path]:

@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from agent_workflow.orchestrator_queue import cancel_queued_command, enqueue, execute  # noqa: E402
 from agent_workflow.status import safe_id, state_root  # noqa: E402
 
-PROVIDERS = ("claude", "codex", "deepseek")
+from agent_workflow.providers import NAMES as PROVIDERS  # noqa: E402
 
 
 def normalize(text: str | list[str], default_provider: str | None = None) -> tuple[str, dict]:

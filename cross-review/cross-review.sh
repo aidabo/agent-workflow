@@ -32,7 +32,9 @@ while [[ $# -gt 0 ]]; do
     *) die "unknown option: $1" ;;
   esac
 done
-[[ -z "$author" || "$author" =~ ^(claude|codex|deepseek|unknown)$ ]] || die "invalid --author '$author' (expected claude, codex, deepseek, or unknown)"
+# shellcheck source=../agent-notify/providers.sh
+source "$here/../agent-notify/providers.sh"
+[[ -z "$author" || "$author" == unknown ]] || is_provider "$author" || die "invalid --author '$author' (expected $(provider_names | paste -sd , | sed 's/,/, /g'), or unknown)"
 
 gh_repo=""; src=""; wt=""
 for entry in "${REPOS[@]}"; do

@@ -11,6 +11,9 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from agent_workflow.providers import NAMES  # noqa: E402
+
 from gh_api_guard import ApiLockTimeout, run_gh
 
 from status import summarize_report
@@ -38,7 +41,7 @@ METADATA_LABEL_COLORS = {
     "provider:deepseek": "D4A72C",
 }
 REVIEW_STATES = {"review-pending", "changes-requested", "reviewed", "approved", "needs-you"}
-PROVIDERS = {"claude", "codex", "deepseek"}
+PROVIDERS = set(NAMES)
 
 
 def resolve_author(labels: list[dict]) -> str:
@@ -91,7 +94,7 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
     if not provider:
         provider = resolve_author([{"name": name} for name in existing])
     metadata_labels = [f"base:{base_branch}"]
-    if provider in {"claude", "codex", "deepseek"}:
+    if provider in PROVIDERS:
         metadata_labels.append(f"author:{provider}")
         metadata_labels.append(f"provider:{provider}")
     labels_to_add = set()
@@ -99,7 +102,7 @@ def sync_labels(repo: str, pr: int, state: str, provider: str = "") -> None:
         if metadata_label not in existing:
             labels_to_add.add(metadata_label)
     labels_to_remove = set()
-    if provider in {"claude", "codex", "deepseek"}:
+    if provider in PROVIDERS:
         for prefix in ("author:", "provider:"):
             for old_label in existing:
                 if old_label.startswith(prefix) and old_label != f"{prefix}{provider}":

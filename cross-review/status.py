@@ -32,6 +32,8 @@ import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from agent_workflow.providers import NAMES, reviewers_for  # noqa: E402
 from gh_api_guard import cooldown_reason, cooldown_remaining
 from pr_metadata import list_pull_requests, pull_request_metadata
 
@@ -290,7 +292,7 @@ def expected_reviewers(author: str, work: Path) -> list[str]:
         selected = [line.strip() for line in (work / "reviewers").read_text().splitlines() if line.strip()]
     except OSError:
         selected = []
-    return selected or [agent for agent in ("claude", "codex", "deepseek") if agent != author]
+    return selected or reviewers_for(author)
 
 
 def review_progress(wt: str, author: str, completed: set[str] | None = None) -> str:
@@ -561,7 +563,7 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     for provider, summary in reviews.items():
         summary["report"] = str(Path(report_dir) / f"{repo}-pr{num}-{head[:8]}-{provider}.md")
     labels = [item.get("name") for item in pr.get("labels", []) if isinstance(item, dict)]
-    providers = {"claude", "codex", "deepseek"}
+    providers = set(NAMES)
     author = next((label.split(":", 1)[1] for label in labels
                    if isinstance(label, str) and label.startswith("author:")), "")
     if not author:

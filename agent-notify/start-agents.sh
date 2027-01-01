@@ -29,6 +29,8 @@ for arg in "$@"; do
 done
 
 script_dir="$(dirname "$(readlink -f "$0")")"
+# shellcheck source=providers.sh
+source "$script_dir/providers.sh"
 # This clone (…/11-agent-workflow). Panes get it, so an agent finds cross-review/PROTOCOL.md
 # and its inbox wherever the clone lives (another workspace, another machine).
 agent_workflow_home="$(dirname "$script_dir")"
@@ -415,14 +417,12 @@ provider_command_matches() {
   [[ -z "$command" ]] && return 0
   local first_token="${command%%[[:space:]]*}"
   local command_name="$(basename "$first_token")"
-  case "$cli" in
-    claude|codex|deepseek)
-      [[ "$command_name" == "$cli" || "$command_name" == "bash" && "$command" == *"/$cli"* ]] || {
-        echo "[start-agents] provider mismatch: cli=$cli command=$command" >&2
-        return 1
-      }
-      ;;
-  esac
+  if is_provider "$cli"; then
+    [[ "$command_name" == "$cli" || "$command_name" == "bash" && "$command" == *"/$cli"* ]] || {
+      echo "[start-agents] provider mismatch: cli=$cli command=$command" >&2
+      return 1
+    }
+  fi
 }
 
 for i in "${!AGENT_CLIS[@]}"; do

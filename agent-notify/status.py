@@ -39,6 +39,7 @@ from pathlib import Path
 
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from agent_workflow.providers import NAMES
 from agent_workflow.context import check_path, context_projects, expand_path, resolve_context_data
 from agent_workflow.monitor_data import (
     WORKFLOW_SEPARATOR,
@@ -316,7 +317,7 @@ def _provider_from_pid(pid: int) -> str:
             value = item.split(b"=", 1)[1].decode("utf-8", "ignore")
         else:
             continue
-        if value in {"claude", "codex", "deepseek"}:
+        if value in NAMES:
             return value
     return ""
 
@@ -539,7 +540,7 @@ def workflow_review_prompt_options(requirements: list[dict], plans: list[dict], 
             continue
         agent = missing[0]
         plan_id = plan.get("plan_id")
-        if not isinstance(agent, str) or agent not in {"claude", "codex", "deepseek"} or not isinstance(plan_id, str):
+        if not isinstance(agent, str) or agent not in NAMES or not isinstance(plan_id, str):
             continue
         label = ids.get(plan_id, workflow_display_id(plan_id, 18, "plan"))
         prompt = next((body for title, body in plan_review_input_prompts(
@@ -1283,7 +1284,7 @@ def agent_lines(records: list[dict] | None = None, review_lines: list[str] | Non
     for raw_line in review_lines or []:
         line = ANSI.sub("", raw_line)
         if "active reviewers:" in line:
-            active_reviewers.update(re.findall(r"\b(?:claude|codex|deepseek)\b", line.split("active reviewers:", 1)[1].split("·", 1)[0].casefold()))
+            active_reviewers.update(re.findall(r"\b(?:" + "|".join(map(re.escape, NAMES)) + r")\b", line.split("active reviewers:", 1)[1].split("·", 1)[0].casefold()))
             continue
         # Do not infer activity from truncated reviewer cells or queued text.
         # cross-review/status.py emits the unambiguous active-reviewer marker.
