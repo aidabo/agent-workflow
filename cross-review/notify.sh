@@ -43,9 +43,7 @@ process_provider() {
   [[ -r "$env_root/$pid/environ" ]] || return 1
   while IFS= read -r -d '' entry; do
     case "$entry" in
-      CROSS_REVIEW_AGENT=claude|AGENT_WORKFLOW_PROVIDER=claude) echo claude; return 0 ;;
-      CROSS_REVIEW_AGENT=codex|AGENT_WORKFLOW_PROVIDER=codex) echo codex; return 0 ;;
-      CROSS_REVIEW_AGENT=deepseek|AGENT_WORKFLOW_PROVIDER=deepseek) echo deepseek; return 0 ;;
+      CROSS_REVIEW_AGENT=?*|AGENT_WORKFLOW_PROVIDER=?*) echo "${entry#*=}"; return 0 ;;
     esac
   done < "$env_root/$pid/environ"
   return 1
@@ -62,7 +60,7 @@ panes_of() {
       case "$want" in
         codex)    if [[ -n "$provider" ]]; then [[ "$provider" == codex ]] && echo "$id $cpid"; elif is_codex_cmd "$args"; then echo "$id $cpid"; fi ;;
         deepseek) if [[ -n "$provider" ]]; then [[ "$provider" == deepseek ]] && echo "$id $cpid"; elif is_deepseek_cmd "$args"; then echo "$id $(ps -o pid= --ppid "$cpid" | head -1 | tr -d ' ')"; fi ;;
-        claude)   if [[ -n "$provider" ]]; then [[ "$provider" == claude ]] && echo "$id $cpid"; elif [[ "$args" == claude* ]]; then echo "$id $cpid"; fi ;;
+        *)        if [[ -n "$provider" ]]; then [[ "$provider" == "$want" ]] && echo "$id $cpid"; elif [[ "$args" == "$want" || "$args" == "$want "* ]]; then echo "$id $cpid"; fi ;;
       esac
     done
   done
@@ -75,17 +73,19 @@ import re, sys
 raw = sys.stdin.read().splitlines()
 ansi = re.compile(r"\x1b\[[0-9;]*m")
 plain = [ansi.sub("", l) for l in raw]
-# 入力行 = 最後の › (codex) か ❯ (Claude Code) で始まる行
-idx = max((i for i, l in enumerate(plain) if l.lstrip().startswith(("›", "❯"))), default=-1)
+# 入力行 = 最後の › (codex) か ❯ (Claude Code) か "> " (gemini) で始まる行
+idx = max((i for i, l in enumerate(plain) if l.lstrip().startswith(("›", "❯", "> "))), default=-1)
 if idx < 0:
     sys.exit(1)                      # 入力欄が見えない（ダイアログ中など）
 # 入力欄の中身: 薄字（ESC[2m … ESC[0m/22m）の placeholder を除いてから空か判定
 line = re.sub(r"\x1b\[2m.*?(\x1b\[0m|\x1b\[22m|$)", "", raw[idx])
-text = ansi.sub("", line).strip().lstrip("›❯").strip()
+text = ansi.sub("", line).strip()[1:].strip()
+if text.startswith("Type your message or @path/to/file"):   # gemini の placeholder（色が薄字でないこともある）
+    text = ""
 if text:
     sys.exit(1)                      # 人が入力中
 around = "\n".join(plain[max(0, idx - 5):])
-if "esc to interrupt" in around:     # codex / 旧 Claude Code の作業中表示
+if "esc to interrupt" in around or "esc to cancel" in around:   # codex / 旧 Claude Code / gemini の作業中表示
     sys.exit(1)
 if re.search(r"…\s*\((\d+[hms]\s*)+", around):   # Claude Code の作業中スピナー「…(39s ·」
     sys.exit(1)

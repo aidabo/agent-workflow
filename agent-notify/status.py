@@ -178,6 +178,8 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 DIM_SPAN = re.compile(r"\x1b\[2m.*?(\x1b\[0m|\x1b\[22m|$)")
 SPINNER_TITLE = re.compile(r"^[⠀-⣿]")          # braille spinner in the pane title
 CLAUDE_SPINNER = re.compile(r"…\s*\((\d+[hms]\s*)+")     # Claude Code: "Thinking… (39s ·"
+# Input prompts: codex "›", Claude Code "❯", gemini "> " (busy: "esc to cancel").
+INPUT_PROMPTS = ("›", "❯", "> ")
 CHOICE = re.compile(r"^\d+\.\s")                          # "❯ 1. Yes" — permission / dialog choice
 
 STATES = {
@@ -360,12 +362,14 @@ def classify(pane_id: str, title: str) -> str:
     raw = run("tmux", "capture-pane", "-e", "-p", "-t", pane_id).splitlines()
     plain = [ANSI.sub("", line) for line in raw]
     tail = "\n".join(plain[-12:])
-    if SPINNER_TITLE.match(title) or "esc to interrupt" in tail or CLAUDE_SPINNER.search(tail):
+    if SPINNER_TITLE.match(title) or "esc to interrupt" in tail or "esc to cancel" in tail or CLAUDE_SPINNER.search(tail):
         return "busy"
-    idx = max((i for i, l in enumerate(plain) if l.lstrip().startswith(("›", "❯"))), default=-1)
+    idx = max((i for i, l in enumerate(plain) if l.lstrip().startswith(INPUT_PROMPTS)), default=-1)
     if idx < 0:
         return "attention"                       # no input box: a dialog is open
-    text = ANSI.sub("", DIM_SPAN.sub("", raw[idx])).strip().lstrip("›❯").strip()
+    text = ANSI.sub("", DIM_SPAN.sub("", raw[idx])).strip()[1:].strip()
+    if text.startswith("Type your message or @path/to/file"):   # gemini の placeholder（薄字でないこともある）
+        text = ""
     if CHOICE.match(text):
         return "attention"
     return "typing" if text else "idle"

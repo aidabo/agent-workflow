@@ -151,7 +151,7 @@ fi
 cron_path="$HOME/.local/bin${EXTRA_PATH:+:$EXTRA_PATH}"
 [[ -z "$EXTRA_PATH" ]] && cron_path+=":$(nvm_default_bin)"
 cron_path+=":/usr/local/bin:/usr/bin:/bin"
-for r in claude codex; do
+for r in claude codex gemini; do
   [[ " $reviewers_used " == *" $r "* ]] || continue
   if PATH="$cron_path" command -v "$r" >/dev/null 2>&1; then
     ok "$r（cron からも見つかる）"
@@ -180,7 +180,7 @@ if [[ " $reviewers_used " == *" deepseek "* ]]; then
     warn "deepseek の起動スクリプトが見つかりません（PATH に deepseek を置くか、config.local.sh で DEEPSEEK_LAUNCHER=/path/to/deepseek を指定。使わないなら reviewers_for から外す）"
   fi
 fi
-echo "  （claude・codex のログイン状態は確認できないので、それぞれ一度起動してログインしておいてください）"
+echo "  （claude・codex・gemini のログイン状態は確認できないので、それぞれ一度起動してログインしておいてください）"
 
 echo
 if [[ $problems -eq 0 ]]; then

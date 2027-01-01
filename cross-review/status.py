@@ -48,7 +48,7 @@ def c(code: str) -> str:
 RESET, BOLD, DIM = c("\033[0m"), c("\033[1m"), c("\033[2m")
 RED, GREEN, YELLOW, CYAN, MAGENTA, PURPLE = (c("\033[31m"), c("\033[32m"), c("\033[33m"), c("\033[36m"),
                                              c("\033[35m"), c("\033[38;5;141m"))
-PROVIDER_COLORS = {"claude": CYAN, "codex": GREEN, "deepseek": YELLOW}
+PROVIDER_COLORS = {"claude": CYAN, "codex": GREEN, "deepseek": YELLOW, "gemini": MAGENTA}
 
 
 def base_color(branch: str) -> str:
@@ -277,6 +277,13 @@ def last_action(events: Path) -> tuple[str, int]:
                     last = "writing"
         elif e.get("type") == "result":
             last = "finishing"
+        if e.get("type") == "tool_use" and e.get("tool_name"):             # gemini
+            steps += 1
+            params = e.get("parameters") or {}
+            arg = params.get("file_path") or params.get("pattern") or params.get("command") or ""
+            last = f"{e['tool_name']} {Path(arg).name if params.get('file_path') else arg}".strip()
+        elif e.get("type") == "message" and e.get("role") == "assistant":
+            last = "writing"
         item = e.get("item") or {}                                         # codex
         if e.get("type") == "item.started" and item.get("type") == "command_execution":
             steps += 1
@@ -569,9 +576,8 @@ def workflow_review_json(repo: str, num: int, gh_repo: str, cfg: dict) -> int:
     if not author:
         author = next((str(item.get("author")) for item in reviews.values()
                        if isinstance(item, dict) and item.get("author") in providers), "")
-    expected = sorted(providers - ({author} if author in providers else set()))
-    if not author:
-        expected = sorted(providers)
+    # everyone but the author (gemini only where installed: reviewers_for)
+    expected = sorted(reviewers_for(author if author in providers else ""))
     missing = sorted(set(expected) - set(reviews))
     limit = Path(cfg["state_dir"]) / f"{repo}-{num}.limit"
     pr_state = pr.get("state")

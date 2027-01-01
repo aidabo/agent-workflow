@@ -3270,5 +3270,34 @@ class ContextTests(unittest.TestCase):
             self.assertTrue(result["warnings"])
 
 
+
+class PaneClassifyTests(unittest.TestCase):
+    """agent-notify/status.py classify: input prompt / busy marker per CLI."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("agent_notify_status_classify", ROOT / "agent-notify/status.py")
+        cls.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mod)
+
+    def classify(self, screen: str) -> str:
+        with patch.object(self.mod, "run", return_value=screen):
+            return self.mod.classify("%1", "gemini")
+
+    def test_gemini_prompt_idle_typing_and_busy(self):
+        # Made-up captures shaped like gemini-cli's InputPrompt ("> " + dim placeholder)
+        # and LoadingIndicator ("(esc to cancel, 3s)").
+        box = "\u2500" * 40
+        idle = f"{box}\n >   \x1b[2mType your message or @path/to/file\x1b[0m\n ~/repo   no sandbox   gemini-2.5-pro\n"
+        self.assertEqual(self.classify(idle), "idle")
+        self.assertEqual(self.classify(f"{box}\n > fix the test\n ~/repo\n"), "typing")
+        # placeholder in a gray colour (not dim) is still empty
+        self.assertEqual(self.classify(f"{box}\n >   \x1b[90mType your message or @path/to/file\x1b[39m\n"), "idle")
+        busy = f"\u280b Reading files (esc to cancel, 3s)\n{box}\n >   \x1b[2mType your message\x1b[0m\n"
+        self.assertEqual(self.classify(busy), "busy")
+        self.assertEqual(self.classify("Allow execution?\n\u25cf 1. Yes\n"), "attention")
+
+
 if __name__ == "__main__":
     unittest.main()

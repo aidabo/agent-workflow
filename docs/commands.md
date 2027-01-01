@@ -26,7 +26,7 @@
 | PC を再起動した | `agent-workflow agent orch`。続きのある task は各 pane へ自動で送られる |
 | pane を間違えて閉じた | 残っている pane で `@orch pane-restore`（足りない pane を全部）。1 つだけなら `@orch pane-restore deepseek` のように役目か pane 名を付ける。役目の印と CLI 付きで作り直し、続きの task が届く |
 | CLI が落ちた・CLI を起こし直した | 同じ pane で CLI を起動すれば、monitor が続きの task を送る（何もしなくてよい） |
-| 手で作った pane を worker として使う | その pane で `agent-workflow tag-pane <claude|codex|deepseek>` → CLI を起動 |
+| 手で作った pane を worker として使う | その pane で `agent-workflow tag-pane <claude|codex|deepseek|gemini>` → CLI を起動 |
 | 何の task が途中か見たい | `agent-workflow resume`（task ごとの再開の文と、送らない理由） |
 | 1 つの task の再開の文だけ欲しい | `agent-workflow resume --task-id <id>` |
 
@@ -46,7 +46,7 @@
 |---|---|
 | 止まっている task を再開する | monitor に「判断待ち」「棚上げ中」と出ていれば `o` で答える。担当の agent がいる task は、その agent の pane で次にやることを伝える |
 | 担当なしの設計段階の task を再開する・やめる | `agent-status task-track --task-id <id> --lifecycle-status continue --next-action "<次にやること>"`（やめるのは `cancelled` と理由）。担当がいる task や、設計段階でない task には使えない（エラーになる） |
-| task を決めた agent に割り当てる | `agent-status assign --task-id <id> --agent <claude|codex|deepseek>` |
+| task を決めた agent に割り当てる | `agent-status assign --task-id <id> --agent <claude|codex|deepseek|gemini>` |
 | agent を task から外す（task は残る） | `agent-status unassign --task-id <id>` |
 | 判断待ちの task にコマンドで答える（`o` と同じ） | `agent-status task-decide --task-id <id> --answer "<答え>"` |
 | 間違えて承認（マージ）した計画を止める | `agent-status plan-hold --plan-id <id> --reason "<理由>"` |

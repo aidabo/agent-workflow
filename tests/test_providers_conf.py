@@ -6,6 +6,7 @@ import tempfile
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _live_env_guard  # noqa: E402,F401  detach from a live agent-workflow session first
@@ -16,19 +17,26 @@ sys.path.insert(0, str(ROOT / "cross-review"))
 
 from agent_workflow import llm_identity, providers, skills_install  # noqa: E402
 
-EXPECTED = ("claude", "codex", "deepseek")
+EXPECTED = ("claude", "codex", "deepseek", "gemini")
+
+
+def env_without_gemini() -> dict[str, str]:
+    """This environment with every PATH entry that has a `gemini` removed (the machine may have it)."""
+    path = [d for d in os.environ.get("PATH", "").split(os.pathsep) if not (Path(d) / "gemini").exists()]
+    return {**os.environ, "PATH": os.pathsep.join(path)}
 
 
 class ProvidersConfTest(unittest.TestCase):
-    def test_conf_lists_the_three_clis(self):
+    def test_conf_lists_the_four_clis(self):
         self.assertEqual(providers.NAMES, EXPECTED)
         self.assertEqual(providers.PROVIDERS, {"claude": ("claude", None), "codex": ("codex", None),
-                                               "deepseek": ("deepseek", "DEEPSEEK_LAUNCHER")})
+                                               "deepseek": ("deepseek", "DEEPSEEK_LAUNCHER"), "gemini": ("gemini", None)})
 
     def test_python_places_agree(self):
         import sync_labels
         self.assertEqual(llm_identity.KNOWN, EXPECTED)
-        self.assertEqual(skills_install.SKILL_HOMES, {"claude": ".claude/skills", "codex": ".codex/skills"})
+        self.assertEqual(skills_install.SKILL_HOMES, {"claude": ".claude/skills", "codex": ".codex/skills",
+                                                          "gemini": ".gemini/skills"})
         self.assertEqual(sync_labels.PROVIDERS, set(EXPECTED))
 
     def test_shell_list(self):
@@ -36,29 +44,49 @@ class ProvidersConfTest(unittest.TestCase):
         self.assertEqual(tuple(out.stdout.split()), EXPECTED)
         sentence = subprocess.run(["bash", "-c", f"source {ROOT}/agent-notify/providers.sh; provider_names_or all"],
                                   capture_output=True, text=True, check=True).stdout.strip()
-        self.assertEqual(sentence, "all, claude, codex, or deepseek")
+        self.assertEqual(sentence, "all, claude, codex, deepseek, or gemini")
 
     def test_default_reviewers_keep_current_order(self):
+        # A machine without gemini reviews exactly as before.
+        with patch.dict(os.environ, env_without_gemini()):
+            self._check_three()
+
+    def _check_three(self):
         self.assertEqual(providers.reviewers_for("claude"), ["codex", "deepseek"])
         self.assertEqual(providers.reviewers_for("codex"), ["claude", "deepseek"])
         self.assertEqual(providers.reviewers_for("deepseek"), ["codex", "claude"])
         self.assertEqual(providers.reviewers_for("unknown"), ["claude", "codex", "deepseek"])
         out = subprocess.run(["bash", "-c", f"source {ROOT}/cross-review/config.sh; for a in claude codex deepseek unknown; do reviewers_for $a; done"],
-                             capture_output=True, text=True, check=True).stdout.splitlines()
+                             env=env_without_gemini(), capture_output=True, text=True, check=True).stdout.splitlines()
         self.assertEqual(out, ["codex deepseek", "claude deepseek", "codex claude", "claude codex deepseek"])
 
-    def test_a_fourth_cli_reaches_python_and_shell(self):
+    def test_gemini_reviews_only_where_installed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "gemini"
+            fake.write_text("#!/bin/sh\nexit 0\n")
+            fake.chmod(0o755)
+            env = env_without_gemini()
+            env["PATH"] = f"{tmp}{os.pathsep}{env['PATH']}"
+            with patch.dict(os.environ, env):
+                self.assertEqual(providers.reviewers_for("claude"), ["codex", "deepseek", "gemini"])
+                self.assertEqual(providers.reviewers_for("deepseek"), ["codex", "claude", "gemini"])
+                self.assertEqual(providers.reviewers_for("gemini"), ["claude", "codex", "deepseek"])
+            out = subprocess.run(["bash", "-c", f"source {ROOT}/cross-review/config.sh; reviewers_for codex"],
+                                 env=env, capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(out, "claude deepseek gemini")
+
+    def test_another_cli_reaches_python_and_shell(self):
         with tempfile.TemporaryDirectory() as tmp:
             conf = Path(tmp) / "providers.conf"
             conf.write_text("# list\n\n  # indented comment\nclaude claude - .claude/skills\ncodex codex - .codex/skills\n"
-                            "deepseek deepseek DEEPSEEK_LAUNCHER -\ngemini gemini - .gemini/skills\n", encoding="utf-8")
-            self.assertEqual(tuple(providers.read_conf(conf)), EXPECTED + ("gemini",))
-            env = {**os.environ, "AGENT_WORKFLOW_PROVIDERS_CONF": str(conf)}
+                            "deepseek deepseek DEEPSEEK_LAUNCHER -\nqwen qwen - -\n", encoding="utf-8")
+            self.assertEqual(tuple(providers.read_conf(conf)), EXPECTED[:3] + ("qwen",))
+            env = {**env_without_gemini(), "AGENT_WORKFLOW_PROVIDERS_CONF": str(conf)}
             script = (f"source {ROOT}/agent-notify/providers.sh; provider_names | paste -sd ' '; provider_names_or; "
-                      "is_provider gemini && echo yes; default_reviewers_for deepseek; default_reviewers_for gemini")
+                      "is_provider qwen && echo yes; default_reviewers_for deepseek; default_reviewers_for qwen")
             out = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout.splitlines()
-            self.assertEqual(out, ["claude codex deepseek gemini", "claude, codex, deepseek, or gemini", "yes",
-                                   "codex claude gemini", "claude codex deepseek"])
+            self.assertEqual(out, ["claude codex deepseek qwen", "claude, codex, deepseek, or qwen", "yes",
+                                   "codex claude qwen", "claude codex deepseek"])
 
     def test_bad_line_names_file_and_line(self):
         with tempfile.TemporaryDirectory() as tmp:

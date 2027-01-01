@@ -43,7 +43,7 @@ class OrchestratorProviderTest(unittest.TestCase):
             self.assertEqual(load_workflow_config(path)["orchestrator_provider"], "all")
             path.write_text("orchestrator_provider: codex\n")
             self.assertEqual(load_workflow_config(path)["orchestrator_provider"], "codex")
-            path.write_text("orchestrator_provider: gemini\n")
+            path.write_text("orchestrator_provider: gpt\n")
             with self.assertRaises(ValueError):
                 load_workflow_config(path)
 
@@ -109,11 +109,33 @@ class OrchestratorProviderTest(unittest.TestCase):
         self.assertEqual(code, 78)
         self.assertNotIn("new-session", calls)
 
+    def test_gemini_starts_through_the_provider_launcher(self):
+        code, calls, _ = self._start(None, agents_yaml="agents:\n  - name: g\n    cli: gemini\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.providers(calls), ["gemini"])
+        self.assertIn("agent-orchestrator-provider gemini", calls)
+
+    def test_custom_command_skips_the_launchable_check(self):
+        # A providers.conf CLI the launcher does not know still starts when agents.yaml gives `command:`.
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp) / "providers.conf"
+            conf.write_text("claude claude - -\nqwen qwen - -\n")
+            yaml = "agents:\n  - name: q\n    cli: qwen\n    command: qwen --yolo\n  - name: r\n    cli: qwen\n"
+            os.environ["AGENT_WORKFLOW_PROVIDERS_CONF"] = str(conf)
+            try:
+                code, calls, err = self._start(None, agents_yaml=yaml)
+            finally:
+                del os.environ["AGENT_WORKFLOW_PROVIDERS_CONF"]
+        self.assertEqual(code, 0)
+        self.assertEqual(self.providers(calls), ["qwen"])
+        self.assertIn("qwen --yolo", calls)
+        self.assertIn("cannot launch it yet", err)            # the one without command: is still refused
+
     def test_invalid_values_stop_before_tmux(self):
-        code, calls, _ = self._start(None, "--provider", "gemini")
+        code, calls, _ = self._start(None, "--provider", "gpt")
         self.assertEqual(code, 64)
         self.assertEqual(calls, "")
-        code, calls, err = self._start("orchestrator_provider: gemini\n")
+        code, calls, err = self._start("orchestrator_provider: gpt\n")
         self.assertEqual(code, 78)
         self.assertNotIn("new-session", calls)
 

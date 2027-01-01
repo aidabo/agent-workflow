@@ -52,6 +52,15 @@ REPOS=(
 
 利用者が通常使う入口は`agent orch`と`monitor`である。`agent`はworkerだけを起動し、`agent orch`はworkerとorchestratorをまとめて起動する。`status`、`review`、`gate`、`observe`は個別操作やcron用の上級者向け入口として残している。
 
+## providers.conf（AI CLI の一覧）
+
+- 場所はリポジトリの `agent-notify/providers.conf`。git で管理し、workspace ごとには持たない。
+- 1 行 1 provider、4 列（空白区切り）: 名前（agents.yaml の `cli:`）・PATH で探すコマンド・launcher を指す環境変数（無ければ `-`）・skill フォルダ（HOME から。無ければ `-`）。
+- 空行と `#` で始まる行は読まない。列の数が違うと `ファイル:行番号: need 4 columns ...` で止まる。
+- 読むのは `src/agent_workflow/providers.py` だけ。シェルは `agent-notify/providers.sh` 経由で使う。テストでは `AGENT_WORKFLOW_PROVIDERS_CONF` で別のファイルを指せる。
+- 既定のレビュアー（`reviewers_for`）は、作者を除いた全員を conf の順に（deepseek の PR だけ codex が先）。gemini は `gemini` コマンドが PATH にある機械でだけ加わる。
+- どの pane でどの CLI を動かすかは今までどおり `agents.yaml` の `cli:` で決める。
+
 ## state root の選び方
 
 `--state-root` を渡せばそれを使う。無ければ環境変数 `AGENT_WORKFLOW_STATE_ROOT`、それも無ければ `<workspace>/.agent-workflow/state`。
@@ -82,7 +91,7 @@ REPOS=(
 | `cron install` | cross-review watchとobserverをcrontabへ登録する（`agent` の起動時にも、無い・古いパスなら自動で入れ直す。止めるのは `AGENT_WORKFLOW_NO_CRON=1`） | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める（`agent` 起動時の自動登録も、`cron install` するまで止まる） |
 | `pane-restore [役目か pane 名]` | 閉じた worker pane を印と CLI 付きで作り直す（`@orch pane-restore` も同じ） | pane を間違えて閉じたとき |
-| `tag-pane <役目>` | 手で作った pane に役目の印（claude・codex・deepseek）を付ける | 手で pane を作ったとき（CLI 起動の前） |
+| `tag-pane <役目>` | 手で作った pane に役目の印（claude・codex・deepseek・gemini）を付ける | 手で pane を作ったとき（CLI 起動の前） |
 | `status plan-hold --plan-id <id> --reason <理由>` | 計画を保留にして割り当てを止める（`--resume` で戻す） | 間違えて承認（マージ）した計画を止めるとき |
 | `status plan-findings-ack --plan-id <id>` | 「指摘ありでマージ」の知らせを確認済みにする | マージ時の指摘を見終わったとき |
 | `status task-decide --task-id <id> --answer <判断>` | 判断待ちの task に人の判断を記録して再開する（monitor の `o` と同じ） | agent が判断待ちで止めたとき |
@@ -206,7 +215,7 @@ project1 は claude、project2 は codex、のように別々の agent が @orch
 
 ```yaml
 # <workspace>/workflow.yaml
-orchestrator_provider: codex   # all（既定。agents.yaml の CLI agent 全員）| claude | codex | deepseek
+orchestrator_provider: codex   # all（既定。agents.yaml の CLI agent 全員）| claude | codex | deepseek | gemini
 ```
 
 - `agent-workflow agent orch`（`agent-orchestrator-session`）は、この agent の bot の pane だけを開く。`--provider` で一時的に変えられる。

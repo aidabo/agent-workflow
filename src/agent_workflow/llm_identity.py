@@ -35,6 +35,8 @@ def llm_from_env(env: Mapping[str, str]) -> str | None:
         return "claude" if not base_url or "anthropic.com" in base_url else None
     if any(env.get(key) for key in CODEX_CHILD_ENV):
         return "codex"
+    if env.get("GEMINI_CLI") == "1":           # set by the gemini CLI for commands its shell tool runs
+        return "gemini"
     return None
 
 

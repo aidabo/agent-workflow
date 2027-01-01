@@ -634,6 +634,7 @@ for agent_idx in "${!AGENT_NAMES[@]}"; do
     case "$cli" in
       claude)   command="claude" ;;
       codex)    command="codex" ;;
+      gemini)   command="gemini" ;;
       # 固定パスは持たない。pane の対話シェルが PATH（~/.bashrc など）から
       # deepseek を解決する。PATH に無い場合だけ DEEPSEEK_LAUNCHER で指定する。
       # DEEPSEEK_LAUNCHER は起動スクリプト（bash）なので、実行ビットが無くても動くよう bash で起動する。

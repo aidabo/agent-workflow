@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cross-review — ローカルで「別のエージェント」に PR をレビューさせる（GitHub Actions を使わない）。
 #
-#   cross-review.sh <repo-name> <pr-number> [--reviewer claude|codex|deepseek]... [--author X]
+#   cross-review.sh <repo-name> <pr-number> [--reviewer claude|codex|deepseek|gemini]... [--author X]
 #                   [--no-test] [--no-post] [--force]
 #
 # 流れ: PR head をレビュー用 worktree に detach で展開 → スクリプトがテストを走らせる →
@@ -118,6 +118,11 @@ for r in "${reviewers[@]}"; do
   if [[ "$r" == deepseek && ( -z "${DEEPSEEK_LAUNCHER:-}" || ! -f "$DEEPSEEK_LAUNCHER" ) ]]; then
     [[ -f "$REPORT_DIR/$repo_name-pr$pr-$short-$r.md" ]] && label_reviewers+=("$r")
     log "skip deepseek: launcher not found (PATH or DEEPSEEK_LAUNCHER) — run cross-review/install.sh"
+    continue
+  fi
+  # gemini は入っている機械だけで使う（無ければ今までどおり 3 つで回す）。
+  if [[ "$r" == gemini ]] && ! command -v gemini >/dev/null 2>&1; then
+    log "skip gemini: command not found on PATH"
     continue
   fi
   label_reviewers+=("$r")
@@ -492,6 +497,26 @@ sys.stdout.write(text if text.endswith("\n") else text + "\n")' "$1"
 # 読み取り専用で動かす: --restricted はコマンド実行系のツールを外し、ユーザー/プロジェクトの設定ファイル
 # （そこにある許可ルール・hook）を読まず、ファイル操作を worktree の中に限る。dontAsk は事前に許したもの以外を断る。
 # 使えるのは Read/Grep/Glob と git の閲覧だけ。MCP も使わない。
+# gemini の stream-json: assistant の message を順につなぐと本文になる。result の status が success で終わる。
+gemini_result() {
+  python3 -c '
+import json, sys
+parts, ok = [], False
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if e.get("type") == "message" and e.get("role") == "assistant":
+        parts.append(e.get("content") or "")
+    elif e.get("type") == "result":
+        ok = e.get("status") == "success"
+text = "".join(parts).strip()
+if not ok or not text:
+    sys.exit(1)
+sys.stdout.write(text + "\n")' "$1"
+}
+
 run_reviewer() {
   local who="$1" out="$2"
   # レビュアーであることを示す。PROTOCOL.md はこのとき inbox を見ない・PR を作らないと定める。
@@ -533,6 +558,12 @@ run_reviewer() {
       # --json: イベント（実行中のコマンドなど）を $work/codex.events.jsonl に。本文は -o のファイル
       nice -n "$REVIEW_NICE" timeout "$REVIEW_TIMEOUT" codex exec -C "$review_wt" --sandbox read-only --skip-git-repo-check --json \
         -o "$out" "$prompt" > "$work/codex.events.jsonl" 2> "$work/codex.stderr" < /dev/null
+      ;;
+    gemini)
+      # --approval-mode plan: 読み取り専用。--skip-trust: worktree を信頼済みかを聞かない
+      (cd "$review_wt" && nice -n "$REVIEW_NICE" timeout "$REVIEW_TIMEOUT" gemini --approval-mode plan --skip-trust \
+        --output-format stream-json -p "$prompt" \
+        > "$work/$who.events.jsonl" 2> "$work/gemini.stderr" < /dev/null) && gemini_result "$work/$who.events.jsonl" > "$out"
       ;;
     *) echo "unknown reviewer: $who" > "$out"; return 1 ;;
   esac

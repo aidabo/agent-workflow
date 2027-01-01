@@ -87,8 +87,12 @@ def render_event(who: str, e: dict, wt: str, started: dict) -> list[str]:
                 rows.append(f"{tag} {YELLOW}⚠ {one_line(body, 100)}{RESET}")
     elif t == "result":
         took = f" in {int(time.time() - started.get(who, time.time()))}s" if who in started else ""
-        ok = e.get("subtype") == "success"
-        rows.append(f"{tag} {GREEN + '✓ finished' if ok else RED + '✗ ' + str(e.get('subtype'))}{took}{RESET}")
+        ok = e.get("subtype") == "success" or e.get("status") == "success"   # claude / gemini
+        rows.append(f"{tag} {GREEN + '✓ finished' if ok else RED + '✗ ' + str(e.get('subtype') or e.get('status'))}{took}{RESET}")
+    if t == "tool_use" and e.get("tool_name"):                                # gemini
+        params = e.get("parameters") or {}
+        arg = rel(str(params.get("file_path") or ""), wt) or params.get("pattern") or params.get("command") or ""
+        rows.append(f"{tag} ▸ {e['tool_name']} {one_line(str(arg), 90)}")
     item = e.get("item") or {}                                                 # codex
     if t == "item.started" and item.get("type") == "command_execution":
         rows.append(f"{tag} ▸ $ {one_line(item.get('command', ''), 100)}")

@@ -24,13 +24,13 @@ Claude・Codex・DeepSeek などの AI agent を tmux の pane で並べて動�
 | # | やること | コマンド・確認 |
 |---|---|---|
 | 1 | 道具を入れる | `git` `gh` `python3`（3.10 以上）`tmux` `flock` `cron`。WSL は `/etc/wsl.conf` の `[boot] systemd=true` で cron が自動起動 |
-| 2 | AI の CLI を入れてログイン | 使うものだけ: `claude`、`codex`（npm。nvm なら default の版に入れる）、DeepSeek は claude CLI を DeepSeek に向ける起動スクリプト `deepseek` を PATH に置く（`DEEPSEEK_API_KEY` はそのスクリプトか環境で設定） |
+| 2 | AI の CLI を入れてログイン | 使うものだけ: `claude`、`codex`（npm。nvm なら default の版に入れる）、DeepSeek は claude CLI を DeepSeek に向ける起動スクリプト `deepseek` を PATH に置く（`DEEPSEEK_API_KEY` はそのスクリプトか環境で設定）、gemini は `npm install -g @google/gemini-cli`（nvm なら default の版に）→ `gemini` を一度起動してログイン、または `~/.gemini/.env` に `GEMINI_API_KEY=` を書き、`gemini` の `/auth` で「Gemini API Key」を選ぶ（`~/.gemini/settings.json` が Google ログインのままだと、キーがあってもログイン待ちで止まる。キーの値はリポジトリに書かない） |
 | 3 | GitHub にログイン | `gh auth login`（下の「2. GitHub の設定」） |
 | 4 | この repo を workspace に clone | `git clone <this repo> <workspace>/11-agent-workflow` |
 | 5 | workspace を用意 | `cd <workspace> && 11-agent-workflow/bin/agent-workflow init`、終わったら `cd 11-agent-workflow` に戻る。GitHub の repo を cross-review の対象（`cross-review/config.local.sh`）に、使える CLI で `agents.yaml` を作る。中身を見せてから書き、あるファイルは上書きしない |
 | 6 | テストを走らせたい repo を書く | 任意: `cross-review/config.local.sh` の `test_cmds_for` |
 | 7 | 確認 | `bin/agent-workflow check`（gh・道具・REPOS）、`cross-review/install.sh --check`（cron から CLI が見つかるか） |
-| 8 | skill を入れる | 自動: 起動（手順 9）のたびに、workspace の repo にある `skills/*`（例: 計画の説明動画を作る `product-intro-video`）を、入っている CLI（claude・codex）にリンクで入れる。同じ名前の自分の skill は変えない。中身を見たいときは `bin/agent-workflow skills install`、止めるなら `AGENT_WORKFLOW_NO_SKILLS=1` |
+| 8 | skill を入れる | 自動: 起動（手順 9）のたびに、workspace の repo にある `skills/*`（例: 計画の説明動画を作る `product-intro-video`）を、`providers.conf` にある CLI（claude・codex・gemini など）のうち入っているものにリンクで入れる。同じ名前の自分の skill は変えない。中身を見たいときは `bin/agent-workflow skills install`、止めるなら `AGENT_WORKFLOW_NO_SKILLS=1` |
 | 9 | 起動 | `bin/agent-workflow agent orch` と、別の端末で `bin/agent-workflow monitor` |
 
 起動すると cron（cross-review の巡回 2 分ごと・merge observer 5 分ごと）と workspace の skill が自動で入ります。要らなければ `bin/agent-workflow cron uninstall`（以後は自動で入れ直さない）。
@@ -100,7 +100,8 @@ worker のどの pane からでも `@orch` で bot に頼めます（session を
 
 | ファイル | 中身 | 作り方 |
 |---|---|---|
-| `<workspace>/agents.yaml` | pane の一覧（`cli:` は claude・codex・deepseek・none） | `agent-workflow init` |
+| `<workspace>/agents.yaml` | pane の一覧（`cli:` は claude・codex・deepseek・gemini・none） | `agent-workflow init` |
+| `agent-notify/providers.conf` | 使える AI CLI（provider）の一覧。リポジトリに 1 つ（git 管理、workspace ごとではない）。[docs/usage.md](docs/usage.md#providersconfai-cli-の一覧) | 新しい CLI を足すときだけ編集 |
 | `cross-review/config.local.sh` | cross-review の対象 repo（`REPOS`）、テスト、`EXTRA_PATH` | `agent-workflow init`（git には入れない。`CROSS_REVIEW_CONFIG` で別の場所も可） |
 | `<workspace>/workflow.yaml` | session 名・自動進行の方針など | 任意。`workflow.yaml.example` を写す。確認は `bin/agent-workflow config` |
 | `<workspace>/agent-context.json` | スクショ（`default_screenshot_dirs`）や参照資料（`default_reference_dirs`）の置き場、project ごとの設定、出来た動画のコピー先（`temporary_dirs.videos`） | 任意。[docs/context-and-references.md](docs/context-and-references.md) |

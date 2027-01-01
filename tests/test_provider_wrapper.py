@@ -63,6 +63,19 @@ class ProviderWrapperTests(unittest.TestCase):
                 result = run("deepseek", self.request())
         self.assertEqual(result["result"]["problem"], "P")
 
+    def test_gemini_reads_stdin_in_plan_mode_and_returns_response(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "fake-gemini"
+            args = Path(tmp) / "args"
+            fake.write_text("#!/bin/sh\necho \"$*\" > " + str(args) + "\ncat > /dev/null\n"
+                            "printf '%s' '{\"response\":\"{\\\"background\\\":\\\"B\\\",\\\"problem\\\":\\\"P\\\",\\\"desired_outcome\\\":\\\"O\\\"}\",\"stats\":{}}'\n")
+            fake.chmod(0o700)
+            with patch.dict("os.environ", {"AGENT_WORKFLOW_GEMINI_COMMAND": str(fake)}):
+                result = run("gemini", self.request())
+            self.assertIn("--approval-mode plan", args.read_text())
+            self.assertIn("--output-format json", args.read_text())
+        self.assertEqual(result["result"]["desired_outcome"], "O")
+
     def test_wrapper_timeout_kills_provider_process(self):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "slow-provider"
