@@ -56,10 +56,19 @@ REPOS=(
 
 - 場所はリポジトリの `agent-notify/providers.conf`。git で管理し、workspace ごとには持たない。
 - 1 行 1 provider、4 列（空白区切り）: 名前（agents.yaml の `cli:`）・PATH で探すコマンド・launcher を指す環境変数（無ければ `-`）・skill フォルダ（HOME から。無ければ `-`）。
+
+  ```text
+  claude    claude    -                  .claude/skills
+  codex     codex     -                  .codex/skills
+  deepseek  deepseek  DEEPSEEK_LAUNCHER  -
+  gemini    gemini    -                  .gemini/skills
+  ```
+
 - 空行と `#` で始まる行は読まない。列の数が違うと `ファイル:行番号: need 4 columns ...` で止まる。
-- 読むのは `src/agent_workflow/providers.py` だけ。シェルは `agent-notify/providers.sh` 経由で使う。テストでは `AGENT_WORKFLOW_PROVIDERS_CONF` で別のファイルを指せる。
+- ファイルを直接読むのは `src/agent_workflow/providers.py` だけ。`bin/agent-workflow providers` は名前を 1 行ずつ出し、一部のシェルは `agent-notify/providers.sh` を通して一覧を読む（CLI ごとの起動や通知など、まだ名前を直接書いている所もある）。テストでは `AGENT_WORKFLOW_PROVIDERS_CONF` で別のファイルを指せる。
 - 既定のレビュアー（`reviewers_for`）は、作者を除いた全員を conf の順に（deepseek の PR だけ codex が先）。gemini は `gemini` コマンドが PATH にある機械でだけ加わる。
 - どの pane でどの CLI を動かすかは今までどおり `agents.yaml` の `cli:` で決める。
+- 新しい CLI は一覧に 1 行足すだけでは使えない。手順は [adding-a-provider.md](adding-a-provider.md)。
 
 ## state root の選び方
 
