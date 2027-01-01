@@ -24,7 +24,7 @@ Claude・Codex・DeepSeek などの AI agent を tmux の pane で並べて動�
 | # | やること | コマンド・確認 |
 |---|---|---|
 | 1 | 道具を入れる | `git` `gh` `python3`（3.10 以上）`tmux` `flock` `cron`。WSL は `/etc/wsl.conf` の `[boot] systemd=true` で cron が自動起動 |
-| 2 | AI の CLI を入れてログイン | 使うものだけ: `claude`、`codex`（npm。nvm なら default の版に入れる）、DeepSeek は claude CLI を DeepSeek に向ける起動スクリプト `deepseek` を PATH に置く（`DEEPSEEK_API_KEY` はそのスクリプトか環境で設定）、gemini は `npm install -g @google/gemini-cli`（nvm なら default の版に）→ `gemini` を一度起動してログイン、または `~/.gemini/.env` に `GEMINI_API_KEY=` を書く（キーの値はリポジトリに書かない） |
+| 2 | AI の CLI を入れてログイン | 使うものだけ: `claude`、`codex`（npm。nvm なら default の版に入れる）、DeepSeek は claude CLI を DeepSeek に向ける起動スクリプト `deepseek` を PATH に置く（`DEEPSEEK_API_KEY` はそのスクリプトか環境で設定）、gemini は `npm install -g @google/gemini-cli`（nvm なら default の版に）→ `gemini` を一度起動してログイン、または `~/.gemini/.env` に `GEMINI_API_KEY=` を書き、`gemini` の `/auth` で「Gemini API Key」を選ぶ（`~/.gemini/settings.json` が Google ログインのままだと、キーがあってもログイン待ちで止まる。キーの値はリポジトリに書かない） |
 | 3 | GitHub にログイン | `gh auth login`（下の「2. GitHub の設定」） |
 | 4 | この repo を workspace に clone | `git clone <this repo> <workspace>/11-agent-workflow` |
 | 5 | workspace を用意 | `cd <workspace> && 11-agent-workflow/bin/agent-workflow init`、終わったら `cd 11-agent-workflow` に戻る。GitHub の repo を cross-review の対象（`cross-review/config.local.sh`）に、使える CLI で `agents.yaml` を作る。中身を見せてから書き、あるファイルは上書きしない |
