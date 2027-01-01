@@ -106,7 +106,7 @@ flowchart TD
   P -->|headが変わる| P
   P -->|全reviewer APPROVE| A[ai_review.status=approved<br/>label=workflow:approved]
   P -->|全report完了・COMMENTあり| C[ai_review.status=needs_human<br/>cross_review_status=reviewed<br/>label=workflow:reviewed<br/>人の判断待ち]
-  P -->|COMMENTあり・S3の条件を満たす| A
+  P -->|COMMENTあり・自動承認の条件を満たす| A
   P -->|CHANGES_REQUESTED| F[plan-work follow-up task<br/>label=workflow:changes-requested]
   F -->|同じPRの新HEAD| P
   P -->|人がdocs PRをmerge（review途中でも）| HPR
@@ -146,7 +146,7 @@ cross-reviewの結果labelはPRに同期される。`workflow:review-pending`は
 |---|---|---|---|---|---|---|
 | 現行HEADのreview待ち | OPEN | `draft` | `pending` | `pending` | blockなし | `workflow:review-pending`。reportを待つ |
 | 指摘対応待ち | OPEN | `draft` | `changes_requested` | `changes_requested` | blockなし | `workflow:changes-requested`。plan-workで直し同じPRの新HEADを再review |
-| COMMENTを含む全report完了・S3の条件を満たす（auto_plan_to_assign・risk low/medium・APPROVE/COMMENTだけで止める指摘なし・automation.disabledなし） | OPEN | `draft` | `approved` | `reviewed` | blockなし | 自動承認の流れへ進む（docs/workflow.md） |
+| COMMENTを含む全report完了・自動承認の条件を満たす（auto_plan_to_assign・risk low/medium・APPROVE/COMMENTだけで止める指摘なし・automation.disabledなし） | OPEN | `draft` | `approved` | `reviewed` | blockなし | 自動承認の流れへ進む（docs/workflow.md） |
 | COMMENTを含む全report完了 | OPEN | `draft` | `needs_human` | `reviewed` | `false` | `workflow:reviewed`。人がCOMMENTを確認してdocs PRをmergeすれば、それが承認になりbotがplan approveする（自動承認の条件を満たせばmerge前に自動） |
 | review不足のままmerge | MERGED | `draft` → `approved` | `approved`（`status_at_merge`に元の状態） | 通常`needs_human` | `false` | 人のmergeが承認。次の見回りでbotがplan approve（`approved_by=docs_pr_merge`）。失敗時は`blocked.source=docs_pr_merge`で止め、原因を直して`--retry` |
 | MERGED後にCOMMENTを含む全report完了 | MERGED | `draft` → `approved` | `approved`（指摘は`findings_at_merge`） | `reviewed` | `false` | 上と同じく、人のmergeを承認としてbotがplan approve。人の追加操作は不要 |
