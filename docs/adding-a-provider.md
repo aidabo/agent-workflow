@@ -34,9 +34,9 @@
 
 ## 進め方（1 つずつ PR）
 
-1. **一覧を 1 か所に**: `agent-notify/providers.conf`（1 行 1 CLI: 名前・コマンド・起動スクリプトの環境変数・skill のフォルダ）。Python は `providers.py` から、シェルは `bin/agent-workflow providers`（名前を 1 行ずつ出す）から読む。上の「一覧だけ」の所をこれに置き換える。動きは変えない。
-2. **レビュー担当を自動で**: `reviewers_for` を「作者以外の、入っている CLI」にする（並び順は一覧の順）。
-3. **gemini を足す**: 一覧に 1 行、上の「手で書く」3 か所に gemini の分を足す。試験と README の CLI 一覧も。
+1. **一覧を 1 か所に**（済み・#319）: `agent-notify/providers.conf`（1 行 1 CLI: 名前・コマンド・起動スクリプトの環境変数・skill のフォルダ）。Python は `providers.py` から、シェルは `bin/agent-workflow providers`（名前を 1 行ずつ出す）から読む。上の「一覧だけ」の所をこれに置き換える。動きは変えない。
+2. **レビュー担当を自動で**（済み・#319）: `reviewers_for`（`providers.py`）が「作者以外」を一覧の順で返す。gemini は入っているときだけ。
+3. **gemini を足す**（この PR）: 一覧に 1 行、上の「手で書く」の所すべてに gemini の分を足す。試験と README の CLI 一覧も。
 
 足すときの確認:
 
