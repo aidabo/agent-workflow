@@ -106,7 +106,7 @@ worker のどの pane からでも `@orch` で bot に頼めます（session を
 | `<workspace>/workflow.yaml` | session 名・自動進行の方針など | 任意。`workflow.yaml.example` を写す。確認は `bin/agent-workflow config` |
 | `<workspace>/agent-context.json` | スクショ（`default_screenshot_dirs`）や参照資料（`default_reference_dirs`）の置き場、project ごとの設定、出来た動画のコピー先（`temporary_dirs.videos`） | 任意。[docs/context-and-references.md](docs/context-and-references.md) |
 
-`agents.yaml` は `AGENTS_YAML` → workspace 直下 → `agent-notify/agents.yaml`（ひな形）の順に探します。
+`agents.yaml` は `AGENTS_YAML` → workspace 直下 → `agent-notify/agents.yaml`（ひな形）の順に探します。今の `cli:` に書ける名前は claude・codex・deepseek・gemini と `none` です（一覧は `providers.conf`、`bin/agent-workflow providers` で見られる）。新しい CLI は一覧に 1 行足すだけでは使えず、[docs/adding-a-provider.md](docs/adding-a-provider.md) の手順（起動のしかたなど）も要ります。
 
 **保存場所**: task・計画などの状態は `<workspace>/.agent-workflow/state/`、レビュー結果は `<workspace>/.agent-workflow/reviews/`、cross-review の作業用の状態とログは `~/.cache/agent-workflow/` です。どれも git には入りません。
 
