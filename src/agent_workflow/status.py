@@ -215,6 +215,8 @@ def _command_plan_create_impl(args: argparse.Namespace) -> int:
         "created_at": now(),
         "updated_at": now(),
     }
+    if args.workflow_contract:
+        values["workflow_contract"] = args.workflow_contract
     if not args.requirement_id:
         values.pop("requirement_id")
     for key, value in values.items():
@@ -2836,6 +2838,7 @@ def plan_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--title", required=True)
     parser.add_argument("--requirement")
     parser.add_argument("--requirement-id")
+    parser.add_argument("--workflow-contract", choices=["v1"])
     parser.add_argument("--users", action="append", default=[])
     parser.add_argument("--acceptance-criteria", action="append", default=[])
     parser.add_argument("--scope", action="append", default=[])

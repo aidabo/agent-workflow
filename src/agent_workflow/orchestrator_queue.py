@@ -853,7 +853,7 @@ def execute(root: Path, command: dict[str, Any]) -> dict[str, Any]:
                 return {"plan": existing_plan, "requirement_id": requirement["requirement_id"], "reused": True}
             raise ValueError(f"plan ID cannot be reused while plan has status {existing_plan.get('status')}: {plan_id}")
         completed = subprocess.run(
-            [str(ROOT / "bin/agent-status"), "plan-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--requirement-id", str(requirement["requirement_id"]), "--title", title],
+            [str(ROOT / "bin/agent-status"), "plan-create", "--workspace", command["workspace"], "--state-root", str(root), "--plan-id", plan_id, "--requirement-id", str(requirement["requirement_id"]), "--title", title, "--workflow-contract", "v1"],
             capture_output=True, text=True, check=False,
         )
         if completed.returncode != 0:
