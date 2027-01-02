@@ -3849,8 +3849,9 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                 continue
             actor = task.get("agent") if isinstance(task, dict) else None
             if task is None and actor is None:
+                # 作者は本当の LLM だけ（task の担当か、この pane の CROSS_REVIEW_AGENT）。分からなければ needs_human
                 actor = next((t.get("agent") for t in plan_tasks if t.get("agent") in NAMES),
-                             os.environ.get("CROSS_REVIEW_AGENT") or "claude")
+                             os.environ.get("CROSS_REVIEW_AGENT"))
             if actor not in NAMES:
                 reason = "plan-work task has no cross-review provider identity"
                 mark_workflow_plan_needs_human(root, path, reason, no_docs_pr=not bool(docs_pr))

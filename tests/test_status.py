@@ -777,6 +777,20 @@ class StatusTests(unittest.TestCase):
             self.assertIn("plan-split", docs[0])
             self.assertEqual(run.call_args_list[commands.index(docs[0])].kwargs["env"]["CROSS_REVIEW_AGENT"], "codex")
 
+    def test_plan_with_tasks_and_no_known_author_needs_a_human(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = self._plan_with_tasks_no_draft(workspace)
+            env = {k: v for k, v in os.environ.items() if k != "CROSS_REVIEW_AGENT"}
+            with patch.dict(os.environ, env, clear=True), \
+                    patch("agent_workflow.status.subprocess.run") as run:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main(["workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root)])
+            docs = [c.args[0] for c in run.call_args_list if c.args and c.args[0][0].endswith("agent-workflow-docs-pr")]
+            self.assertEqual(docs, [])     # never authored under a made-up identity
+            plan = json.loads((root / "plans/plan-split.json").read_text())
+            self.assertEqual(plan["ai_review"]["status"], "needs_human")
+
     def test_pipeline_waits_for_running_draft_task_of_plan_with_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
