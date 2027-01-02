@@ -534,21 +534,24 @@ def workflow_compact_ids(requirements: list[dict], plans: list[dict], tasks: lis
     return {**requirement_ids, **plan_ids, **task_ids}
 
 
-def pr_review_wait(task: dict) -> str:
-    """Next step while a waiting PR task's cross-review is not yet approved; else ''."""
+def pr_review_wait(task: dict) -> tuple[str, str, str] | None:
+    """(group, badge, next_step) for a waiting PR task by its cross-review; None = no review record."""
     review = task.get("review")
     if not (task.get("state") == "waiting_user" and task.get("task_status") == "ready_for_review"
             and task.get("pr") and isinstance(review, dict)):
-        return ""
+        return None
+    status = review.get("status")
     missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
-    if review.get("status") in {"approved", "reviewed"} and not missing:
-        return ""
-    if review.get("status") == "needs_you":
-        return ""          # 人の判断が必要: 「あなたの番」のまま
-    if review.get("status") == "changes_requested":
-        return "agent · レビュー指摘を修正"
+    if status == "needs_you":
+        return "Needs you", "◆ NEEDS YOU", "人 · レビューが止まった→判断（@orch task で確認）"
+    if status == "changes_requested":
+        return "Active", "● IN PROGRESS", "agent · レビュー指摘を修正"
+    if status == "approved" and not missing:
+        return "Needs you", "◆ NEEDS YOU", "人 · PRのレビュー結果を見てマージ"
+    if status == "reviewed" and not missing:
+        return "Needs you", "◆ NEEDS YOU", "人 · レビュー結果を見て判断"
     names = missing or (review.get("expected_reviewers") if isinstance(review.get("expected_reviewers"), list) else [])
-    return "bot · レビュー待ち" + (f"（{'・'.join(str(name) for name in names)}）" if names else "")
+    return "Queued", "○ WAIT", "bot · レビュー待ち" + (f"（{'・'.join(str(name) for name in names)}）" if names else "")
 
 
 def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list[dict],
@@ -699,8 +702,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge, next_step = "Queued", "○ SHELVED", "人 · 棚上げ→o キー"
         elif task_waits_for_decision(task):        # before the generic stop rows: o key answers it
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 判断待ち→o キー"
-        elif pr_review_wait(task):         # PR を出したがレビューがまだ揃っていない
-            group, badge, next_step = "Queued", "○ WAIT", pr_review_wait(task)
+        elif pr_review_wait(task):         # PR のレビュー状況で出し分ける（マージは全員 approved のときだけ）
+            group, badge, next_step = pr_review_wait(task)
         elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
             next_step = ("人 · @orch taskで割当を確認" if status == "stale" else
@@ -904,6 +907,8 @@ WORKFLOW_NEXT_SHORT = (
     ("stale claim解放", "再割当中"),
     ("@orch taskで割当を確認", "割当を確認"),
     ("PRのレビュー結果を見てマージ", "PRを確認してマージ"),
+    ("レビューが止まった→判断", "レビューが止まった→判断"),
+    ("レビュー結果を見て判断", "レビュー結果を見て判断"),
     ("判断待ち→o キー", "判断待ち（o キーで答える）"),
     ("棚上げ→o キー", "棚上げ中（o キーで再開）"),
     ("@orch taskで停止理由を確認", "停止理由を確認"),
