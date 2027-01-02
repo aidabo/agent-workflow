@@ -17,7 +17,7 @@ OBSERVER = ROOT / "bin" / "agent-merge-observe"
 
 
 class MergeObserverTests(unittest.TestCase):
-    def run_observer(self, *, fail_list=False, fail_view=False, existing_log_dir=False):
+    def run_observer(self, *, fail_list=False, fail_view=False, existing_log_dir=False, config_extra=""):
         with tempfile.TemporaryDirectory() as root_dir:
             root = Path(root_dir)
             fake_bin = root / "bin"
@@ -65,7 +65,7 @@ exit 98
                 f"  \"fixture|owner/repo|{shlex.quote(str(root / 'src'))}|{shlex.quote(str(root / 'wt'))}\"\n"
                 ")\n"
                 f"STATE_DIR={shlex.quote(str(root / 'state'))}\n"
-                f"REPORT_DIR={shlex.quote(str(root / 'reports'))}\n",
+                f"REPORT_DIR={shlex.quote(str(root / 'reports'))}\n" + config_extra,
                 encoding="utf-8",
             )
             log_dir = root / "logs"
@@ -77,10 +77,11 @@ exit 98
             merge_mark = root / "merge-called"
             update_mark = root / "self-update-called"
             stub = root / "self-update-stub"
-            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$UPDATE_MARK"\n', encoding="utf-8")
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$UPDATE_MARK"\n'
+                            'printf "%s\\n" "${AGENT_WORKFLOW_SELF_UPDATE:-}" >> "$UPDATE_MARK.setting"\n', encoding="utf-8")
             stub.chmod(0o755)
             env = os.environ.copy()
-            env.pop("AGENT_WORKFLOW_NO_SELF_UPDATE", None)
+            env.pop("AGENT_WORKFLOW_SELF_UPDATE", None)
             env.update({
                 "AGENT_WORKFLOW_SELF_UPDATE_SCRIPT": str(stub),
                 "UPDATE_MARK": str(update_mark),
@@ -94,6 +95,8 @@ exit 98
             })
             result = subprocess.run([str(OBSERVER)], env=env, text=True, capture_output=True)
             self.update_calls = update_mark.read_text().splitlines() if update_mark.exists() else []
+            setting = Path(str(update_mark) + ".setting")
+            self.update_setting = setting.read_text().splitlines() if setting.exists() else []
             records = [json.loads(line) for line in log_file.read_text().splitlines()]
             log_mode = stat.S_IMODE(log_file.stat().st_mode)
             log_dir_mode = stat.S_IMODE(log_file.parent.stat().st_mode)
@@ -117,6 +120,13 @@ exit 98
         result, *_ = self.run_observer()
         self.assertEqual(result.returncode, 0)
         self.assertEqual(self.update_calls, [str(ROOT)])
+
+    def test_self_update_setting_reaches_the_script(self):
+        # config.local.sh の値（export しない）が、呼ばれるスクリプトへ渡る。書かなければ空（手動）
+        self.run_observer(config_extra="AGENT_WORKFLOW_SELF_UPDATE=1\n")
+        self.assertEqual(self.update_setting, ["1"])
+        self.run_observer()
+        self.assertEqual(self.update_setting, [""])
 
     def test_self_update_still_runs_when_observation_fails(self):
         result, *_ = self.run_observer(fail_list=True)

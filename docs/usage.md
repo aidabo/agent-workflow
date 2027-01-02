@@ -96,7 +96,7 @@ REPOS=(
 | `shutdown --terminate` | checkpoint後にworker／orchestrator sessionを終了する | マシン再起動前 |
 | `review` | standalone cross-review wrapperを呼び出す | 1件のPRを手動でレビューするとき |
 | `gate` | 1件のPRをdry-run判定する | 1件の`ELIGIBLE`/`BLOCKED`確認 |
-| `observe` | `automation:auto-merge`ラベル付きopen PRを一括観測する。最後にこの checkout を origin/main に早送りする（`scripts/self-update.sh`。main で手の変更が無いときだけ、ほかは 1 行知らせて何もしない。止めるのは `AGENT_WORKFLOW_NO_SELF_UPDATE=1`） | cron、夜間のdry-run観測 |
+| `observe` | `automation:auto-merge`ラベル付きopen PRを一括観測する。`config.local.sh` に `AGENT_WORKFLOW_SELF_UPDATE=1` があるときだけ、最後にこの checkout を origin/main に早送りする（`scripts/self-update.sh`。main で手の変更が無いときだけ、ほかは 1 行知らせて何もしない。既定は手動） | cron、夜間のdry-run観測 |
 | `cron check` | cross-reviewとobserverのcron登録状態を確認する | 初回設定の確認 |
 | `cron install` | cross-review watchとobserverをcrontabへ登録する（`agent` の起動時にも、無い・古いパスなら自動で入れ直す。止めるのは `AGENT_WORKFLOW_NO_CRON=1`） | 自動レビュー・夜間観測を有効化 |
 | `cron uninstall` | 上記cron登録を解除する | 自動実行を止める（`agent` 起動時の自動登録も、`cron install` するまで止まる） |

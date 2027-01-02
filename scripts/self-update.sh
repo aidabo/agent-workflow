@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # この checkout（cron が動かす agent-workflow）を origin/main に早送りする。
 # main にいて、git 管理のファイルに手の変更が無いときだけ。それ以外は 1 行知らせて何もしない。
-# 止めるには AGENT_WORKFLOW_NO_SELF_UPDATE=1。observe（5 分ごとの cron）の最後に呼ばれる。
+# 既定は手動（何もしない）。使うときだけ AGENT_WORKFLOW_SELF_UPDATE=1（config.local.sh）。observe（5 分ごとの cron）の最後に呼ばれる。
+# 既定を手動にしているのは、agent がまちがって共有の checkout で作業した跡を、人が見て直せるようにするため。
 set -uo pipefail
 
-[[ "${AGENT_WORKFLOW_NO_SELF_UPDATE:-}" == "1" ]] && exit 0
+[[ "${AGENT_WORKFLOW_SELF_UPDATE:-}" == "1" ]] || exit 0
 root="${1:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
 git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 

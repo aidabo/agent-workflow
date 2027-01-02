@@ -14,7 +14,7 @@ SCRIPT = ROOT / "scripts/self-update.sh"
 
 GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
-GIT_ENV.pop("AGENT_WORKFLOW_NO_SELF_UPDATE", None)
+GIT_ENV["AGENT_WORKFLOW_SELF_UPDATE"] = "1"
 
 
 def git(cwd, *args):
@@ -87,9 +87,9 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertNotIn("独自の commit", out)
         self.assertEqual((self.shared / "new.txt").read_text(), "mine\n")
 
-    def test_opt_out(self):
+    def test_off_by_default(self):
         self.merge_upstream()
-        self.assertEqual(self.run_script(AGENT_WORKFLOW_NO_SELF_UPDATE="1"), "")
+        self.assertEqual(self.run_script(AGENT_WORKFLOW_SELF_UPDATE=""), "")
         self.assertEqual((self.shared / "a.txt").read_text(), "1\n")
 
 

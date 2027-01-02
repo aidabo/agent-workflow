@@ -65,3 +65,6 @@ test_cmds_for() {
 # 一時的にレビュー担当から外す CLI（スペース区切り。例: 契約前で API キーの料金を抑えたい gemini）。
 # pane・作者の見分けはそのまま。戻すときはこの行を消す。
 # export AGENT_WORKFLOW_SKIP_REVIEWERS="gemini"
+
+# agent-workflow の PR をマージしたあと、この checkout を自動で origin/main に早送りする（既定は手動で git pull）。
+# AGENT_WORKFLOW_SELF_UPDATE=1

@@ -81,7 +81,8 @@ for entry in "${REPOS[@]}"; do
 done
 
 # cron が動かすこの checkout を main に合わせる（マージされた agent-workflow の変更を次の回から使う）
-"${AGENT_WORKFLOW_SELF_UPDATE_SCRIPT:-$here/scripts/self-update.sh}" "$here" || true   # 試験では差し替える
+AGENT_WORKFLOW_SELF_UPDATE="${AGENT_WORKFLOW_SELF_UPDATE:-}" \
+  "${AGENT_WORKFLOW_SELF_UPDATE_SCRIPT:-$here/scripts/self-update.sh}" "$here" || true   # 試験では差し替える
 
 if (( failures > 0 )); then
   exit 1
