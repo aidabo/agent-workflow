@@ -949,6 +949,20 @@ def _close_unmerged_pr_task(root: Path, task_path: Path, task_id: str, pr: int,
     return {"task_id": task_id, "pr": pr, "pr_outcome": "closed_unmerged"}
 
 
+def repo_from_git_remote(repo_dir: Any, workspace: Path) -> str | None:
+    """owner/name from the origin of a GitHub checkout (https or ssh), else None."""
+    if not isinstance(repo_dir, str) or not repo_dir:
+        return None
+    try:
+        result = subprocess.run(["git", "-C", str(expand_path(repo_dir, workspace)), "remote", "get-url", "origin"],
+                                capture_output=True, text=True, check=False, timeout=10)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/\s]+/[^/\s]+?)(?:\.git)?/?",
+                         result.stdout.strip()) if result.returncode == 0 else None
+    return match.group(1) if match else None
+
+
 def command_advance(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
@@ -975,6 +989,9 @@ def command_advance(args: argparse.Namespace) -> int:
         pr = task.get("pr")
         repo = task.get("repo")
         if not isinstance(repo, str) or not repo:
+            if isinstance(pr, int):
+                warnings.append(f"{task.get('task_id', path.stem)}: repo が無いので PR #{pr} を追えない"
+                                "（status update --repo owner/name）")
             continue
         if (pr is not None and task.get("closed_pr_cancelled") == pr
                 and task.get("lifecycle_status") == "cancelled"):
@@ -3023,8 +3040,14 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     if lifecycle_error(tracking):
         raise ValueError(f"design task requires lifecycle_status and next_action: {task_id}")
 
+    repo_value = args.repo
+    effective_pr = args.pr if args.pr is not None else previous_task.get("pr")
+    if isinstance(effective_pr, int) and not (repo_value or previous_task.get("repo")):
+        repo_value = repo_from_git_remote(args.repo_dir or previous_task.get("repo_dir"), workspace)
+        if not repo_value:
+            raise ValueError(f"PR #{effective_pr} を追うには --repo owner/name が要る（repo_dir の origin から分からない）")
     task_updates = {
-        "task_id": task_id, "agent": agent, "repo": args.repo, "repo_dir": args.repo_dir,
+        "task_id": task_id, "agent": agent, "repo": repo_value, "repo_dir": args.repo_dir,
         "purpose_key": args.purpose_key, "phase": args.phase, "state": state, "task_status": task_status, "goal": args.goal,
         "lifecycle_status": args.lifecycle_status, "next_action": args.next_action,
         "pr": args.pr, "branch": args.branch, "base_branch": args.base_branch, "commit": args.commit,
