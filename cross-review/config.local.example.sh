@@ -61,3 +61,7 @@ test_cmds_for() {
 # export CR_GH_RATE_LIMIT_BACKOFF_MAX_SECONDS=1800
 # export CR_GH_TIMEOUT_BACKOFF_SECONDS=30
 # export CR_GH_TIMEOUT_BACKOFF_MAX_SECONDS=300
+
+# 一時的にレビュー担当から外す CLI（スペース区切り。例: 契約前で API キーの料金を抑えたい gemini）。
+# pane・作者の見分けはそのまま。戻すときはこの行を消す。
+# export AGENT_WORKFLOW_SKIP_REVIEWERS="gemini"

@@ -49,7 +49,10 @@ def reviewers_for(author: str) -> list[str]:
     """Default cross-reviewers for a PR by `author` (unknown author: everyone)."""
     first = [name for name in REVIEW_ORDER.get(author, ()) if name in TABLE]
     names = first + [name for name in NAMES if name != author and name not in first]
-    return [name for name in names if name not in ONLY_IF_INSTALLED or shutil.which(PROVIDERS[name][0])]
+    # 一時的にレビューから外す CLI（例: 契約前の gemini）。pane や作者の見分けはそのまま使える。
+    skip = set(os.environ.get("AGENT_WORKFLOW_SKIP_REVIEWERS", "").replace(",", " ").split())
+    return [name for name in names if name not in skip
+            and (name not in ONLY_IF_INSTALLED or shutil.which(PROVIDERS[name][0]))]
 
 
 def main(argv: list[str]) -> int:

@@ -23,7 +23,9 @@ EXPECTED = ("claude", "codex", "deepseek", "gemini")
 def env_without_gemini() -> dict[str, str]:
     """This environment with every PATH entry that has a `gemini` removed (the machine may have it)."""
     path = [d for d in os.environ.get("PATH", "").split(os.pathsep) if not (Path(d) / "gemini").exists()]
-    return {**os.environ, "PATH": os.pathsep.join(path)}
+    env = {**os.environ, "PATH": os.pathsep.join(path)}
+    env.pop("AGENT_WORKFLOW_SKIP_REVIEWERS", None)
+    return env
 
 
 class ProvidersConfTest(unittest.TestCase):
@@ -74,6 +76,24 @@ class ProvidersConfTest(unittest.TestCase):
             out = subprocess.run(["bash", "-c", f"source {ROOT}/cross-review/config.sh; reviewers_for codex"],
                                  env=env, capture_output=True, text=True, check=True).stdout.strip()
             self.assertEqual(out, "claude deepseek gemini")
+
+    def test_skip_reviewers_takes_a_cli_out_of_reviews_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "gemini"
+            fake.write_text("#!/bin/sh\nexit 0\n")
+            fake.chmod(0o755)
+            env = env_without_gemini()
+            env["PATH"] = f"{tmp}{os.pathsep}{env['PATH']}"
+            env["AGENT_WORKFLOW_SKIP_REVIEWERS"] = "gemini"
+            with patch.dict(os.environ, env):
+                self.assertEqual(providers.reviewers_for("claude"), ["codex", "deepseek"])
+                self.assertEqual(providers.reviewers_for("gemini"), ["claude", "codex", "deepseek"])
+                self.assertIn("gemini", providers.NAMES)
+            out = subprocess.run(["bash", "-c", f"source {ROOT}/cross-review/config.sh; reviewers_for codex"],
+                                 env=env, capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(out, "claude deepseek")
+            with patch.dict(os.environ, {**env, "AGENT_WORKFLOW_SKIP_REVIEWERS": "gemini,deepseek"}):
+                self.assertEqual(providers.reviewers_for("claude"), ["codex"])
 
     def test_another_cli_reaches_python_and_shell(self):
         with tempfile.TemporaryDirectory() as tmp:
