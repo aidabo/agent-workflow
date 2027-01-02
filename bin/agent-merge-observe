@@ -80,6 +80,9 @@ for entry in "${REPOS[@]}"; do
   done <<<"$pr_numbers"
 done
 
+# cron が動かすこの checkout を main に合わせる（マージされた agent-workflow の変更を次の回から使う）
+"$here/scripts/self-update.sh" "$here" || true
+
 if (( failures > 0 )); then
   exit 1
 fi

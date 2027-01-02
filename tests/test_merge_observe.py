@@ -77,6 +77,7 @@ exit 98
             merge_mark = root / "merge-called"
             env = os.environ.copy()
             env.update({
+                "AGENT_WORKFLOW_NO_SELF_UPDATE": "1",
                 "PATH": f"{fake_bin}:{env['PATH']}",
                 "CROSS_REVIEW_CONFIG": str(config),
                 "AUTO_MERGE_OBSERVE_LOG": str(log_file),
