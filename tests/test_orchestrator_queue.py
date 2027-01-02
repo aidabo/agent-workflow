@@ -1131,6 +1131,9 @@ agents:
             self.assertEqual(result["state"], "succeeded")
             self.assertEqual(result["result"]["plan"]["status"], "draft")
             self.assertEqual(result["result"]["requirement_id"], "req-1")
+            self.assertEqual(result["result"]["plan"]["workflow_contract"], "v1")
+            stored = json.loads((root / "plans" / "plan-1.json").read_text())
+            self.assertEqual(stored["workflow_contract"], "v1")
 
     def test_plan_requires_requirement_id_when_multiple_requirements_exist(self):
         with tempfile.TemporaryDirectory() as tmp:
