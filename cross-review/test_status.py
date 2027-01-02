@@ -280,7 +280,26 @@ class Classify(unittest.TestCase):
         (cross / "claude.events.jsonl").write_text('{"type":"assistant"}\n', encoding="utf-8")
         note = S.review_progress(str(work), "codex", {"claude"})
         self.assertIn("remaining: deepseek waiting", note)
-        self.assertNotIn("claude", note)
+        self.assertIn("claude ✓", note)
+        self.assertNotIn("claude writing", note)
+
+    def test_running_review_lists_running_first_and_ended_runs_as_done(self):
+        work = Path(self.tmp.name) / "work"
+        cross = work / ".cross-review"
+        cross.mkdir(parents=True)
+        (cross / "phase").write_text(f"review {time.time()}\n", encoding="utf-8")
+        (cross / "reviewers").write_text("codex\ndeepseek\ngemini\n", encoding="utf-8")
+        (cross / "codex.events.jsonl").write_text(
+            '{"type":"item.completed","item":{"type":"agent_message"}}\n{"type":"turn.completed"}\n', encoding="utf-8")
+        (cross / "deepseek.events.jsonl").write_text('{"type":"assistant"}\n', encoding="utf-8")
+        (cross / "gemini.events.jsonl").write_text(
+            '{"type":"tool_use","tool_name":"read_file","parameters":{"file_path":"a.py"}}\n', encoding="utf-8")
+        note = S.review_progress(str(work), "claude", {"deepseek"})
+        self.assertIn("active reviewers: gemini · remaining: gemini read_file a.py", note)
+        self.assertIn("codex ✓", note)
+        self.assertIn("deepseek ✓", note)
+        self.assertNotIn("thinking", note)
+        self.assertLess(note.index("gemini"), note.index("codex"))
 
 
 class StatusCacheTests(unittest.TestCase):

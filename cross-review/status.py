@@ -311,19 +311,20 @@ def review_progress(wt: str, author: str, completed: set[str] | None = None) -> 
     except (OSError, ValueError):
         return "starting"
     now = time.time()
-    reviewers = [who for who in expected_reviewers(author, work) if who not in (completed or set())]
+    reviewers = expected_reviewers(author, work)
     events = {ev.name.split(".")[0]: ev for ev in work.glob("*.events.jsonl")}
     if phase == "tests":
-        queued = ", ".join(reviewers) or "(none)"
+        queued = ", ".join(who for who in reviewers if who not in (completed or set())) or "(none)"
         return f"tests running {mmss(now - start_ts)} · reviewers queued: {queued}"
-    parts = []
+    # finished reviewers: compact "who ✓", after the running ones so those are not cut off
+    done = [who for who in reviewers if who in (completed or set()) or (who in events and run_ended(events[who]))]
+    parts, done_parts = [], [f"{CYAN}{who}{RESET} ✓" for who in done]
     active_names = []
-    for who in reviewers:
+    for who in (w for w in reviewers if w not in done):
         ev = events.get(who)
         if ev is None:
             parts.append(f"{CYAN}{who}{RESET} waiting")
             continue
-        who = ev.name.split(".")[0]
         last, steps = last_action(ev)
         quiet = now - ev.stat().st_mtime
         alive = f"{GREEN}active{RESET}" if quiet < 45 else f"{YELLOW}quiet {mmss(quiet)}{RESET}"
@@ -332,7 +333,18 @@ def review_progress(wt: str, author: str, completed: set[str] | None = None) -> 
         parts.append(f"{CYAN}{who}{RESET} {fit(last, 34).rstrip()} · {steps} steps · {alive}")
     elapsed = f"{mmss(now - start_ts)}"
     active = ",".join(active_names) or "none"
-    return (f"active reviewers: {active} · remaining: " + " | ".join(parts) + f" · {elapsed}") if parts else f"review finalizing · {elapsed}"
+    if not parts:
+        return f"review finalizing · {elapsed}"
+    return f"active reviewers: {active} · remaining: " + " | ".join(parts + done_parts) + f" · {elapsed}"
+
+
+def run_ended(ev: Path) -> bool:
+    """The reviewer CLI wrote its final event (claude/deepseek/gemini "result", codex "turn.completed")."""
+    try:
+        lines = [line for line in ev.read_text(errors="replace").splitlines() if line.strip()]
+        return bool(lines) and json.loads(lines[-1]).get("type") in ("result", "turn.completed")
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def inbox_for(inbox: Path, repo: str, num: int) -> list[tuple[str, bool]]:
@@ -455,7 +467,8 @@ def classify(pr: dict, cfg: dict, running: set[tuple[str, str]]) -> dict:
         elif f" {author_login} " not in trusted:
             key, note = "skipped", f"author {author_login} not trusted"
         elif (repo, str(num)) in running:
-            key, note = "running", review_progress(f"{cfg.get('wt', '')}-pr{num}", agent, set(reviews))
+            key, note = "running", review_progress(f"{cfg.get('wt', '')}-pr{num}", agent, set(reviews) | {
+                r for r in NAMES if (Path(cfg["report_dir"]) / f"{repo}-pr{num}-{sha}-{r}.md").is_file()})
         elif not reviews and (Path(cfg["state_dir"]) / f"{repo}-{num}.limit").exists():
             key, note = "needs_you", f"review stopped — merge on GitHub, or cross-review.sh {repo} {num} --force"
         elif not reviews:
