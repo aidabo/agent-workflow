@@ -277,7 +277,6 @@ class Classify(unittest.TestCase):
         cross.mkdir(parents=True)
         (cross / "phase").write_text(f"review {time.time()}\n", encoding="utf-8")
         (cross / "reviewers").write_text("claude\ndeepseek\n", encoding="utf-8")
-        (cross / "claude.events.jsonl").write_text('{"type":"assistant"}\n', encoding="utf-8")
         note = S.review_progress(str(work), "codex", {"claude"})
         self.assertIn("remaining: deepseek waiting", note)
         self.assertIn("claude ✓", note)
@@ -291,7 +290,6 @@ class Classify(unittest.TestCase):
         (cross / "reviewers").write_text("codex\ndeepseek\ngemini\n", encoding="utf-8")
         (cross / "codex.events.jsonl").write_text(
             '{"type":"item.completed","item":{"type":"agent_message"}}\n{"type":"turn.completed"}\n', encoding="utf-8")
-        (cross / "deepseek.events.jsonl").write_text('{"type":"assistant"}\n', encoding="utf-8")
         (cross / "gemini.events.jsonl").write_text(
             '{"type":"tool_use","tool_name":"read_file","parameters":{"file_path":"a.py"}}\n', encoding="utf-8")
         note = S.review_progress(str(work), "claude", {"deepseek"})
@@ -300,6 +298,51 @@ class Classify(unittest.TestCase):
         self.assertIn("deepseek ✓", note)
         self.assertNotIn("thinking", note)
         self.assertLess(note.index("gemini"), note.index("codex"))
+
+    def _running(self, reviewers, events, completed=None):
+        work = Path(self.tmp.name) / "work"
+        cross = work / ".cross-review"
+        cross.mkdir(parents=True, exist_ok=True)
+        (cross / "phase").write_text(f"review {time.time()}\n", encoding="utf-8")
+        (cross / "reviewers").write_text("\n".join(reviewers) + "\n", encoding="utf-8")
+        for old in cross.glob("*.events.jsonl"):
+            old.unlink()
+        for who, text in events.items():
+            (cross / f"{who}.events.jsonl").write_text(text + "\n", encoding="utf-8")
+        return S.review_progress(str(work), "codex", completed or set())
+
+    def test_result_success_events_show_done(self):
+        note = self._running(["claude", "deepseek", "gemini"], {
+            "claude": '{"type":"result","subtype":"success"}',
+            "deepseek": '{"type":"result","subtype":"success"}',
+            "gemini": '{"type":"result","status":"success"}',
+        })
+        self.assertIn("review finalizing", note)
+        note = self._running(["claude", "deepseek", "gemini"], {
+            "claude": '{"type":"result","subtype":"success"}',
+            "deepseek": '{"type":"assistant"}',
+            "gemini": '{"type":"result","status":"success"}',
+        })
+        self.assertIn("claude ✓", note)
+        self.assertIn("gemini ✓", note)
+        self.assertIn("remaining: deepseek", note)
+
+    def test_failed_result_shows_failed_not_done(self):
+        note = self._running(["claude", "gemini"], {
+            "claude": '{"type":"result","subtype":"error_max_turns"}',
+            "gemini": '{"type":"assistant"}',
+        })
+        self.assertIn("claude ✗", note)
+        self.assertNotIn("claude ✓", note)
+
+    def test_rerun_with_old_report_but_fresh_events_is_running(self):
+        note = self._running(["claude", "deepseek"], {
+            "claude": '{"type":"assistant"}',
+        }, completed={"claude"})
+        self.assertNotIn("claude ✓", note)
+        self.assertIn("active reviewers: claude", note)
+        note = self._running(["claude", "deepseek"], {}, completed={"claude"})
+        self.assertIn("claude ✓", note)
 
 
 class StatusCacheTests(unittest.TestCase):

@@ -317,8 +317,12 @@ def review_progress(wt: str, author: str, completed: set[str] | None = None) -> 
         queued = ", ".join(who for who in reviewers if who not in (completed or set())) or "(none)"
         return f"tests running {mmss(now - start_ts)} · reviewers queued: {queued}"
     # finished reviewers: compact "who ✓", after the running ones so those are not cut off
-    done = [who for who in reviewers if who in (completed or set()) or (who in events and run_ended(events[who]))]
-    parts, done_parts = [], [f"{CYAN}{who}{RESET} ✓" for who in done]
+    # the events file is cleared at run start, so it wins over an older report (--force re-review)
+    ended = {who: run_ended(events[who]) if who in events else ("success" if who in (completed or set()) else "")
+             for who in reviewers}
+    done = [who for who in reviewers if ended[who]]
+    parts = []
+    done_parts = [f"{CYAN}{who}{RESET} {'✓' if ended[who] == 'success' else '✗'}" for who in done]
     active_names = []
     for who in (w for w in reviewers if w not in done):
         ev = events.get(who)
@@ -338,13 +342,19 @@ def review_progress(wt: str, author: str, completed: set[str] | None = None) -> 
     return f"active reviewers: {active} · remaining: " + " | ".join(parts + done_parts) + f" · {elapsed}"
 
 
-def run_ended(ev: Path) -> bool:
-    """The reviewer CLI wrote its final event (claude/deepseek/gemini "result", codex "turn.completed")."""
+def run_ended(ev: Path) -> str:
+    """"success" / "failed" once the reviewer CLI wrote its final event, else "".
+    claude/deepseek: result+subtype, gemini: result+status, codex: turn.completed."""
     try:
         lines = [line for line in ev.read_text(errors="replace").splitlines() if line.strip()]
-        return bool(lines) and json.loads(lines[-1]).get("type") in ("result", "turn.completed")
+        e = json.loads(lines[-1]) if lines else {}
+        if e.get("type") == "turn.completed":
+            return "success"
+        if e.get("type") == "result":
+            return "success" if (e.get("subtype") or e.get("status")) == "success" else "failed"
     except (OSError, ValueError, AttributeError):
-        return False
+        pass
+    return ""
 
 
 def inbox_for(inbox: Path, repo: str, num: int) -> list[tuple[str, bool]]:
