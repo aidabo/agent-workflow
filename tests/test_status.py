@@ -1289,6 +1289,51 @@ class StatusTests(unittest.TestCase):
             event = json.loads(events[0].read_text())
             self.assertEqual((event["event"], event["return_to"], event["task_id"]), ("review_result", "orchestrator", task_id))
 
+    def _split_fixture(self, tmp, repos):
+        root = Path(tmp) / ".agent-workflow/state"
+        for kind in ("tasks", "agents", "plans"):
+            (root / kind).mkdir(parents=True)
+        (root / "plans/plan-x.json").write_text(json.dumps({
+            "plan_id": "plan-x", "requirement_id": "req-x", "title": "example", "status": "draft",
+            "workflow_contract": "v1", "risk_level": "low", "task_ids": [f"t{i}" for i in range(len(repos))],
+            "workflow_target": {"state": "needs_human", "reason": "plan tasks target multiple repositories"},
+        }))
+        for i, repo in enumerate(repos):
+            (root / f"tasks/t{i}.json").write_text(json.dumps({
+                "task_id": f"t{i}", "plan_id": "plan-x", "repo": repo, "repo_dir": f"{tmp}/{repo.split('/')[1]}",
+                "summary": f"task {i}", "depends_on": ["t0"] if i else [],
+            }))
+        task_id = "plan-work-draft-plan-x-1"
+        (root / f"tasks/{task_id}.json").write_text(json.dumps({
+            "task_id": task_id, "plan_id": "plan-x", "plan_work": True, "agent": "codex",
+            "phase": "assigned", "state": "busy", "task_status": "in_progress",
+        }))
+        (root / "agents/codex.json").write_text(json.dumps({"agent": "codex", "active_task_ids": [task_id], "current_task_id": task_id}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", task_id]), 0)
+        return root
+
+    def test_plan_work_end_splits_plan_that_spans_two_repos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._split_fixture(tmp, ["example/back", "example/front", "example/back"])
+            old = json.loads((root / "plans/plan-x.json").read_text())
+            self.assertEqual(old["status"], "superseded")
+            self.assertEqual(old["superseded_by"], ["plan-x-back", "plan-x-front"])
+            back = json.loads((root / "plans/plan-x-back.json").read_text())
+            front = json.loads((root / "plans/plan-x-front.json").read_text())
+            self.assertEqual((back["task_ids"], back["repo"], back["status"]), (["t0", "t2"], "example/back", "draft"))
+            self.assertEqual((front["task_ids"], front["requirement_id"], front["workflow_contract"]), (["t1"], "req-x", "v1"))
+            self.assertEqual(front["workflow_target"], {"state": "ready"})
+            moved = json.loads((root / "tasks/t1.json").read_text())
+            self.assertEqual((moved["plan_id"], moved["summary"], moved["depends_on"]), ("plan-x-front", "task 1", ["t0"]))
+            self.assertIn("plan_split_by_repo", (root / "pipeline/events.jsonl").read_text())
+
+    def test_plan_work_end_keeps_single_repo_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._split_fixture(tmp, ["example/back", "example/back"])
+            self.assertEqual(json.loads((root / "plans/plan-x.json").read_text())["status"], "draft")
+            self.assertFalse((root / "plans/plan-x-back.json").exists())
+
     def test_plan_work_reports_malformed_record_and_assigns_valid_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agent-workflow/state"

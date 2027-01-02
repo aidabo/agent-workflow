@@ -642,10 +642,10 @@ def command_assign_plan_work(args: argparse.Namespace) -> int:
                     waiting.append({"plan_id": plan_file.stem, "reason": reason})
                     continue
                 kind = "review"
-                next_action = "既存plan・task草案・AI review findingsを確認し、指摘を解消してplanとtask草案をまとめて再レビューする。plan承認・実装task割当は行わない"
+                next_action = "既存plan・task草案・AI review findingsを確認し（1つのplanは1つのrepoだけ）、指摘を解消してplanとtask草案をまとめて再レビューする。plan承認・実装task割当は行わない"
             elif not plan.get("task_ids") and review_status in {None, "not_started"}:
                 kind = "draft"
-                next_action = "確認済み要件と既存planを読み、task草案を作り、planとtask草案をまとめてreviewへ出す。人のplan承認・実装task割当は行わない"
+                next_action = "確認済み要件と既存planを読み、task草案を作り（1つのplanは1つのrepoだけ。別repoのtaskは別planにする）、planとtask草案をまとめてreviewへ出す。人のplan承認・実装task割当は行わない"
             else:
                 continue
             try:
@@ -2979,6 +2979,59 @@ def validate_assignment(task: dict[str, Any], agent: str, assignment_id: str | N
         raise ValueError("assignment_id does not match current task assignment")
 
 
+def split_plan_by_repo(root: Path, plan_id: str) -> list[str]:
+    """Split a draft plan whose tasks target several repos into one draft plan per repo (call under the lock).
+
+    The docs PR and cross-review need one target repo per plan. New ids are `<plan>-<repo name>`; the plan
+    fields are copied, each task moves with its fields unchanged except plan_id, and the original becomes
+    `superseded` with `superseded_by`. Returns the new plan ids, or [] when nothing was split.
+    """
+    path = plan_path(root, plan_id)
+    plan = read_json(path)
+    if not isinstance(plan, dict) or plan.get("status") != "draft":
+        return []
+    task_ids = plan.get("task_ids")
+    if not isinstance(task_ids, list) or not task_ids:
+        return []
+    groups: dict[str, list[tuple[Path, dict[str, Any]]]] = {}
+    for task_id in task_ids:
+        task_file = path_for(root, "tasks", safe_id(str(task_id), "task_id"))
+        task = read_json(task_file)
+        if not isinstance(task, dict) or not isinstance(task.get("repo"), str) or not task.get("repo"):
+            return []
+        groups.setdefault(task["repo"], []).append((task_file, task))
+    if len(groups) < 2:
+        return []
+    new_ids = {}
+    for repo in groups:
+        short = re.sub(r"[^A-Za-z0-9_.-]+", "-", repo.rsplit("/", 1)[-1]).strip("-.").lower()
+        new_id = f"{plan_id}-{short}"
+        if not short or not SAFE_ID.fullmatch(new_id) or plan_path(root, new_id).exists() or new_id in new_ids.values():
+            return []
+        new_ids[repo] = new_id
+    for repo, tasks in groups.items():
+        new_plan = {key: value for key, value in plan.items() if key not in {"ai_review", "workflow_automation"}}
+        new_plan.update({
+            "plan_id": new_ids[repo], "task_ids": [task["task_id"] for _, task in tasks],
+            "split_from": plan_id, "repo": repo, "repo_dir": tasks[0][1].get("repo_dir"),
+            "created_at": now(), "updated_at": now(),
+        })
+        if plan.get("workflow_contract") == "v1":
+            new_plan["workflow_target"] = {"state": "ready"}
+        if not new_plan.get("repo_dir"):
+            new_plan.pop("repo_dir")
+        atomic_write(plan_path(root, new_ids[repo]), new_plan)
+        for task_file, task in tasks:
+            task["plan_id"] = new_ids[repo]
+            task["updated_at"] = now()
+            atomic_write(task_file, task)
+    plan["status"] = "superseded"
+    plan["superseded_by"] = list(new_ids.values())
+    plan["updated_at"] = now()
+    atomic_write(path, plan)
+    return list(new_ids.values())
+
+
 def command_status(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).expanduser().resolve()
     root = state_root(workspace, args.state_root)
@@ -3115,6 +3168,17 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     if (args.command == "end" and task.get("plan_work") is True
             and str(task.get("task_id") or "").startswith("plan-work-review-")):
         write_review_return_notification(root, task)
+    if args.command == "end" and task.get("plan_work") is True and isinstance(task.get("plan_id"), str):
+        try:
+            split_ids = split_plan_by_repo(root, safe_id(task["plan_id"], "plan_id"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            split_ids = []
+            print(f"agent-status: plan split warning: {exc}", file=os.sys.stderr)
+        if split_ids:
+            append_pipeline_event(root, {
+                "actor": agent, "stage": "plan", "action": "plan_split_by_repo", "status": "superseded",
+                "plan_id": task.get("plan_id"), "task_id": task_id, "split_into": split_ids, "source": "task_status",
+            }, locked=True)
     if args.command in {"begin", "test", "end"} or any(
         value is not None for value in (args.phase, args.state, args.task_status, args.pr, args.review_status)
     ):

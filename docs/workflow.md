@@ -208,6 +208,7 @@ monitor / advance / resume が再読込
 
 `status end` はtaskを`done`にし、agentのactive taskから外す。その後のplan/docs reviewは次のように進む。
 
+- 1つのplanは1つのrepoだけを対象にする（docs PRとcross-reviewは対象repoが1つ必要）。draft agentへの指示にもそう書く。それでもplan-work taskの`status end`時にplanのtaskが2つ以上のrepoにまたがっていれば、自動でrepoごとのdraft planに分ける（2027-01-02〜）。新しいplan idは`<plan>-<repo名>`（例: `plan-x-ghost`、`plan-x-jibunsee-react`）、要件・plan欄・`workflow_contract`はコピー、taskはplan_id以外そのまま移す（taskをまたぐ`depends_on`はtask idなのでそのまま動く）。元planは`status: superseded`、`superseded_by`に新plan idの一覧、pipeline eventは`plan_split_by_repo`。taskにrepoが無い、または新idが既にあるときは分けず、従来どおり`needs_human`になる。既存planのデータは書き換えない。
 - plan-work draft完了後、monitor/controllerがtask targetを検証し、専用docs worktreeでsummary・plan・taskをmaterializeしてPRを作成する。
 - cross-review watcherがreviewし、controllerは現行PR headの全reviewer reportを`plan.ai_review`へ同期する。report待ちの間はpending。
 - 指摘があればplan-work review taskを割り当て、修正後は同じdocs PRを更新する。修正taskがdocsを更新せずに終わる、対象repoが曖昧、PR作成に失敗するなどの場合は`needs_human`で停止し、同じheadの自動再割当を繰り返さない。修正後に再開する場合は対象planを指定して`agent-status workflow-pipeline-advance --retry --plan-id <id>`を使う。
