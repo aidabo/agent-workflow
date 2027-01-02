@@ -22,10 +22,10 @@ REPOS=()
 # （どちらもクォート済みで埋め込まれる）。
 test_cmds_for() { :; }
 
-# 作者 → レビュアー（作者以外の全員。並列に動く）。作者が分からないときは unknown — 3 人とも入るが、
+# 作者 → レビュアー（作者以外から、多くても AGENT_WORKFLOW_MAX_REVIEWERS 人＝既定 2。並列に動く）。作者が分からないときは unknown — 先の 2 人が入るが、
 # cross-review.sh は作者を特定できた場合だけ同じagentを外す。unknownでは自己reviewを保証しない。
 # 既定は agent-notify/providers.conf の一覧から（src/agent_workflow/providers.py の reviewers_for。
-# claude→codex deepseek、codex→claude deepseek、deepseek→codex claude、不明→全員）。
+# claude→codex deepseek、codex→claude deepseek、deepseek→codex claude、不明→claude codex。既定の上限 2 人）。
 # shellcheck source=../agent-notify/providers.sh
 source "$CROSS_REVIEW_HOME/../agent-notify/providers.sh"
 reviewers_for() { default_reviewers_for "$1"; }

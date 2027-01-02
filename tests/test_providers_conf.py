@@ -25,6 +25,7 @@ def env_without_gemini() -> dict[str, str]:
     path = [d for d in os.environ.get("PATH", "").split(os.pathsep) if not (Path(d) / "gemini").exists()]
     env = {**os.environ, "PATH": os.pathsep.join(path)}
     env.pop("AGENT_WORKFLOW_SKIP_REVIEWERS", None)
+    env["AGENT_WORKFLOW_MAX_REVIEWERS"] = "9"   # these tests check who and in what order, not the cap
     return env
 
 
@@ -61,6 +62,28 @@ class ProvidersConfTest(unittest.TestCase):
         out = subprocess.run(["bash", "-c", f"source {ROOT}/cross-review/config.sh; for a in claude codex deepseek unknown; do reviewers_for $a; done"],
                              env=env_without_gemini(), capture_output=True, text=True, check=True).stdout.splitlines()
         self.assertEqual(out, ["codex deepseek", "claude deepseek", "codex claude", "claude codex deepseek"])
+
+    def test_max_reviewers_default_two(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "gemini"
+            fake.write_text("#!/bin/sh\nexit 0\n")
+            fake.chmod(0o755)
+            env = env_without_gemini()
+            env["PATH"] = f"{tmp}{os.pathsep}{env['PATH']}"
+            env.pop("AGENT_WORKFLOW_MAX_REVIEWERS")
+            with patch.dict(os.environ, env, clear=True):
+                self.assertEqual(providers.reviewers_for("claude"), ["codex", "deepseek"])      # gemini is 3rd: out
+                self.assertEqual(providers.reviewers_for("unknown"), ["claude", "codex"])
+                for bad in ("0", "-1", "x", ""):
+                    with patch.dict(os.environ, {"AGENT_WORKFLOW_MAX_REVIEWERS": bad}):
+                        self.assertEqual(len(providers.reviewers_for("unknown")), 2)
+                with patch.dict(os.environ, {"AGENT_WORKFLOW_MAX_REVIEWERS": "3"}):
+                    self.assertEqual(providers.reviewers_for("claude"), ["codex", "deepseek", "gemini"])
+                with patch.dict(os.environ, {"AGENT_WORKFLOW_MAX_REVIEWERS": "1"}):
+                    self.assertEqual(providers.reviewers_for("claude"), ["codex"])
+            out = subprocess.run(["bash", "-c", f"source {ROOT}/cross-review/config.sh; reviewers_for claude; reviewers_for unknown"],
+                                 env=env, capture_output=True, text=True, check=True).stdout.splitlines()
+            self.assertEqual(out, ["codex deepseek", "claude codex"])
 
     def test_gemini_reviews_only_where_installed(self):
         with tempfile.TemporaryDirectory() as tmp:

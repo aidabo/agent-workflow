@@ -15,7 +15,8 @@ from unittest.mock import patch
 from pathlib import Path
 
 os.environ["CR_NO_COLOR"] = "1"
-# The default reviewers here are the three of a machine without gemini (gemini joins only where installed).
+# The default reviewers here are those of a machine without gemini (gemini joins only where installed and
+# within AGENT_WORKFLOW_MAX_REVIEWERS, default 2).
 os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep)
                                      if not (Path(d) / "gemini").exists())
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
