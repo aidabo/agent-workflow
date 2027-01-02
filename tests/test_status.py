@@ -1324,6 +1324,11 @@ class StatusTests(unittest.TestCase):
             (root / "tasks/ui-b.json").write_text(json.dumps({"task_id": "ui-b", "plan_id": "plan-x-front", "depends_on": ["no-such-task"]}))
             with self.assertRaisesRegex(ValueError, "outside plan"):
                 validate_plan_dependencies(root, "plan-x-front", ["ui-b"])
+            # 計画をまたいだ循環（ui-b → api-a → ui-b）は拒否する
+            (root / "tasks/ui-b.json").write_text(json.dumps({"task_id": "ui-b", "plan_id": "plan-x-front", "depends_on": ["api-a"]}))
+            (root / "tasks/api-a.json").write_text(json.dumps({"task_id": "api-a", "plan_id": "plan-x-ghost", "depends_on": ["ui-b"]}))
+            with self.assertRaisesRegex(ValueError, "cycle"):
+                validate_plan_dependencies(root, "plan-x-front", ["ui-b"])
 
     def test_plan_work_end_splits_plan_that_spans_two_repos(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1797,20 +1797,29 @@ def validate_plan_dependencies(root: Path, plan_id: str, task_ids: list[Any]) ->
         missing = [dep for dep in dependencies if dep not in task_set and not path_for(root, "tasks", dep).is_file()]
         if missing:
             raise ValueError(f"task {task_id} depends on task outside plan: {', '.join(missing)}")
-        graph[task_id] = [dep for dep in dependencies if dep in task_set]
+        graph[task_id] = dependencies
     visiting: set[str] = set()
     visited: set[str] = set()
+    def deps_of(task_id: str) -> list[str]:
+        # 別の plan の task も、その依存をたどって循環を見る
+        if task_id not in graph:
+            try:
+                other = read_object(path_for(root, "tasks", task_id), "task").get("depends_on", [])
+            except (OSError, ValueError):
+                other = []
+            graph[task_id] = [dep for dep in other if isinstance(dep, str) and SAFE_ID.fullmatch(dep)] if isinstance(other, list) else []
+        return graph[task_id]
     def visit(task_id: str) -> None:
         if task_id in visiting:
             raise ValueError(f"plan {plan_id} has a dependency cycle")
         if task_id in visited:
             return
         visiting.add(task_id)
-        for dependency in graph.get(task_id, []):
+        for dependency in deps_of(task_id):
             visit(dependency)
         visiting.remove(task_id)
         visited.add(task_id)
-    for task_id in graph:
+    for task_id in list(task_ids):
         visit(task_id)
 
 
