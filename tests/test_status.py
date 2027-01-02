@@ -791,6 +791,39 @@ class StatusTests(unittest.TestCase):
             plan = json.loads((root / "plans/plan-split.json").read_text())
             self.assertEqual(plan["ai_review"]["status"], "needs_human")
 
+    def test_stale_draft_task_does_not_block_docs_pr_of_plan_with_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = self._plan_with_tasks_no_draft(workspace)
+            (root / "tasks/plan-work-draft-plan-split.json").write_text(json.dumps({
+                "task_id": "plan-work-draft-plan-split", "plan_id": "plan-split", "plan_work": True,
+                "agent": "codex", "state": "stale", "task_status": "in_progress",
+            }))
+            ok = SimpleNamespace(returncode=0, stdout="{}", stderr="")
+            with patch.dict(os.environ, {"CROSS_REVIEW_AGENT": "codex"}), \
+                    patch("agent_workflow.status.subprocess.run", return_value=ok) as run:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main(["workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root)])
+            docs = [c.args[0] for c in run.call_args_list if c.args and c.args[0][0].endswith("agent-workflow-docs-pr")]
+            self.assertEqual(len(docs), 1)
+
+    def test_empty_draft_plan_without_draft_task_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            root = self._plan_with_tasks_no_draft(workspace)
+            plan_path = root / "plans/plan-split.json"
+            plan = json.loads(plan_path.read_text()); plan["task_ids"] = []
+            plan_path.write_text(json.dumps(plan))
+            with patch.dict(os.environ, {"CROSS_REVIEW_AGENT": "codex"}), \
+                    patch("agent_workflow.status.subprocess.run") as run:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main(["workflow-pipeline-advance", "--workspace", str(workspace), "--state-root", str(root)])
+            docs = [c.args[0] for c in run.call_args_list if c.args and c.args[0][0].endswith("agent-workflow-docs-pr")]
+            self.assertEqual(docs, [])
+            after = json.loads(plan_path.read_text())
+            self.assertNotEqual((after.get("ai_review") or {}).get("status"), "needs_human")
+            self.assertNotEqual((after.get("workflow_automation") or {}).get("state"), "needs_human")
+
     def test_pipeline_waits_for_running_draft_task_of_plan_with_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

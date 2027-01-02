@@ -3824,8 +3824,8 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
         # A plan that already has its tasks (plan-create + task-create, or split from another plan)
         # never gets a drafting task, so it needs its docs PR without one.
         drafting = any(str(task.get("task_id") or "").startswith("plan-work-draft-")
-                       and task.get("state") != "done" and task.get("task_status") != "done"
-                       for task in plan_work)
+                       and task.get("state") not in ("done", "stale") and task.get("task_status") != "done"
+                       for task in plan_work)  # stale は pane が落ちた草案。monitor と同じく終わった扱い
         ready_without_draft = (draft_done is None and not drafting and bool(plan.get("task_ids"))
                                and isinstance(repo, str) and "/" in repo)
         create_docs_pr = not docs_pr and (draft_done is not None or ready_without_draft)
