@@ -3018,7 +3018,9 @@ def split_plan_by_repo(root: Path, plan_id: str) -> list[str]:
             "created_at": now(), "updated_at": now(),
         })
         if plan.get("workflow_contract") == "v1":
-            new_plan["workflow_target"] = {"state": "ready"}
+            incomplete = [task["task_id"] for _, task in tasks if not task.get("repo_dir")]
+            new_plan["workflow_target"] = ({"state": "needs_human", "reason": f"task repository metadata is missing: {', '.join(incomplete)}"}
+                                           if incomplete else {"state": "ready"})  # task-create と同じ
         if not new_plan.get("repo_dir"):
             new_plan.pop("repo_dir")
         atomic_write(plan_path(root, new_ids[repo]), new_plan)

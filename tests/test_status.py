@@ -1289,7 +1289,7 @@ class StatusTests(unittest.TestCase):
             event = json.loads(events[0].read_text())
             self.assertEqual((event["event"], event["return_to"], event["task_id"]), ("review_result", "orchestrator", task_id))
 
-    def _split_fixture(self, tmp, repos):
+    def _split_fixture(self, tmp, repos, no_repo_dir=()):
         root = Path(tmp) / ".agent-workflow/state"
         for kind in ("tasks", "agents", "plans"):
             (root / kind).mkdir(parents=True)
@@ -1300,7 +1300,7 @@ class StatusTests(unittest.TestCase):
         }))
         for i, repo in enumerate(repos):
             (root / f"tasks/t{i}.json").write_text(json.dumps({
-                "task_id": f"t{i}", "plan_id": "plan-x", "repo": repo, "repo_dir": f"{tmp}/{repo.split('/')[1]}",
+                "task_id": f"t{i}", "plan_id": "plan-x", "repo": repo, "repo_dir": None if i in no_repo_dir else f"{tmp}/{repo.split('/')[1]}",
                 "summary": f"task {i}", "depends_on": ["t0"] if i else [],
             }))
         task_id = "plan-work-draft-plan-x-1"
@@ -1339,6 +1339,14 @@ class StatusTests(unittest.TestCase):
             moved = json.loads((root / "tasks/t1.json").read_text())
             self.assertEqual((moved["plan_id"], moved["summary"], moved["depends_on"]), ("plan-x-front", "task 1", ["t0"]))
             self.assertIn("plan_split_by_repo", (root / "pipeline/events.jsonl").read_text())
+
+    def test_split_plan_with_task_missing_repo_dir_needs_a_human(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._split_fixture(tmp, ["example/back", "example/front"], no_repo_dir=(1,))
+            front = json.loads((root / "plans/plan-x-front.json").read_text())
+            self.assertEqual(front["workflow_target"]["state"], "needs_human")
+            back = json.loads((root / "plans/plan-x-back.json").read_text())
+            self.assertEqual(back["workflow_target"], {"state": "ready"})
 
     def test_plan_work_end_keeps_single_repo_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
