@@ -68,3 +68,6 @@ test_cmds_for() {
 
 # agent-workflow の PR をマージしたあと、この checkout を自動で origin/main に早送りする（既定は手動で git pull）。
 # AGENT_WORKFLOW_SELF_UPDATE=1
+
+# 1 つの PR のレビュー担当の最大数（既定 2。providers.conf の順で先の人から）。
+# export AGENT_WORKFLOW_MAX_REVIEWERS=3

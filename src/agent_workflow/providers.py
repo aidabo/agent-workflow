@@ -51,8 +51,21 @@ def reviewers_for(author: str) -> list[str]:
     names = first + [name for name in NAMES if name != author and name not in first]
     # 一時的にレビューから外す CLI（例: 契約前の gemini）。pane や作者の見分けはそのまま使える。
     skip = set(os.environ.get("AGENT_WORKFLOW_SKIP_REVIEWERS", "").replace(",", " ").split())
-    return [name for name in names if name not in skip
-            and (name not in ONLY_IF_INSTALLED or shutil.which(PROVIDERS[name][0]))]
+    chosen = [name for name in names if name not in skip
+              and (name not in ONLY_IF_INSTALLED or shutil.which(PROVIDERS[name][0]))]
+    return chosen[:max_reviewers()]
+
+
+DEFAULT_MAX_REVIEWERS = 2
+
+
+def max_reviewers() -> int:
+    """How many reviewers a PR gets at most (AGENT_WORKFLOW_MAX_REVIEWERS, default 2; bad values → default)."""
+    try:
+        value = int(os.environ.get("AGENT_WORKFLOW_MAX_REVIEWERS", "") or DEFAULT_MAX_REVIEWERS)
+    except ValueError:
+        return DEFAULT_MAX_REVIEWERS
+    return value if value > 0 else DEFAULT_MAX_REVIEWERS
 
 
 def main(argv: list[str]) -> int:
