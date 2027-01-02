@@ -1474,7 +1474,8 @@ class MonitorDataTests(unittest.TestCase):
 
     def test_task_waiting_for_pr_merge_says_merge_not_stopped(self):
         tasks = [{"task_id": "pr-task", "state": "waiting_user", "task_status": "ready_for_review",
-                  "summary": "PR work", "pr": 12, "agent": "claude"}]
+                  "summary": "PR work", "pr": 12, "agent": "claude",
+                  "review": {"status": "approved", "missing_reviewers": []}}]
         rendered = "\n".join(workflow_list_lines([], [], tasks, 170, 10)[0])
         self.assertIn("PRを確認してマージ", rendered)
         self.assertNotIn("停止理由", rendered)
@@ -1505,6 +1506,10 @@ class MonitorDataTests(unittest.TestCase):
         self.assertIn("あなた: レビューが止まった→判断", stuck)
         self.assertIn("@orch task pr-task", stuck)
         self.assertNotIn("マージ", stuck)
+        for no_record in (None, {}):
+            unknown = render(no_record)
+            self.assertIn("あなた: レビューの状態を確認", unknown)
+            self.assertNotIn("マージ", unknown)
         approved = render({"status": "approved", "missing_reviewers": []})
         self.assertIn("あなた: PRを確認してマージ", approved)
         self.assertIn("あなたの番 1", approved)

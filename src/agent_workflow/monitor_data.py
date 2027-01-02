@@ -537,9 +537,11 @@ def workflow_compact_ids(requirements: list[dict], plans: list[dict], tasks: lis
 def pr_review_wait(task: dict) -> tuple[str, str, str] | None:
     """(group, badge, next_step) for a waiting PR task by its cross-review; None = no review record."""
     review = task.get("review")
-    if not (task.get("state") == "waiting_user" and task.get("task_status") == "ready_for_review"
-            and task.get("pr") and isinstance(review, dict)):
+    if not (task.get("state") == "waiting_user" and task.get("task_status") == "ready_for_review" and task.get("pr")):
         return None
+    if not isinstance(review, dict) or not review.get("status"):
+        # レビューの記録が無い（cross-review を通らない・手で登録した）: マージとは言わず、待ちにもしない
+        return "Needs you", "◆ NEEDS YOU", "人 · レビューの状態を確認"
     status = review.get("status")
     missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
     if status == "needs_you":
