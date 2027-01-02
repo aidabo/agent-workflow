@@ -1793,10 +1793,11 @@ def validate_plan_dependencies(root: Path, plan_id: str, task_ids: list[Any]) ->
             raise ValueError(f"task {task_id} has invalid depends_on")
         if task_id in dependencies:
             raise ValueError(f"task {task_id} cannot depend on itself")
-        missing = [dep for dep in dependencies if dep not in task_set]
+        # 別の plan の task への依存は、その task があればよい（repo ごとに分けた plan どうし）
+        missing = [dep for dep in dependencies if dep not in task_set and not path_for(root, "tasks", dep).is_file()]
         if missing:
             raise ValueError(f"task {task_id} depends on task outside plan: {', '.join(missing)}")
-        graph[task_id] = dependencies
+        graph[task_id] = [dep for dep in dependencies if dep in task_set]
     visiting: set[str] = set()
     visited: set[str] = set()
     def visit(task_id: str) -> None:

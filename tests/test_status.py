@@ -1313,6 +1313,18 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main(["end", "--workspace", tmp, "--agent", "codex", "--task-id", task_id]), 0)
         return root
 
+    def test_plan_may_depend_on_existing_task_of_another_plan(self):
+        from agent_workflow.status import validate_plan_dependencies
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tasks").mkdir()
+            (root / "tasks/api-a.json").write_text(json.dumps({"task_id": "api-a", "plan_id": "plan-x-ghost"}))
+            (root / "tasks/ui-b.json").write_text(json.dumps({"task_id": "ui-b", "plan_id": "plan-x-front", "depends_on": ["api-a"]}))
+            validate_plan_dependencies(root, "plan-x-front", ["ui-b"])   # 別 plan の task なので通る
+            (root / "tasks/ui-b.json").write_text(json.dumps({"task_id": "ui-b", "plan_id": "plan-x-front", "depends_on": ["no-such-task"]}))
+            with self.assertRaisesRegex(ValueError, "outside plan"):
+                validate_plan_dependencies(root, "plan-x-front", ["ui-b"])
+
     def test_plan_work_end_splits_plan_that_spans_two_repos(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._split_fixture(tmp, ["example/back", "example/front", "example/back"])
