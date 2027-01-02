@@ -46,7 +46,7 @@ ONLY_IF_INSTALLED = ("gemini",)
 
 
 def reviewers_for(author: str) -> list[str]:
-    """Default cross-reviewers for a PR by `author` (unknown author: everyone)."""
+    """Default cross-reviewers for a PR by `author` (unknown: everyone), cut to max_reviewers() (default 2)."""
     first = [name for name in REVIEW_ORDER.get(author, ()) if name in TABLE]
     names = first + [name for name in NAMES if name != author and name not in first]
     # 一時的にレビューから外す CLI（例: 契約前の gemini）。pane や作者の見分けはそのまま使える。

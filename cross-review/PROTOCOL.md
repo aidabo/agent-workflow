@@ -24,7 +24,7 @@
   provider labelはレビュアーの振り分け、base labelはmerge対象、machine labelは作成マシンの識別に使う。
   （claude の PR → codex と deepseek、codex の PR → claude と deepseek、deepseek の PR → codex と claude）。
   `Co-Authored-By` や実行CLI名（DeepSeek wrapperの内部はClaude Code）はprovider判定に使わない。
-  作者を特定できた場合は同じエージェントをレビュアーから外す。labelが無いと作者を特定できず、3 provider候補から
+  作者を特定できた場合は同じエージェントをレビュアーから外す。labelが無いと作者を特定できず、候補（一覧の先の 2 人）から
   自己reviewを除外できないため、labelは必ず付ける。
 - `machine:<name>` はPRを作成した環境の識別用で、review runnerとの一致条件ではない。別マシンのPRでも、
   `config.local.sh` の対象repository cloneから `origin` 経由でGitHub上のPR head SHAをfetchし、そのSHAの

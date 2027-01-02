@@ -66,7 +66,7 @@ REPOS=(
 
 - 空行と `#` で始まる行は読まない。列の数が違うと `ファイル:行番号: need 4 columns ...` で止まる。
 - ファイルを直接読むのは `src/agent_workflow/providers.py` だけ。`bin/agent-workflow providers` は名前を 1 行ずつ出し、一部のシェルは `agent-notify/providers.sh` を通して一覧を読む（CLI ごとの起動や通知など、まだ名前を直接書いている所もある）。テストでは `AGENT_WORKFLOW_PROVIDERS_CONF` で別のファイルを指せる。
-- 既定のレビュアー（`reviewers_for`）は、作者を除いた全員を conf の順に（deepseek の PR だけ codex が先）。gemini は `gemini` コマンドが PATH にある機械でだけ加わる。
+- 既定のレビュアー（`reviewers_for`）は、作者を除いた人を conf の順に（deepseek の PR だけ codex が先）、先の 2 人まで（下の上限）。gemini は `gemini` コマンドが PATH にある機械でだけ候補になる（4 番目なので、上限 2 のままでは選ばれない）。
 - 1 つの PR のレビュー担当は、多くても 2 人（上の順で先の 2 人）。CLI が増えてもレビューが増えすぎないように。変えるときは `cross-review/config.local.sh` に `export AGENT_WORKFLOW_MAX_REVIEWERS=3`（1 以上。ほかの値は 2）。
 - 一時的にレビュー担当から外すには、`cross-review/config.local.sh` に `export AGENT_WORKFLOW_SKIP_REVIEWERS="gemini"`（スペース区切り）。cross-review・monitor・observe はどれもこのファイルを読むので、全部で外れる。pane や作者の見分けは変わらない。戻すときはこの行を消す。
 - どの pane でどの CLI を動かすかは今までどおり `agents.yaml` の `cli:` で決める。
