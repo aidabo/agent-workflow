@@ -2455,6 +2455,47 @@ class StatusTests(unittest.TestCase):
                 "--summary", "Fix2", "--goal", "Fixed2", "--failure-reason", "again",
             ]), 2)
 
+    def test_status_with_pr_but_no_repo_fills_repo_from_origin_or_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            checkout.mkdir()
+            subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+            subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", "git@github.com:example/product.git"], check=True)
+            base = ["--workspace", tmp, "--agent", "codex"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["begin", *base, "--task-id", "ok", "--repo-dir", str(checkout), "--phase", "coding"]), 0)
+                self.assertEqual(main(["update", *base, "--task-id", "ok", "--pr", "5"]), 0)
+            task = json.loads((Path(tmp) / ".agent-workflow/state/tasks/ok.json").read_text())
+            self.assertEqual((task["repo"], task["pr"]), ("example/product", 5))
+            plain = Path(tmp) / "plain"
+            plain.mkdir()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertNotEqual(main(["begin", *base, "--task-id", "ng", "--repo-dir", str(plain), "--phase", "coding", "--pr", "6"]), 0)
+            self.assertIn("--repo owner/name", err.getvalue())
+            self.assertFalse((Path(tmp) / ".agent-workflow/state/tasks/ng.json").exists())
+            # an old task that already has a PR but no repo can still heartbeat and end (so it can be closed)
+            tasks = Path(tmp) / ".agent-workflow/state/tasks"
+            legacy = json.loads((tasks / "ok.json").read_text())
+            legacy.update({"task_id": "legacy", "repo": None, "repo_dir": str(plain), "pr": 7})
+            (tasks / "legacy.json").write_text(json.dumps(legacy))
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["heartbeat", *base, "--task-id", "legacy"]), 0)
+                self.assertEqual(main(["end", *base, "--task-id", "legacy", "--task-status", "done"]), 0)
+            self.assertEqual(json.loads((tasks / "legacy.json").read_text())["task_status"], "done")
+
+    def test_advance_warns_about_pr_task_without_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".agent-workflow/state"
+            (state / "tasks").mkdir(parents=True)
+            (state / "tasks/norepo.json").write_text(json.dumps({
+                "task_id": "norepo", "agent": "deepseek", "pr": 1492, "phase": "code_review",
+                "state": "waiting_user", "task_status": "ready_for_review"}))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                main(["advance", "--workspace", tmp])
+            self.assertIn("norepo: repo が無いので PR #1492 を追えない", out.getvalue())
+
     def test_advance_cancels_unplanned_unassigned_task_whose_pr_closed_unmerged(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / ".agent-workflow/state"
@@ -2834,7 +2875,7 @@ class StatusTests(unittest.TestCase):
     def test_checkpoint_and_resume_builds_complete_restart_handoff_without_changing_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = ["--workspace", tmp, "--agent", "codex", "--task-id", "task-1"]
-            self.assertEqual(main(["begin", *args, "--phase", "coding", "--branch", "feature/x", "--pr", "12"]), 0)
+            self.assertEqual(main(["begin", *args, "--phase", "coding", "--branch", "feature/x", "--pr", "12", "--repo", "example/product"]), 0)
             self.assertEqual(main(["checkpoint", *args, "--next-action", "run tests"]), 0)
             checkpoint = Path(tmp) / ".agent-workflow/state/checkpoints/task-1.json"
             self.assertTrue(checkpoint.exists())
@@ -2952,7 +2993,7 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(main(["update", *args, "--branch", "feature/x"]), 0)
             self.assertEqual(json.loads(checkpoint.read_text())["next_action"], "manual next")
             checkpoint.write_text("not json")
-            self.assertEqual(main(["update", *args, "--pr", "1"]), 0)
+            self.assertEqual(main(["update", *args, "--pr", "1", "--repo", "example/product"]), 0)
             data = json.loads(checkpoint.read_text())
             self.assertEqual(data["next_action"], "goal")
 
@@ -3069,7 +3110,7 @@ class StatusTests(unittest.TestCase):
 
     def test_parallel_tasks_keep_independent_task_records(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(main(["begin", "--workspace", tmp, "--agent", "codex", "--task-id", "one", "--phase", "coding", "--branch", "old", "--pr", "1"]), 0)
+            self.assertEqual(main(["begin", "--workspace", tmp, "--agent", "codex", "--task-id", "one", "--phase", "coding", "--branch", "old", "--pr", "1", "--repo", "example/product"]), 0)
             self.assertEqual(main(["begin", "--workspace", tmp, "--agent", "codex", "--task-id", "two", "--phase", "docs"]), 0)
             agent = json.loads((Path(tmp) / ".agent-workflow/state/agents/codex.json").read_text())
             one = json.loads((Path(tmp) / ".agent-workflow/state/tasks/one.json").read_text())
