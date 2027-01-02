@@ -1481,6 +1481,27 @@ class MonitorDataTests(unittest.TestCase):
         stopped = [{"task_id": "stuck", "state": "waiting_user", "task_status": "in_progress", "summary": "Stuck"}]
         self.assertIn("停止理由を確認", "\n".join(workflow_list_lines([], [], stopped, 170, 10)[0]))
 
+    def test_pr_task_waits_for_review_until_all_reviewers_approve(self):
+        base = {"task_id": "pr-task", "state": "waiting_user", "task_status": "ready_for_review",
+                "summary": "PR work", "pr": 12, "agent": "claude"}
+
+        def render(review):
+            return "\n".join(workflow_list_lines([], [], [{**base, "review": review}], 170, 10)[0])
+
+        pending = render({"status": "pending", "expected_reviewers": ["codex", "gemini"]})
+        self.assertIn("レビュー待ち（codex・gemini）", pending)
+        self.assertNotIn("マージ", pending)
+        self.assertIn("あなたの番 0", pending)
+        partial = render({"status": "approved", "missing_reviewers": ["deepseek"]})
+        self.assertIn("レビュー待ち（deepseek）", partial)
+        self.assertNotIn("マージ", partial)
+        fix = render({"status": "changes_requested"})
+        self.assertIn("claude: レビュー指摘を修正", fix)
+        self.assertNotIn("マージ", fix)
+        approved = render({"status": "approved", "missing_reviewers": []})
+        self.assertIn("あなた: PRを確認してマージ", approved)
+        self.assertIn("あなたの番 1", approved)
+
     def test_overdue_human_items_show_hours_waited(self):
         from agent_workflow.monitor_data import workflow_waited_hours
         tasks = [{"task_id": "old-pr", "state": "waiting_user", "task_status": "ready_for_review", "pr": 3,

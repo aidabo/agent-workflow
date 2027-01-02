@@ -534,6 +534,23 @@ def workflow_compact_ids(requirements: list[dict], plans: list[dict], tasks: lis
     return {**requirement_ids, **plan_ids, **task_ids}
 
 
+def pr_review_wait(task: dict) -> str:
+    """Next step while a waiting PR task's cross-review is not yet approved; else ''."""
+    review = task.get("review")
+    if not (task.get("state") == "waiting_user" and task.get("task_status") == "ready_for_review"
+            and task.get("pr") and isinstance(review, dict)):
+        return ""
+    missing = review.get("missing_reviewers") if isinstance(review.get("missing_reviewers"), list) else []
+    if review.get("status") in {"approved", "reviewed"} and not missing:
+        return ""
+    if review.get("status") == "needs_you":
+        return ""          # 人の判断が必要: 「あなたの番」のまま
+    if review.get("status") == "changes_requested":
+        return "agent · レビュー指摘を修正"
+    names = missing or (review.get("expected_reviewers") if isinstance(review.get("expected_reviewers"), list) else [])
+    return "bot · レビュー待ち" + (f"（{'・'.join(str(name) for name in names)}）" if names else "")
+
+
 def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list[dict],
                         width: int, max_lines: int, offset: int = 0,
                         show_all: bool = False, runs: list[dict] | None = None,
@@ -682,6 +699,8 @@ def workflow_list_lines(requirements: list[dict], plans: list[dict], tasks: list
             group, badge, next_step = "Queued", "○ SHELVED", "人 · 棚上げ→o キー"
         elif task_waits_for_decision(task):        # before the generic stop rows: o key answers it
             group, badge, next_step = "Needs you", "◆ NEEDS YOU", "人 · 判断待ち→o キー"
+        elif pr_review_wait(task):         # PR を出したがレビューがまだ揃っていない
+            group, badge, next_step = "Queued", "○ WAIT", pr_review_wait(task)
         elif status in {"stale", "blocked", "waiting_user", "needs_human"} or progress == "needs_human":
             group, badge = "Needs you", "◆ NEEDS YOU"
             next_step = ("人 · @orch taskで割当を確認" if status == "stale" else
