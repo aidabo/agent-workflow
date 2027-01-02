@@ -75,9 +75,15 @@ exit 98
             log_file = log_dir / "observe.jsonl"
             args_log = root / "gh-args.log"
             merge_mark = root / "merge-called"
+            update_mark = root / "self-update-called"
+            stub = root / "self-update-stub"
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$UPDATE_MARK"\n', encoding="utf-8")
+            stub.chmod(0o755)
             env = os.environ.copy()
+            env.pop("AGENT_WORKFLOW_NO_SELF_UPDATE", None)
             env.update({
-                "AGENT_WORKFLOW_NO_SELF_UPDATE": "1",
+                "AGENT_WORKFLOW_SELF_UPDATE_SCRIPT": str(stub),
+                "UPDATE_MARK": str(update_mark),
                 "PATH": f"{fake_bin}:{env['PATH']}",
                 "CROSS_REVIEW_CONFIG": str(config),
                 "AUTO_MERGE_OBSERVE_LOG": str(log_file),
@@ -87,6 +93,7 @@ exit 98
                 "GH_FAIL_VIEW": "1" if fail_view else "0",
             })
             result = subprocess.run([str(OBSERVER)], env=env, text=True, capture_output=True)
+            self.update_calls = update_mark.read_text().splitlines() if update_mark.exists() else []
             records = [json.loads(line) for line in log_file.read_text().splitlines()]
             log_mode = stat.S_IMODE(log_file.stat().st_mode)
             log_dir_mode = stat.S_IMODE(log_file.parent.stat().st_mode)
@@ -105,6 +112,16 @@ exit 98
         self.assertNotIn("pr view", gh_args)
         self.assertEqual(log_mode, 0o600)
         self.assertEqual(log_dir_mode, 0o700)
+
+    def test_self_update_runs_once_for_this_checkout_at_the_end(self):
+        result, *_ = self.run_observer()
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(self.update_calls, [str(ROOT)])
+
+    def test_self_update_still_runs_when_observation_fails(self):
+        result, *_ = self.run_observer(fail_list=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.update_calls, [str(ROOT)])
 
     def test_list_failure_is_logged_and_returns_nonzero(self):
         result, records, _log_mode, _log_dir_mode, merge_called, _gh_args = self.run_observer(fail_list=True)

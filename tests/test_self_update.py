@@ -78,6 +78,15 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertIn("早送りできない", self.run_script())
         self.assertEqual((self.shared / "a.txt").read_text(), "1\n")
 
+    def test_untracked_file_in_the_way_reports_git_reason(self):
+        (self.author / "new.txt").write_text("theirs\n")
+        git(self.author, "add", "new.txt"); git(self.author, "commit", "-qm", "new"); git(self.author, "push", "-q", "origin", "HEAD:main")
+        (self.shared / "new.txt").write_text("mine\n")
+        out = self.run_script()
+        self.assertIn("更新できない — ", out)
+        self.assertNotIn("独自の commit", out)
+        self.assertEqual((self.shared / "new.txt").read_text(), "mine\n")
+
     def test_opt_out(self):
         self.merge_upstream()
         self.assertEqual(self.run_script(AGENT_WORKFLOW_NO_SELF_UPDATE="1"), "")
