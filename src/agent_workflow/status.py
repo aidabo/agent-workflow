@@ -3044,7 +3044,8 @@ def _command_status_locked(args: argparse.Namespace, workspace: Path, root: Path
     effective_pr = args.pr if args.pr is not None else previous_task.get("pr")
     if isinstance(effective_pr, int) and not (repo_value or previous_task.get("repo")):
         repo_value = repo_from_git_remote(args.repo_dir or previous_task.get("repo_dir"), workspace)
-        if not repo_value:
+        # 止めるのは --pr を新しく渡したときだけ。heartbeat / end は古い repo 無し task でも通す（閉じられるように）
+        if not repo_value and args.pr is not None:
             raise ValueError(f"PR #{effective_pr} を追うには --repo owner/name が要る（repo_dir の origin から分からない）")
     task_updates = {
         "task_id": task_id, "agent": agent, "repo": repo_value, "repo_dir": args.repo_dir,

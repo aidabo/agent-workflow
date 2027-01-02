@@ -2474,6 +2474,15 @@ class StatusTests(unittest.TestCase):
                 self.assertNotEqual(main(["begin", *base, "--task-id", "ng", "--repo-dir", str(plain), "--phase", "coding", "--pr", "6"]), 0)
             self.assertIn("--repo owner/name", err.getvalue())
             self.assertFalse((Path(tmp) / ".agent-workflow/state/tasks/ng.json").exists())
+            # an old task that already has a PR but no repo can still heartbeat and end (so it can be closed)
+            tasks = Path(tmp) / ".agent-workflow/state/tasks"
+            legacy = json.loads((tasks / "ok.json").read_text())
+            legacy.update({"task_id": "legacy", "repo": None, "repo_dir": str(plain), "pr": 7})
+            (tasks / "legacy.json").write_text(json.dumps(legacy))
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["heartbeat", *base, "--task-id", "legacy"]), 0)
+                self.assertEqual(main(["end", *base, "--task-id", "legacy", "--task-status", "done"]), 0)
+            self.assertEqual(json.loads((tasks / "legacy.json").read_text())["task_status"], "done")
 
     def test_advance_warns_about_pr_task_without_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
