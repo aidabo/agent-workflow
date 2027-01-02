@@ -69,7 +69,7 @@ summary確認後の成果物集約、plan/task docs review、plan approve、実�
 | 段階 | きっかけ | 動く者 | 人の確認 | 終わり |
 |---|---|---|---|---|
 | 要件（interview） | 人の `@orch interview` | bot が質問、人が答える | 要件の確認 | 要件が clarified で summary を人が confirm 済み |
-| 計画の草案 | 要件が clarified・confirm 済み | agent（plan-work） | なし | docs PR を出す |
+| 計画の草案 | 要件が clarified・confirm 済み | agent（plan-work） | なし | docs PR を出す（task がすでにある v1 の draft 計画は、草案 task が動いていなければ pipeline がそのまま docs PR を出す） |
 | 計画のレビュー | docs PR の新しい HEAD | cross-review（cron 2 分ごと） | なし | 全員の判定がそろう |
 | 計画の承認 | レビュー完了 | **人**が docs PR をマージ（それが承認。bot が plan approve する。レビュー途中・risk high でも）。自動承認オン・risk low/medium・止める指摘なしならマージ前に自動 | **あり** | plan が approved |
 | 割り当て | plan approved・依存 task が done | monitor が空いている pane の agent に | なし | task が in_progress |
