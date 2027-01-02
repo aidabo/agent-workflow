@@ -3821,7 +3821,14 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
             docs_pr and review.get("status") == "changes_requested" and review_done
             and automation.get("processed_review_task") != review_done.get("task_id")
         )
-        create_docs_pr = not docs_pr and draft_done is not None
+        # A plan that already has its tasks (plan-create + task-create, or split from another plan)
+        # never gets a drafting task, so it needs its docs PR without one.
+        drafting = any(str(task.get("task_id") or "").startswith("plan-work-draft-")
+                       and task.get("state") not in ("done", "stale") and task.get("task_status") != "done"
+                       for task in plan_work)  # stale は pane が落ちた草案。monitor と同じく終わった扱い
+        ready_without_draft = (draft_done is None and not drafting and bool(plan.get("task_ids"))
+                               and isinstance(repo, str) and "/" in repo)
+        create_docs_pr = not docs_pr and (draft_done is not None or ready_without_draft)
         if create_docs_pr or refresh_review_task:
             task = review_done if refresh_review_task else draft_done
             if create_docs_pr and not plan.get("task_ids"):
@@ -3841,6 +3848,10 @@ def command_workflow_pipeline_advance(args: argparse.Namespace) -> int:
                 results.append({"plan_id": plan_id, "state": "needs_human", "reason": reason})
                 continue
             actor = task.get("agent") if isinstance(task, dict) else None
+            if task is None and actor is None:
+                # 作者は本当の LLM だけ（task の担当か、この pane の CROSS_REVIEW_AGENT）。分からなければ needs_human
+                actor = next((t.get("agent") for t in plan_tasks if t.get("agent") in NAMES),
+                             os.environ.get("CROSS_REVIEW_AGENT"))
             if actor not in NAMES:
                 reason = "plan-work task has no cross-review provider identity"
                 mark_workflow_plan_needs_human(root, path, reason, no_docs_pr=not bool(docs_pr))
